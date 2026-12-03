@@ -12,10 +12,10 @@ Covers:
   refused and nothing changes.
 - Links to the Employee page exist on the payroll, rates and
   entries pages.
-- Top name+company row renders under the heading and carries the
-  rate in hidden fields; a rename/move through it preserves the
-  whole rate (staffing/billing/billing_night); saving through the
-  Edit form no longer wipes billing_night.
+- Top nav row under the heading: Name + Company pickers to switch
+  employee (Go navigates, preserving the From/To range), driven by
+  an embedded company -> employees map; renaming stays in the Edit
+  form, which no longer wipes billing_night.
 """
 import json
 import os
@@ -187,60 +187,48 @@ try:
     t = c.get("/payroll/coa-carpenter/entries?from=2026-10-19&to=2026-10-31").get_data(as_text=True)
     check("entries page links employee", "employee?name=" in t)
 
-    # 8. Top rename/move row: name + company at the top, rate preserved
-    #    via hidden fields; the Edit form also preserves billing_night.
+    # 8. Top nav row: Name + Company pickers to switch employee,
+    #    Go navigates (GET) preserving the From/To range. Renaming
+    #    stays in the Edit form below; the top row no longer POSTs.
     t = c.get(emp_url("Night Worker")).get_data(as_text=True)
-    check("top row renders", 'class="top-rename"' in t)
-    check("top row sits above the calendar",
-          t.index('class="top-rename"') < t.index("Payroll calendar"))
-    top = t.split('class="top-rename"', 1)[1].split("</form>", 1)[0]
-    check("top row name input", 'name="new_name"' in top
-          and 'value="Night Worker"' in top)
-    check("top row company dropdown", 'name="to_company"' in top
+    check("top nav renders", 'class="top-nav"' in t)
+    check("top nav sits above the calendar",
+          t.index('class="top-nav"') < t.index("Payroll calendar"))
+    top = t.split('class="top-nav"', 1)[1].split("</form>", 1)[0]
+    check("top nav name is a dropdown", '<select name="name"' in top)
+    check("top nav name lists the company employees",
+          'value="Night Worker" selected' in top
+          and 'value="Mover"' in top
+          and 'value="Jose Mendoza"' in top)
+    check("top nav has no rename input", 'name="new_name"' not in top)
+    check("top nav company dropdown", 'name="company"' in top
           and 'value="coa-drywall" selected' in top
           and 'value="coa-carpenter"' in top)
-    check("top row carries hidden rate fields",
-          'name="staffing" value="35.0"' in top
-          and 'name="billing" value="50.0"' in top
-          and 'name="billing_night" value="54.0"' in top
-          and 'name="employee_id" value="E-100"' in top
-          and 'name="shift" value="7PM-7AM"' in top
-          and 'name="position" value="Helper"' in top)
+    check("top nav Go button", ">Go</button>" in top
+          and ">Save</button>" not in top)
+    check("top nav keeps the range",
+          'name="from"' in top and 'name="to"' in top
+          and 'value="2026-10-20"' in top)
+    check("top nav carries no hidden rate fields",
+          'name="staffing"' not in top
+          and 'name="billing_night"' not in top
+          and 'name="employee_id"' not in top)
+    # The embedded company -> employees map drives the Name picker
+    # when the company changes.
+    check("employee map embedded", 'id="company-employees-json"' in t)
+    map_json = t.split('id="company-employees-json">', 1)[1] \
+        .split("</script>", 1)[0]
+    emp_map = json.loads(map_json)
+    check("map lists Drywall employees",
+          emp_map.get("coa-drywall")
+          == ["Jose Mendoza", "Mover", "Night Worker"],
+          emp_map.get("coa-drywall"))
+    check("map lists Carpenter employees",
+          emp_map.get("coa-carpenter") == ["Carp One", "Henry L"],
+          emp_map.get("coa-carpenter"))
     edit = t.split("Edit employee", 1)[1].split("</form>", 1)[0]
     check("edit form preserves billing_night",
           'name="billing_night" value="54.0"' in edit)
-
-    # 8b. Rename through the top row preserves the whole rate.
-    r = c.post(emp_url("Mover"), data={
-        "new_name": "Mover 2", "to_company": "coa-drywall",
-        "staffing": "25", "billing": "39", "billing_night": "43",
-        "employee_id": "", "shift": "", "position": ""},
-        follow_redirects=True)
-    check("top rename 200", r.status_code == 200)
-    rate = next(x for x in pb.DB["rates"] if x["id"] == "rate-m1")
-    check("top rename changed name", rate["name"] == "Mover 2")
-    check("top rename kept staffing", rate["staffing"] == 25.0)
-    check("top rename kept billing", rate["billing"] == 39.0)
-    check("top rename kept billing_night",
-          rate["billing_night"] == 43.0, rate["billing_night"])
-    check("top rename renamed entry",
-          next(x for x in pb.DB["entries"]
-               if x["id"] == "e5")["employee"] == "Mover 2")
-
-    # 8c. Move through the top row preserves the whole rate.
-    r = c.post(emp_url("Mover 2"), data={
-        "new_name": "Mover 2", "to_company": "coa-carpenter",
-        "staffing": "25", "billing": "39", "billing_night": "43",
-        "employee_id": "", "shift": "", "position": ""},
-        follow_redirects=True)
-    check("top move 200", r.status_code == 200)
-    rate = next(x for x in pb.DB["rates"] if x["id"] == "rate-m1")
-    check("top move changed company",
-          rate["company"] == "COA - Carpenter")
-    check("top move kept billing_night", rate["billing_night"] == 43.0)
-    check("top move moved entry",
-          next(x for x in pb.DB["entries"]
-               if x["id"] == "e5")["company"] == "COA - Carpenter")
 
     # 8d. Saving through the Edit form no longer wipes billing_night.
     r = c.post(emp_url("Night Worker"), data={
