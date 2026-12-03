@@ -4,6 +4,7 @@
 <style>
 .cal-head{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
 .cal-head h2{margin:0;flex:1;min-width:160px}
+.cal-head h3{margin:0;flex:1;min-width:160px}
 .cal-head .cal-range{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .cal-head .cal-range label{display:flex;gap:6px;align-items:center;font-size:.85rem;font-weight:600;color:var(--muted)}
 .cal-head .cal-range input[type=date]{width:150px;box-sizing:border-box}
@@ -62,7 +63,10 @@
     <input type="hidden" name="name" value="{{ name }}">
     <input type="hidden" name="start" value="{{ cal_start }}">
     <input type="hidden" name="end" value="{{ cal_end }}">
-    <h3>Email this payroll</h3>
+    <div class="cal-head">
+      <h3>Email this payroll</h3>
+      <span class="cal-total">Earned <b>{{ money(profit_totals.pay) if profit_totals.pay is not none else '—' }}</b></span>
+    </div>
     <p class="small muted">Sends this calendar summary to the worker, with a link to review or correct it. Nothing is sent until you tap Send.</p>
     <label>To <input type="email" name="to" value="" required></label>
     <label>Subject <input type="text" name="subject" value="{{ email_subject }}"></label>
