@@ -61,7 +61,7 @@ DB_PATH = os.path.join(BASE_DIR, "data_payroll.json")
 COLLECTIONS = ["companies", "rates", "entries", "expenses", "settings",
                "aliases", "variances", "jobsites", "jobsite_costs",
                "invoices", "payroll_review_tokens", "payroll_corrections",
-               "paid_markers"]
+               "paid_markers", "job_names"]
 
 # Email goes through the same Apps Script sendEmail action the CM
 # payroll emails used (sender info@prismxe.com) — the URL lives in
@@ -374,11 +374,17 @@ def _profit_rows(company_name, employee, start, end):
 
 
 def _payroll_link_options(company_name):
-    """Picker values for the Days-list Payroll-Link input: distinct
-    Job Names already stored on entries in this company, plus this
-    company's payroll jobsite codes. Free text still works — a brand
-    new Job Name can be typed in directly."""
+    """Picker values for the Days-list Payroll-Link input: Job Names
+    synced from the Construction Project Tracker (DB["job_names"],
+    via POST /payroll/api/job-names), distinct Job Names already
+    stored on entries in this company, plus this company's payroll
+    jobsite codes. Free text still works — a brand new Job Name can
+    be typed in directly."""
     seen = {}
+    for v in DB.get("job_names", []):
+        v = (v or "").strip()
+        if v and v.lower() not in seen:
+            seen[v.lower()] = v
     for e in DB.get("entries", []):
         if (e.get("company") or "").strip() != company_name:
             continue
@@ -3278,6 +3284,46 @@ def company_rates(company):
 
 
 # ---------------------------------------------------------------- jobsites
+# ------------------------------------------- tracker job-names sync
+@bp.route("/api/job-names", methods=["POST"])
+def api_job_names():
+    """Server-to-server sync of tracker Job Names into the Days-list
+    Payroll-Link picker. The main agent reads the project names from
+    the Construction Project Tracker (which shares no data store with
+    payroll) and POSTs them here as {"names": [...]}; the stored list
+    FULLY REPLACES the previous one, so a project deleted in the
+    tracker drops out of the picker automatically. The names are
+    offered by _payroll_link_options() alongside the values already
+    stored on entries and the jobsite codes.
+
+    Auth: header X-Payroll-Token must match env
+    PAYROLL_JOB_NAMES_TOKEN. No browser session is involved — the
+    portal password gates only the portal page, not payroll routes —
+    so this endpoint takes no session cookie and has no CSRF
+    requirement. Missing/unknown token, or a missing server secret,
+    is a 403 and changes nothing."""
+    secret = os.environ.get("PAYROLL_JOB_NAMES_TOKEN", "")
+    token = (request.headers.get("X-Payroll-Token") or "").strip()
+    if not secret or not secrets.compare_digest(token, secret):
+        return jsonify({"ok": False, "error": "forbidden"}), 403
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or not isinstance(
+            payload.get("names"), list):
+        return jsonify({"ok": False, "error": "names must be a list"}), 400
+    seen = {}
+    for raw in payload["names"]:
+        if not isinstance(raw, str):
+            continue
+        name = raw.strip()
+        if not name or len(name) > 100:
+            continue
+        if name.lower() not in seen:
+            seen[name.lower()] = name
+    DB["job_names"] = list(seen.values())
+    save_db()
+    return jsonify({"ok": True, "count": len(DB["job_names"])})
+
+
 @bp.route("/jobsites", methods=["GET", "POST"])
 def jobsites():
     """Jobsites: one per job won. Each jobsite pulls its labor revenue
