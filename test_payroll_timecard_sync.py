@@ -3,13 +3,15 @@ Names into the Days-list Payroll-Link picker, replacing the 10-minute
 automatic sync.
 
 Covers:
-- The company page renders a "Timecard Sync" button near the Days
-  list (never the words "Sync Job Names"); it posts to the request
-  endpoint.
+- The company page renders a "Timecard Sync" button in the
+  always-visible toolbar (never the words "Sync Job Names"); it
+  posts to the request endpoint. It renders whether or not the
+  selected period has time entries — the Days-list card only
+  renders when there are entries, so the button must not live in it.
 - POSTing the endpoint creates the flag file and redirects back to
   the company page with sync=requested; it changes no payroll data.
 - The company page with ?sync=requested shows the "Sync requested"
-  status.
+  status, on a period with entries and on an empty period.
 - The sync itself (the step the 1-minute cron performs when it sees
   the flag) POSTs the full name list to /payroll/api/job-names and
   the new names become pickable in the Days-list datalist.
@@ -86,7 +88,8 @@ try:
     if os.path.exists(pb.FLAG_PATH):
         os.remove(pb.FLAG_PATH)
 
-    # 1. The button renders on the company page, near the Days list.
+    # 1. The button renders on the company page, in the always-visible
+    #    toolbar above the Days-list card.
     t = c.get(PAGE).get_data(as_text=True)
     check("company page 200", "Cristobal Alvarez Garcia" in t)
     check("Timecard Sync button renders", "Timecard Sync" in t)
@@ -94,11 +97,26 @@ try:
           "Sync Job Names" not in t)
     check("button posts to the request endpoint",
           'request-job-names-sync' in t)
-    check("button sits in the Days-list card",
-          t.index("Timecard Sync") < t.index('id="payroll-link-options"')
-          and t.index("Timecard Sync") > t.index("Pay Period"))
+    check("button sits in the toolbar, above the Days-list card",
+          t.index("Timecard Sync") < t.index("Pay Period"))
     check("no sync status before pressing",
           "Sync requested" not in t)
+
+    # 1b. The button also renders on an empty period (no entries),
+    #     where the Days-list card does not render at all.
+    EMPTY = "/payroll/coa-drywall?from=2026-11-30&to=2026-12-06"
+    te = c.get(EMPTY).get_data(as_text=True)
+    check("empty period page shows no entries",
+          "No time entries for COA - Drywall in this period." in te)
+    check("Timecard Sync button renders on an empty period",
+          "Timecard Sync" in te)
+    check("button posts to the request endpoint on an empty period",
+          'request-job-names-sync' in te)
+    check("no sync status on empty period before pressing",
+          "Sync requested" not in te)
+    te2 = c.get(EMPTY + "&sync=requested").get_data(as_text=True)
+    check("sync requested status shows on an empty period",
+          "Sync requested" in te2)
 
     # 2. POSTing the endpoint creates the flag and redirects back.
     before = json.dumps(pb.DB, sort_keys=True)
