@@ -12,10 +12,12 @@ Covers:
   refused and nothing changes.
 - Links to the Employee page exist on the payroll, rates and
   entries pages.
-- Top nav row under the heading: Name + Company pickers to switch
-  employee (Go navigates, preserving the From/To range), driven by
-  an embedded company -> employees map; renaming stays in the Edit
-  form, which no longer wipes billing_night.
+- Top nav row at the very top of the page: Name + Company pickers
+  to switch employee (Go navigates, preserving the From/To range),
+  driven by an embedded company -> employees map; the employee
+  name sits inside the calendar card above the Payroll calendar
+  heading. Renaming stays in the Edit form, which no longer wipes
+  billing_night.
 """
 import json
 import os
@@ -194,6 +196,17 @@ try:
     check("top nav renders", 'class="top-nav"' in t)
     check("top nav sits above the calendar",
           t.index('class="top-nav"') < t.index("Payroll calendar"))
+    check("top nav is the first block on the page",
+          t.index('class="top-nav"') < t.index("<h1>"))
+    first_card = t.index('<div class="card">')
+    check("top nav sits above the first card",
+          t.index('class="top-nav"') < first_card)
+    check("employee name moved inside the calendar card",
+          first_card < t.index("<h1>Night Worker</h1>")
+          < t.index("Payroll calendar"))
+    check("sub line inside the calendar card",
+          first_card < t.index('<p class="sub">')
+          < t.index("Payroll calendar"))
     top = t.split('class="top-nav"', 1)[1].split("</form>", 1)[0]
     check("top nav name is a dropdown", '<select name="name"' in top)
     check("top nav name lists the company employees",
