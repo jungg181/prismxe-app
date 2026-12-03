@@ -23,6 +23,7 @@ import os
 import shutil
 import sys
 import urllib.parse
+from datetime import date
 
 STAGING = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, STAGING)
@@ -35,8 +36,9 @@ BAK_C = DATA_C + ".bak-cal-test"
 ADRIAN_TOKEN = "test-token-adrian-0001"
 
 
-def entry(eid, employee, date, hours, cin, cout, site="LGES"):
-    return {"id": eid, "company": "PrismXE", "employee": employee,
+def entry(eid, employee, date, hours, cin, cout, site="LGES",
+          company="PrismXE"):
+    return {"id": eid, "company": company, "employee": employee,
             "date": date, "payroll_hours": hours,
             "clock_in": cin, "clock_out": cout,
             "clock_out_date": None, "gross_hours": None,
@@ -47,8 +49,16 @@ seed_payroll = {
     "companies": [
         {"name": "PrismXE", "slug": "prismxe", "prefix": "PX",
          "vendor": "Prism", "ship_to": "", "category": ""},
+        {"name": "Hanseong", "slug": "hanseong", "prefix": "HS",
+         "vendor": "Hanseong", "ship_to": "", "category": ""},
     ],
-    "rates": [],
+    "rates": [
+        # José, Hanseong: staffing 35 / billing 50 / night 54.
+        {"id": "rate-jos-hs", "name": "José miguel Belisario",
+         "company": "Hanseong", "staffing": 35, "billing": 50,
+         "billing_night": 54, "employee_id": None,
+         "shift": "7PM-7AM", "position": None},
+    ],
     "entries": [
         entry("e-arg-1", "Argenis Cabana", "2026-09-21", 8.0,
               "7:00 AM", "4:00 PM"),
@@ -70,6 +80,23 @@ seed_payroll = {
         # Accented name (night shift) for the Show-form round-trip.
         entry("e-jos-1", "José miguel Belisario", "2026-11-16", 12.0,
               "6:57 PM", "7:03 AM"),
+        # José, Hanseong, 11/16–11/29: 7 night shifts x 12h = 84h.
+        # Week 11/16–11/22 is 36h (all regular); week 11/23–11/29
+        # is 48h (40 regular + 8 OT at 1.5x on the later days).
+        entry("e-jos-hs-1", "José miguel Belisario", "2026-11-16",
+              12.0, "6:57 PM", "7:03 AM", company="Hanseong"),
+        entry("e-jos-hs-2", "José miguel Belisario", "2026-11-17",
+              12.0, "7:02 PM", "7:03 AM", company="Hanseong"),
+        entry("e-jos-hs-3", "José miguel Belisario", "2026-11-18",
+              12.0, "6:59 PM", "7:03 AM", company="Hanseong"),
+        entry("e-jos-hs-4", "José miguel Belisario", "2026-11-26",
+              12.0, "6:55 PM", "7:00 AM", company="Hanseong"),
+        entry("e-jos-hs-5", "José miguel Belisario", "2026-11-27",
+              12.0, "7:01 PM", "7:00 AM", company="Hanseong"),
+        entry("e-jos-hs-6", "José miguel Belisario", "2026-11-28",
+              12.0, "6:57 PM", "7:00 AM", company="Hanseong"),
+        entry("e-jos-hs-7", "José miguel Belisario", "2026-11-29",
+              12.0, "6:52 PM", "7:00 AM", company="Hanseong"),
     ],
     "expenses": [], "settings": {}, "aliases": [], "variances": {},
     "jobsites": [], "jobsite_costs": [], "invoices": [],
@@ -216,6 +243,32 @@ try:
           r.status_code == 404
           and "Unknown employee" in r.get_data(as_text=True),
           r.status_code)
+
+    # ---- 2c. Earned amount next to "Email this payroll" ----
+    # The heading row shows the employee's gross pay for the
+    # selected calendar period, from profit_totals.pay (the same
+    # compute_payroll per-day reg/OT split as the Profit card).
+    _rows, _tot = pb._profit_rows(
+        "Hanseong", "José miguel Belisario",
+        date(2026, 11, 16), date(2026, 11, 29))
+    check("José 11/16-11/29 profit totals 84h",
+          _tot["hours"] == 84.0, _tot)
+    check("José 11/16-11/29 gross pay 3080 (76 reg + 8 OT)",
+          _tot["pay"] == 3080.0, _tot)
+    _expected = "Earned <b>" + pb._money(_tot["pay"]) + "</b>"
+    t = c.get(emp_url("José miguel Belisario", company="hanseong",
+                      **{"from": "2026-11-16", "to": "2026-11-29"})
+              ).get_data(as_text=True)
+    check("employee page shows Earned amount for the period",
+          _expected in t, _expected)
+    check("Earned follows the Email-this-payroll heading",
+          "Email this payroll</h3>" in t
+          and t.index("Earned") > t.index("Email this payroll</h3>"))
+    # A worker with no rate shows "—", never $0.
+    t = c.get(emp_url("Adrian zamora",
+                      **{"from": "2026-10-01", "to": "2026-10-03"})
+              ).get_data(as_text=True)
+    check("no-rate worker shows Earned —", "Earned <b>—</b>" in t)
 
     # ---- 3. Payroll source, not the CM anomaly ----
     t = c.get(emp_url("Isaac Marino", **{"from": "2026-10-29",
