@@ -32,7 +32,8 @@
 <div class="card">
   <div class="cal-head">
     <h2>Payroll calendar</h2>
-    <form class="cal-range" method="get" action="{{ url_for('.employee_page', company=company.slug, name=name) }}">
+    <form class="cal-range" method="get" action="{{ url_for('.employee_page', company=company.slug) }}">
+      <input type="hidden" name="name" value="{{ name }}">
       <label>From <input type="date" name="from" value="{{ cal_start }}"></label>
       <label>To <input type="date" name="to" value="{{ cal_end }}"></label>
       <button class="btn primary small" type="submit">Show</button>
