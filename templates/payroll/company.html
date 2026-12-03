@@ -46,6 +46,10 @@
     <button class="btn secondary" type="button" id="add-employee-toggle" onclick="toggleAddEmployee('add-employee-form', 'add-employee-toggle')">＋ Add Employee</button>
     <span class="muted" style="font-size:14px">Pay Period: <strong style="color:var(--text);font-weight:600">{{ period_label }}</strong></span>
     <div style="display:flex;align-items:center;gap:8px">
+    <form method="post" action="{{ url_for('.request_job_names_sync', company=company.slug, **{'from': start, 'to': end}) }}" style="display:inline">
+      <button class="btn secondary" type="submit" title="Sync the tracker projects into the Payroll-Link picker now">Timecard Sync</button>
+    </form>
+    {% if request.args.get('sync') == 'requested' %}<span class="badge ok">Sync requested</span><span class="small muted">refresh in a moment for the new projects</span>{% endif %}
     <label class="muted small" for="paid-filter">Show</label>
     <select id="paid-filter" onchange="filterByPaid(this.value)">
       <option value="all">All employees</option>
