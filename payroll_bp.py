@@ -274,6 +274,102 @@ def _unpaid_summary(result, paid_dates):
     }
 
 
+def _profit_rows(company_name, employee, start, end):
+    """Per-day exact profit for one worker in one company and period
+    — the payroll side of the Payroll-Link.
+
+    One row per date with hours in the period: {date, site, hours,
+    pay, billing, profit, no_rate}. Pay/billing come from
+    compute_payroll's own per-day reg/OT split (OT on the later days
+    of the week at 1.5x), so the parts add up exactly to the
+    period's gross pay / billing gross — rates are never re-derived
+    here. Profit is billing minus pay. A worker with no usable rate
+    row shows hours with blank money (never $0), like the rest of
+    payroll. The site is the jobsite recorded on that day's entry,
+    so a worker on site A one day and site B the next shows each
+    day under its own site — never a fixed employee-to-site
+    assignment. Totals: {hours, pay, billing, profit} (money None
+    when the worker has no rate in this company).
+    """
+    ot_mult = _settings()["ot_multiplier"]
+    name = (employee or "").strip()
+    names = {name}
+    for a in DB.get("aliases", []):
+        if (a.get("company") or "").strip() != company_name:
+            continue
+        if (a.get("canonical") or "").strip() == name:
+            names.add((a.get("alias") or "").strip())
+        if (a.get("alias") or "").strip() == name:
+            names.add((a.get("canonical") or "").strip())
+    names.discard("")
+    # Site per day, from this worker's entries (aliases included).
+    site_by_date = {}
+    for e in DB.get("entries", []):
+        if (e.get("company") or "").strip() != company_name:
+            continue
+        if (e.get("employee") or "").strip() not in names:
+            continue
+        d = (e.get("date") or "")[:10]
+        if not (start.isoformat() <= d <= end.isoformat()):
+            continue
+        if d in site_by_date:
+            continue
+        site = (e.get("site") or "").strip()
+        if not site:
+            job = find_jobsite(e.get("jobsite_id") or "")
+            site = (job.get("code") or "").strip() if job else ""
+        if site:
+            site_by_date[d] = site
+    company = next((c for c in DB.get("companies", [])
+                    if (c.get("name") or "") == company_name), None)
+    if company is None:
+        return [], {"hours": 0.0, "pay": None, "billing": None,
+                    "profit": None}
+    result = _payroll_for(company, start, end)
+    row = next((r for r in result["rows"]
+                if r["employee"] == name), None)
+    if row is None:
+        return [], {"hours": 0.0, "pay": None, "billing": None,
+                    "profit": None}
+    no_rate = bool(row.get("no_rate")) or row.get("staffing") is None \
+        or row.get("billing") is None
+    staffing = row.get("staffing")
+    billing = row.get("billing")
+    rows = []
+    tot_hours = 0.0
+    tot_pay = 0.0
+    tot_bill = 0.0
+    for day in result["days"]:
+        h = row["days"].get(day, 0.0) or 0.0
+        if not h:
+            continue
+        o = row["days_ot"].get(day, 0.0) or 0.0
+        reg = round(h - o, 2)
+        tot_hours += h
+        if no_rate:
+            rows.append({"date": day, "site": site_by_date.get(day, ""),
+                         "hours": round(h, 2), "pay": None,
+                         "billing": None, "profit": None,
+                         "no_rate": True})
+            continue
+        pay = reg * staffing + o * staffing * ot_mult
+        bill = reg * billing + o * billing * ot_mult
+        tot_pay += pay
+        tot_bill += bill
+        rows.append({"date": day, "site": site_by_date.get(day, ""),
+                     "hours": round(h, 2), "pay": pay, "billing": bill,
+                     "profit": bill - pay, "no_rate": False})
+    rows.sort(key=lambda r: r["date"])
+    if no_rate:
+        totals = {"hours": round(tot_hours, 2), "pay": None,
+                  "billing": None, "profit": None}
+    else:
+        totals = {"hours": round(tot_hours, 2),
+                  "pay": round(tot_pay, 2), "billing": round(tot_bill, 2),
+                  "profit": round(tot_bill - tot_pay, 2)}
+    return rows, totals
+
+
 def _variances_for(company, result):
     return variance_report(result["rows"], DB.get("variances", []),
                            company["name"],
@@ -4159,6 +4255,10 @@ def employee_page(company):
                      f"{cal_end.strftime('%b')} {cal_end.day}, "
                      f"{cal_end.year}")
     email_body = _payroll_email_body(name, cal_start, cal_end, cal_data)
+    # Profit (Payroll-Link): per-day exact profit for the same
+    # From/To period as the calendar above.
+    profit_rows, profit_totals = _profit_rows(
+        co["name"], name, cal_start, cal_end)
     return render_template(
         "payroll/employee.html", company=co, name=name, rate=rate,
         entries=entries, aliases=aliases, total_hours=total_hours,
@@ -4168,7 +4268,8 @@ def employee_page(company):
         cal_start=cal_start.isoformat(), cal_end=cal_end.isoformat(),
         cal_weeks=cal_weeks, cal_data=cal_data,
         today_iso=datetime.now(PHOENIX).date().isoformat(),
-        email_subject=email_subject, email_body=email_body)
+        email_subject=email_subject, email_body=email_body,
+        profit_rows=profit_rows, profit_totals=profit_totals)
 
 
 # ------------------------------------------------- calendar email + review
