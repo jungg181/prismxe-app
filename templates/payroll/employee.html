@@ -72,6 +72,43 @@
 </div>
 
 <div class="card">
+  <h2 style="margin-top:0">Profit (Payroll-Link)</h2>
+  <p class="small muted">Exact profit per day for the calendar period above — billing minus pay. Overtime uses the same weekly split as payroll (hours over 40 in a Mon–Sun week at 1.5×, on the later days). The site is the jobsite recorded for that day's entry, so a day on site A and a day on site B each show under their own site.</p>
+  {% if profit_rows %}
+  <div class="table-scroll">
+    <table style="table-layout:fixed">
+      <colgroup><col style="width:120px"><col><col style="width:100px"><col style="width:120px"><col style="width:120px"><col style="width:120px"></colgroup>
+      <thead><tr><th>Date</th><th>Site</th><th class="num">Hours</th><th class="num">Pay</th><th class="num">Billing</th><th class="num">Profit</th></tr></thead>
+      <tbody>
+        {% for r in profit_rows %}
+        <tr>
+          <td style="white-space:nowrap">{{ r.date }}</td>
+          <td>{{ r.site or '—' }}</td>
+          <td class="num">{{ fmt_hours(r.hours) }}</td>
+          <td class="num">{{ money(r.pay) if r.pay is not none else '—' }}</td>
+          <td class="num">{{ money(r.billing) if r.billing is not none else '—' }}</td>
+          <td class="num">{{ money(r.profit) if r.profit is not none else '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr class="total">
+          <td><strong>Total</strong></td>
+          <td></td>
+          <td class="num"><strong>{{ fmt_hours(profit_totals.hours) }}</strong></td>
+          <td class="num"><strong>{{ money(profit_totals.pay) if profit_totals.pay is not none else '—' }}</strong></td>
+          <td class="num"><strong>{{ money(profit_totals.billing) if profit_totals.billing is not none else '—' }}</strong></td>
+          <td class="num"><strong>{{ money(profit_totals.profit) if profit_totals.profit is not none else '—' }}</strong></td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">No work in this period for {{ name }}.</p>
+  {% endif %}
+</div>
+
+<div class="card">
   <h2 style="margin-top:0">Edit employee</h2>
   <p class="small muted">Change the name, the company (department), the employee ID and the rate together. Renaming updates the rate row, the time entries and the name mappings; moving updates the rate row and the time entries. A rename is refused when the new name already exists in the destination company; an employee ID is refused when another worker in that company already uses it.</p>
   <form method="post" action="{{ url_for('.employee_page', company=company.slug, name=name) }}">
