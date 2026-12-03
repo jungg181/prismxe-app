@@ -58,6 +58,11 @@ bp = Blueprint("payroll", __name__, url_prefix="/payroll",
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "data_payroll.json")
+# On-demand Timecard Sync flag: the Timecard Sync button on a company
+# page only drops this file — the Flask app cannot read the tracker,
+# so the 1-minute cron sees the flag, syncs the tracker Job Names
+# and removes it.
+FLAG_PATH = os.path.join(BASE_DIR, ".job_names_sync_requested")
 COLLECTIONS = ["companies", "rates", "entries", "expenses", "settings",
                "aliases", "variances", "jobsites", "jobsite_costs",
                "invoices", "payroll_review_tokens", "payroll_corrections",
@@ -3322,6 +3327,28 @@ def api_job_names():
     DB["job_names"] = list(seen.values())
     save_db()
     return jsonify({"ok": True, "count": len(DB["job_names"])})
+
+
+@bp.route("/<company>/request-job-names-sync", methods=["POST"])
+def request_job_names_sync(company):
+    """Timecard Sync button: the user asked payroll to pull the
+    tracker Job Names NOW instead of waiting for the next automatic
+    sync. The Flask app cannot read the Construction Project Tracker
+    (separate store, no shared data), and the sync token must never
+    leave the server, so this only drops a flag file. The 1-minute
+    cron sees the flag, reads the tracker and POSTs the full list to
+    /payroll/api/job-names, then removes the flag. Nothing changes
+    in payroll data here; the company page reloads with a status."""
+    co = find_company(company)
+    if co is None:
+        return "Unknown company", 404
+    with open(FLAG_PATH, "w") as f:
+        f.write("requested\n")
+    start, end = _period_args()
+    return redirect(url_for(".company_payroll", company=co["slug"],
+                            **{"from": start.isoformat(),
+                               "to": end.isoformat(),
+                               "sync": "requested"}))
 
 
 @bp.route("/jobsites", methods=["GET", "POST"])
