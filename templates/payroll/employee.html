@@ -10,6 +10,10 @@
 .cal-head .cal-range input[type=date]{width:150px;box-sizing:border-box}
 .cal-head .cal-total{font-size:.95rem;color:var(--muted);white-space:nowrap}
 .cal-head .cal-total b{color:var(--ink);font-size:1.1rem}
+.top-rename{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 16px}
+.top-rename label{display:flex;gap:6px;align-items:center;font-size:.85rem;font-weight:600;color:var(--muted)}
+.top-rename input[type=text]{width:280px;box-sizing:border-box}
+.top-rename select{width:200px;box-sizing:border-box}
 .cal-wrap{overflow-x:auto}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;min-width:540px}
 .cal-dow{font-weight:600;text-align:center;color:var(--muted);padding:4px 0;font-size:.85rem}
@@ -29,6 +33,18 @@
 {% block content %}
 <h1>{{ name }}</h1>
 <p class="sub">{{ company.name }}{% if rate and rate.employee_id %} · ID {{ rate.employee_id }}{% endif %} · {{ entries | length }} time entries · {{ fmt_hours(total_hours) }}h total{% if rate %} · Staffing {{ rate.staffing if rate.staffing is not none else '—' }} / Billing {{ rate.billing if rate.billing is not none else '—' }}{% else %} · <span class="badge">No rate</span>{% endif %}</p>
+
+<form class="top-rename" method="post" action="{{ url_for('.employee_page', company=company.slug, name=name) }}">
+  <input type="hidden" name="staffing" value="{{ rate.staffing if rate and rate.staffing is not none else '' }}">
+  <input type="hidden" name="billing" value="{{ rate.billing if rate and rate.billing is not none else '' }}">
+  <input type="hidden" name="billing_night" value="{{ rate.billing_night if rate and rate.billing_night is not none else '' }}">
+  <input type="hidden" name="employee_id" value="{{ rate.employee_id if rate and rate.employee_id else '' }}">
+  <input type="hidden" name="shift" value="{{ rate.shift if rate and rate.shift else '' }}">
+  <input type="hidden" name="position" value="{{ rate.position if rate and rate.position else '' }}">
+  <label>Name <input type="text" name="new_name" value="{{ name }}" required></label>
+  <label>Company <select name="to_company">{% for c in companies %}<option value="{{ c.slug }}"{{ ' selected' if c.name == company.name else '' }}>{{ c.name }}</option>{% endfor %}</select></label>
+  <button class="btn primary small" type="submit">Save</button>
+</form>
 
 <div class="card">
   <div class="cal-head">
@@ -123,6 +139,7 @@
       <div><label for="eid">Employee ID</label><input type="text" id="eid" name="employee_id" value="{{ rate.employee_id if rate and rate.employee_id else '' }}"></div>
       <div><label for="estaffing">Staffing rate ($/h)</label><input type="number" id="estaffing" name="staffing" step="0.01" min="0" value="{{ rate.staffing if rate and rate.staffing is not none else '' }}"></div>
       <div><label for="ebilling">Billing rate ($/h)</label><input type="number" id="ebilling" name="billing" step="0.01" min="0" value="{{ rate.billing if rate and rate.billing is not none else '' }}"></div>
+      <input type="hidden" name="billing_night" value="{{ rate.billing_night if rate and rate.billing_night is not none else '' }}">
       <div><label for="eshift">Shift</label><input type="text" id="eshift" name="shift" list="shift-list" value="{{ rate.shift if rate and rate.shift else '' }}"></div>
       <div><label for="eposition">Position</label><input type="text" id="eposition" name="position" list="position-list" value="{{ rate.position if rate and rate.position else '' }}"></div>
     </div>
