@@ -10,10 +10,10 @@
 .cal-head .cal-range input[type=date]{width:150px;box-sizing:border-box}
 .cal-head .cal-total{font-size:.95rem;color:var(--muted);white-space:nowrap}
 .cal-head .cal-total b{color:var(--ink);font-size:1.1rem}
-.top-rename{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 16px}
-.top-rename label{display:flex;gap:6px;align-items:center;font-size:.85rem;font-weight:600;color:var(--muted)}
-.top-rename input[type=text]{width:280px;box-sizing:border-box}
-.top-rename select{width:200px;box-sizing:border-box}
+.top-nav{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 16px}
+.top-nav label{display:flex;gap:6px;align-items:center;font-size:.85rem;font-weight:600;color:var(--muted)}
+.top-nav select[name=name]{width:280px;box-sizing:border-box}
+.top-nav select[name=company]{width:200px;box-sizing:border-box}
 .cal-wrap{overflow-x:auto}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;min-width:540px}
 .cal-dow{font-weight:600;text-align:center;color:var(--muted);padding:4px 0;font-size:.85rem}
@@ -34,17 +34,49 @@
 <h1>{{ name }}</h1>
 <p class="sub">{{ company.name }}{% if rate and rate.employee_id %} · ID {{ rate.employee_id }}{% endif %} · {{ entries | length }} time entries · {{ fmt_hours(total_hours) }}h total{% if rate %} · Staffing {{ rate.staffing if rate.staffing is not none else '—' }} / Billing {{ rate.billing if rate.billing is not none else '—' }}{% else %} · <span class="badge">No rate</span>{% endif %}</p>
 
-<form class="top-rename" method="post" action="{{ url_for('.employee_page', company=company.slug, name=name) }}">
-  <input type="hidden" name="staffing" value="{{ rate.staffing if rate and rate.staffing is not none else '' }}">
-  <input type="hidden" name="billing" value="{{ rate.billing if rate and rate.billing is not none else '' }}">
-  <input type="hidden" name="billing_night" value="{{ rate.billing_night if rate and rate.billing_night is not none else '' }}">
-  <input type="hidden" name="employee_id" value="{{ rate.employee_id if rate and rate.employee_id else '' }}">
-  <input type="hidden" name="shift" value="{{ rate.shift if rate and rate.shift else '' }}">
-  <input type="hidden" name="position" value="{{ rate.position if rate and rate.position else '' }}">
-  <label>Name <input type="text" name="new_name" value="{{ name }}" required></label>
-  <label>Company <select name="to_company">{% for c in companies %}<option value="{{ c.slug }}"{{ ' selected' if c.name == company.name else '' }}>{{ c.name }}</option>{% endfor %}</select></label>
-  <button class="btn primary small" type="submit">Save</button>
+<form class="top-nav" id="top-nav-form" method="get" action="{{ url_for('.employee_page', company=company.slug) }}">
+  <input type="hidden" name="from" id="top-from" value="{{ cal_start }}">
+  <input type="hidden" name="to" id="top-to" value="{{ cal_end }}">
+  <label>Name <select name="name" id="top-emp-name">{% for n in company_employees.get(company.slug, []) %}<option value="{{ n }}"{{ ' selected' if n == name else '' }}>{{ n }}</option>{% endfor %}</select></label>
+  <label>Company <select name="company" id="top-emp-company">{% for c in companies %}<option value="{{ c.slug }}"{{ ' selected' if c.name == company.name else '' }}>{{ c.name }}</option>{% endfor %}</select></label>
+  <button class="btn primary small" type="submit">Go</button>
 </form>
+<script type="application/json" id="company-employees-json">{{ company_employees | tojson }}</script>
+<script>
+(function(){
+  var mapEl = document.getElementById('company-employees-json');
+  var coSel = document.getElementById('top-emp-company');
+  var nameSel = document.getElementById('top-emp-name');
+  var form = document.getElementById('top-nav-form');
+  if(!mapEl || !coSel || !nameSel || !form) return;
+  var map = {};
+  try { map = JSON.parse(mapEl.textContent || '{}'); } catch(e){ return; }
+  var goBtn = form.querySelector('button[type="submit"]');
+  function refreshNames(){
+    var names = map[coSel.value] || [];
+    var cur = nameSel.value;
+    nameSel.innerHTML = '';
+    names.forEach(function(n){
+      var o = document.createElement('option');
+      o.value = n; o.textContent = n;
+      nameSel.appendChild(o);
+    });
+    if(names.indexOf(cur) >= 0){ nameSel.value = cur; }
+    if(goBtn){ goBtn.disabled = names.length === 0; }
+  }
+  coSel.addEventListener('change', refreshNames);
+  form.addEventListener('submit', function(ev){
+    ev.preventDefault();
+    var parts = (form.getAttribute('action') || '').split('/');
+    if(parts.length >= 4){ parts[2] = coSel.value; }
+    var url = parts.join('/') + '?name=' + encodeURIComponent(nameSel.value)
+      + '&from=' + encodeURIComponent(document.getElementById('top-from').value || '')
+      + '&to=' + encodeURIComponent(document.getElementById('top-to').value || '');
+    window.location.href = url;
+  });
+  refreshNames();
+})();
+</script>
 
 <div class="card">
   <div class="cal-head">
