@@ -4169,6 +4169,28 @@ def import_csv(company):
 
 
 # ----------------------------------------------------------------- employee
+def _company_employee_names():
+    """Map of company slug -> sorted employee names in that company.
+
+    Names come from rate rows + time entries (deduped, sorted
+    case-insensitively), so the employee-page top nav can offer every
+    worker in a company as a pickable option.
+    """
+    by_slug = {c.get("slug"): set() for c in DB.get("companies", [])}
+    slug_by_name = {c.get("name"): c.get("slug")
+                    for c in DB.get("companies", [])}
+    for r in DB.get("rates", []):
+        slug = slug_by_name.get(r.get("company"))
+        if slug in by_slug and (r.get("name") or "").strip():
+            by_slug[slug].add((r.get("name") or "").strip())
+    for e in DB.get("entries", []):
+        slug = slug_by_name.get(e.get("company"))
+        if slug in by_slug and (e.get("employee") or "").strip():
+            by_slug[slug].add((e.get("employee") or "").strip())
+    return {slug: sorted(names, key=lambda n: n.lower())
+            for slug, names in by_slug.items()}
+
+
 @bp.route("/<company>/employee", methods=["GET", "POST"])
 def employee_page(company):
     """One page to edit everything about an employee in this company:
@@ -4225,10 +4247,15 @@ def employee_page(company):
                                         company=co["slug"], name=name))
         # Refuse an employee ID already used by another worker
         # anywhere (the ID identifies one person across companies).
+        # The worker's own rate row (current company + old name) is
+        # excluded, so renaming a worker who has an ID works — the
+        # check was mistaking their own ID for a duplicate.
         if employee_id:
             dup = next((r for r in DB.get("rates", [])
                         if (r.get("employee_id") or "").strip() == employee_id
-                        and (r.get("name") or "") != new_name), None)
+                        and (r.get("name") or "") != new_name
+                        and not (r.get("company") == co["name"]
+                                 and (r.get("name") or "") == name)), None)
             if dup is not None:
                 flash(f"Employee ID {employee_id} is already used by "
                       f"{dup.get('name')} ({dup.get('company')}).")
@@ -4340,11 +4367,21 @@ def employee_page(company):
     # From/To period as the calendar above.
     profit_rows, profit_totals = _profit_rows(
         co["name"], name, cal_start, cal_end)
+    # Top nav: employees per company, so the Name picker can offer
+    # every worker in the company. The current employee is always
+    # in their own company's list, even if they only exist as an
+    # alias spelling with no rate or entry under this exact name.
+    company_employees = _company_employee_names()
+    _cur = company_employees.get(co["slug"], [])
+    if name not in _cur:
+        company_employees[co["slug"]] = sorted(
+            _cur + [name], key=lambda n: n.lower())
     return render_template(
         "payroll/employee.html", company=co, name=name, rate=rate,
         entries=entries, aliases=aliases, total_hours=total_hours,
         companies=sorted(DB.get("companies", []),
                          key=lambda c: (c.get("name") or "").lower()),
+        company_employees=company_employees,
         money=_money, fmt_hours=_fmt_hours,
         cal_start=cal_start.isoformat(), cal_end=cal_end.isoformat(),
         cal_weeks=cal_weeks, cal_data=cal_data,
