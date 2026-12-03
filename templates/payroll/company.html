@@ -136,7 +136,7 @@
           <td colspan="10" style="background:var(--card);padding:10px 14px">
             <div class="small muted" style="margin-bottom:6px">Day-by-day hours for {{ r.employee }} — fix a wrong day here; hours and clock times save together, totals and overtime recalculate automatically.</div>
             <table style="width:auto;margin:0">
-              <thead><tr><th>Date</th><th>Day</th><th>Clock-In</th><th>Clock-Out</th><th>Meal</th><th class="num">Hours</th><th>Paid</th><th></th></tr></thead>
+              <thead><tr><th>Date</th><th>Day</th><th>Clock-In</th><th>Clock-Out</th><th>Meal</th><th class="num">Hours</th><th>Paid</th><th></th><th>Payroll-Link</th></tr></thead>
               <tbody>
                 {% for d in days_by_employee[r.employee] %}
                 <tr>
@@ -178,6 +178,13 @@
                   </td>
                   <td style="white-space:nowrap">{% if d.payroll_hours and d.payroll_hours > 0 %}{% set pd = paid_dates.get(r.employee, {}).get(d.date) %}{% if pd %}<span class="badge ok">Paid</span> <span class="small muted">{{ pd }}</span> <form class="paid-form" method="post" action="{{ url_for('.toggle_paid', company=company.slug, **{'from': start, 'to': end}) }}" data-emp="{{ emp_idx }}" style="display:inline"><input type="hidden" name="employee" value="{{ r.employee }}"><input type="hidden" name="date" value="{{ d.date }}"><button class="btn secondary small" type="submit">Undo</button></form>{% else %}<form class="paid-form" method="post" action="{{ url_for('.toggle_paid', company=company.slug, **{'from': start, 'to': end}) }}" data-emp="{{ emp_idx }}" style="display:inline"><input type="hidden" name="employee" value="{{ r.employee }}"><input type="hidden" name="date" value="{{ d.date }}"><button class="btn secondary small" type="submit">Mark paid</button></form>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
                   <td style="white-space:nowrap"><span class="day-status muted small"></span>{% if d.id %}<form class="inline-form" method="post" action="{{ url_for('.entries', company=company.slug, **{'from': start, 'to': end}) }}" onsubmit="return confirm('Delete this entry for {{ r.employee }} on {{ d.date }} ({{ d.payroll_hours }}h)?')" style="display:inline"><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{ d.id }}"><input type="hidden" name="next" value="{{ url_for('.company_payroll', company=company.slug, **{'from': start, 'to': end}) }}"><button class="btn danger small" type="submit">Delete</button></form>{% endif %}</td>
+                  <td style="white-space:nowrap">
+                    {% if d.id %}
+                    <input name="payroll_link" form="hrs-{{ d.id }}" type="text" list="payroll-link-options" value="{{ d.payroll_link }}"{{ (' class="filled"' if d.payroll_link else '') | safe }} placeholder="Job Name" aria-label="Payroll-Link for {{ r.employee }} on {{ d.date }}" style="width:160px">
+                    {% else %}
+                    <input name="payroll_link" form="hrs-new-{{ loop.index }}" type="text" list="payroll-link-options" value="" placeholder="Job Name" aria-label="Payroll-Link for {{ r.employee }} on {{ d.date }} (no entry yet)" style="width:160px">
+                    {% endif %}
+                  </td>
                 </tr>
                 {% endfor %}
               </tbody>
@@ -200,6 +207,7 @@
         </tr>
       </tbody>
     </table>
+    <datalist id="payroll-link-options">{% for opt in payroll_link_options %}<option value="{{ opt }}">{% endfor %}</datalist>
   </div>
   {% if result.totals.no_rate_count %}
   <p class="small" style="margin-top:10px"><span class="badge">No rate</span> {{ result.totals.no_rate_count }} employee(s) have hours but no rate for {{ company.name }} — their pay and billing are left blank, never $0. Add the rate under <a href="{{ url_for('.company_rates', company=company.slug) }}">Rates</a>.</p>
