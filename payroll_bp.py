@@ -285,9 +285,10 @@ def _profit_rows(company_name, employee, start, end):
     period's gross pay / billing gross — rates are never re-derived
     here. Profit is billing minus pay. A worker with no usable rate
     row shows hours with blank money (never $0), like the rest of
-    payroll. The site is the jobsite recorded on that day's entry,
-    so a worker on site A one day and site B the next shows each
-    day under its own site — never a fixed employee-to-site
+    payroll. The site is the day's Payroll-Link when one is entered
+    on that day's entry, otherwise the jobsite recorded for the
+    entry, so a worker on site A one day and site B the next shows
+    each day under its own site — never a fixed employee-to-site
     assignment. Totals: {hours, pay, billing, profit} (money None
     when the worker has no rate in this company).
     """
@@ -314,7 +315,9 @@ def _profit_rows(company_name, employee, start, end):
             continue
         if d in site_by_date:
             continue
-        site = (e.get("site") or "").strip()
+        site = (e.get("payroll_link") or "").strip()
+        if not site:
+            site = (e.get("site") or "").strip()
         if not site:
             job = find_jobsite(e.get("jobsite_id") or "")
             site = (job.get("code") or "").strip() if job else ""
@@ -368,6 +371,27 @@ def _profit_rows(company_name, employee, start, end):
                   "pay": round(tot_pay, 2), "billing": round(tot_bill, 2),
                   "profit": round(tot_bill - tot_pay, 2)}
     return rows, totals
+
+
+def _payroll_link_options(company_name):
+    """Picker values for the Days-list Payroll-Link input: distinct
+    Job Names already stored on entries in this company, plus this
+    company's payroll jobsite codes. Free text still works — a brand
+    new Job Name can be typed in directly."""
+    seen = {}
+    for e in DB.get("entries", []):
+        if (e.get("company") or "").strip() != company_name:
+            continue
+        v = (e.get("payroll_link") or "").strip()
+        if v and v.lower() not in seen:
+            seen[v.lower()] = v
+    for j in DB.get("jobsites", []):
+        if (j.get("company") or "").strip() != company_name:
+            continue
+        v = (j.get("code") or "").strip()
+        if v and v.lower() not in seen:
+            seen[v.lower()] = v
+    return [seen[k] for k in sorted(seen)]
 
 
 def _variances_for(company, result):
@@ -1356,7 +1380,8 @@ def company_payroll(company):
             if not es:
                 day_list.append({"id": None, "date": d, "weekday": _wd,
                                  "payroll_hours": 0, "meal_break": False,
-                                 "clock_in": "", "clock_out": ""})
+                                 "clock_in": "", "clock_out": "",
+                                 "payroll_link": ""})
             else:
                 for e in es:
                     day_list.append({
@@ -1366,6 +1391,7 @@ def company_payroll(company):
                         "meal_break": bool(e.get("meal_break")),
                         "clock_in": e.get("clock_in") or "",
                         "clock_out": e.get("clock_out") or "",
+                        "payroll_link": (e.get("payroll_link") or ""),
                     })
         # Newest date first — the latest days are what the user checks.
         days_by_employee[emp] = day_list[::-1]
@@ -1388,6 +1414,7 @@ def company_payroll(company):
         end=end.isoformat(), period_label=_fmt_period(start, end),
         result=result, variances=variances,
         days_by_employee=days_by_employee,
+        payroll_link_options=_payroll_link_options(co["name"]),
         paid_dates=paid_dates, paid_summary=paid_summary,
         unpaid_gross=unpaid["gross"], unpaid_total=unpaid["gross_total"],
         unpaid_reg=unpaid["reg"], unpaid_ot=unpaid["ot"],
@@ -1490,8 +1517,9 @@ def toggle_paid(company):
 @bp.post("/<company>/entries/<entry_id>/hours")
 def update_entry_hours(company, entry_id):
     """Fix ONE day's hours AND clock times from the payroll page.
-    payroll_hours, clock_in and clock_out are all changed together;
-    site and notes are left exactly as they were. Totals (incl.
+    payroll_hours, clock_in and clock_out are all changed together,
+    and the day's Payroll-Link (Job Name) is saved with them; site
+    and notes are left exactly as they were. Totals (incl.
     weekly OT) are recomputed from the entries on the next payroll
     view, so the fix flows through. Clock times are stored exactly
     as typed (e.g. 7:00 AM) — they are display/record values, the
@@ -1508,6 +1536,7 @@ def update_entry_hours(company, entry_id):
     clock_in = (request.form.get("clock_in") or "").strip()
     clock_out = (request.form.get("clock_out") or "").strip()
     meal_break = (request.form.get("meal_break") == "1")
+    payroll_link = (request.form.get("payroll_link") or "").strip()
     for e in DB["entries"]:
         if e.get("id") == entry_id and e.get("company") == co["name"]:
             clock_in, clock_out, _out_date, _old = _prep_entry_edit(
@@ -1517,6 +1546,7 @@ def update_entry_hours(company, entry_id):
             e["clock_out"] = clock_out
             e["clock_out_date"] = _out_date
             e["meal_break"] = meal_break
+            e["payroll_link"] = payroll_link
             save_db()
             _apply_patrol_reverse_sync(e)
             if request.headers.get("X-Requested-With") == "fetch":
@@ -1536,8 +1566,9 @@ def update_entry_hours(company, entry_id):
 def add_day_hours(company):
     """Create a day's hours from the payroll page, for a date the
     worker has no entry on (a 0h day in the Days list). Created when
-    the hours are over 0, or when clock-in/out times are given
-    (a 0h day needs no entry at all unless times are recorded).
+    the hours are over 0, or when clock-in/out times are given, or
+    when a Payroll-Link is given (a 0h day needs no entry at all
+    unless times are recorded or a link is entered).
     Site and notes are left blank. If an entry for that day appeared
     meanwhile (e.g. a second auto-save after the first one created
     it), update it instead of skipping — the endpoint is idempotent."""
@@ -1555,7 +1586,9 @@ def add_day_hours(company):
     clock_in = (request.form.get("clock_in") or "").strip()
     clock_out = (request.form.get("clock_out") or "").strip()
     meal_break = (request.form.get("meal_break") == "1")
-    if employee and day and (hours > 0 or clock_in or clock_out):
+    payroll_link = (request.form.get("payroll_link") or "").strip()
+    if employee and day and (hours > 0 or clock_in or clock_out
+                             or payroll_link):
         existing = next((e for e in DB["entries"]
                          if e.get("company") == co["name"]
                          and e.get("employee") == employee
@@ -1572,6 +1605,7 @@ def add_day_hours(company):
             existing["clock_out"] = clock_out
             existing["clock_out_date"] = _out_date
             existing["meal_break"] = meal_break
+            existing["payroll_link"] = payroll_link
             save_db()
             _apply_patrol_reverse_sync(existing)
             msg = (f"Updated for {employee} on {day}: {hours}h"
@@ -1585,6 +1619,7 @@ def add_day_hours(company):
                 "payroll_hours": hours, "meal_break": meal_break,
                 "clock_in": clock_in, "clock_out": clock_out,
                 "clock_out_date": _out_date,
+                "payroll_link": payroll_link,
                 "gross_hours": None, "site": "", "notes": "",
             }
             DB["entries"].append(_new)
