@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EyePatrol — Clock In / Out</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  :root{
+    --bg:#070d1f; --panel:rgba(255,255,255,.055); --line:rgba(148,184,255,.16);
+    --txt:#eef3ff; --muted:#93a5c9; --cyan:#38e1ff; --cyan2:#2563eb;
+    --green:#22c55e; --green2:#15803d; --red:#f43f5e; --red2:#be123c;
+  }
+  html,body{min-height:100%}
+  body{
+    font-family:"Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;
+    color:var(--txt);
+    background:
+      radial-gradient(900px 500px at 85% -10%, rgba(56,225,255,.16), transparent 60%),
+      radial-gradient(700px 500px at -10% 110%, rgba(37,99,235,.20), transparent 60%),
+      linear-gradient(160deg,#0a1330 0%, var(--bg) 55%, #05080f 100%);
+    background-attachment:fixed;
+  }
+  .wrap{max-width:520px;margin:0 auto;padding:26px 18px 34px}
+  /* ---------- header ---------- */
+  .brand{text-align:center;padding:8px 0 2px}
+  .eye{width:86px;height:86px;margin:0 auto 6px;position:relative}
+  .eye svg{width:86px;height:86px;display:block}
+  .eye .ring{position:absolute;inset:-7px;border-radius:50%;
+    border:1.5px solid rgba(56,225,255,.35);animation:pulse 2.6s ease-out infinite}
+  @keyframes pulse{0%{transform:scale(.86);opacity:.9}70%{transform:scale(1.12);opacity:0}100%{opacity:0}}
+  .brand h1{font-size:1.9rem;letter-spacing:.14em;font-weight:800}
+  .brand h1 .eye-txt{color:var(--cyan)}
+  .brand p{color:var(--muted);font-size:.82rem;letter-spacing:.22em;text-transform:uppercase;margin-top:3px}
+  .clockbox{text-align:center;margin:16px 0 4px}
+  #clock{font-size:2.9rem;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:.04em;line-height:1}
+  #dateline{color:var(--muted);font-size:.9rem;margin-top:5px}
+  /* ---------- cards ---------- */
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:18px;
+    padding:18px;margin-top:14px;backdrop-filter:blur(8px);
+    box-shadow:0 12px 32px rgba(0,0,0,.35)}
+  .card h3{font-size:.95rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:10px;font-weight:700}
+  label{display:block;margin:12px 0;font-size:.9rem;color:var(--muted)}
+  label b{color:var(--txt)}
+  input[type=text],input[type=email]{width:100%;margin-top:6px;padding:13px 14px;font-size:1rem;
+    border-radius:12px;border:1px solid var(--line);background:rgba(3,8,20,.65);color:var(--txt);outline:none}
+  input:focus{border-color:var(--cyan)}
+  .small{font-size:.8rem;color:var(--muted)}
+  .hidden{display:none!important}
+  /* ---------- status ---------- */
+  .status{text-align:center;padding:6px 0 2px}
+  .dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:8px;vertical-align:1px}
+  .dot.on{background:var(--green);box-shadow:0 0 0 0 rgba(34,197,94,.6);animation:blink 1.8s infinite}
+  .dot.off{background:var(--red)}
+  @keyframes blink{0%{box-shadow:0 0 0 0 rgba(34,197,94,.55)}70%{box-shadow:0 0 0 9px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}
+  .status .big{font-size:1.45rem;font-weight:800;letter-spacing:.06em}
+  .status .sub{color:var(--muted);font-size:.9rem;margin-top:4px}
+  #elapsed{font-size:2rem;font-weight:800;font-variant-numeric:tabular-nums;margin-top:8px;color:var(--cyan)}
+  /* ---------- punch button ---------- */
+  .punch{width:100%;border:none;cursor:pointer;color:#fff;font-weight:800;
+    font-size:1.35rem;letter-spacing:.1em;padding:22px 10px;border-radius:18px;margin-top:16px;
+    transition:transform .08s ease, filter .15s ease;box-shadow:0 14px 30px rgba(0,0,0,.45)}
+  .punch:active{transform:scale(.985)}
+  .punch.in{background:linear-gradient(135deg,#22c55e,#15803d)}
+  .punch.out{background:linear-gradient(135deg,#fb4d6d,#be123c)}
+  .punch:disabled{filter:grayscale(.5) brightness(.6);cursor:wait}
+  .gps-note{text-align:center;color:var(--muted);font-size:.8rem;margin-top:10px;line-height:1.5}
+  /* ---------- messages ---------- */
+  .msg{padding:12px 14px;border-radius:12px;margin-top:14px;font-size:.92rem;text-align:center}
+  .msg.ok{background:rgba(34,197,94,.16);color:#86efac;border:1px solid rgba(34,197,94,.4)}
+  .msg.err{background:rgba(244,63,94,.14);color:#fda4af;border:1px solid rgba(244,63,94,.4)}
+  /* ---------- toggle row ---------- */
+  .rowline{display:flex;align-items:center;gap:12px}
+  .rowline .grow{flex:1}
+  .switch{position:relative;width:52px;height:30px;flex:none}
+  .switch input{opacity:0;width:0;height:0}
+  .track{position:absolute;inset:0;border-radius:999px;background:rgba(255,255,255,.14);transition:.2s;cursor:pointer}
+  .track:before{content:"";position:absolute;width:24px;height:24px;border-radius:50%;left:3px;top:3px;background:#fff;transition:.2s}
+  .switch input:checked + .track{background:var(--green2)}
+  .switch input:checked + .track:before{transform:translateX(22px)}
+  /* ---------- punches list ---------- */
+  .punch-row{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);font-size:.92rem}
+  .punch-row:last-child{border-bottom:none}
+  .tag{font-weight:700;font-size:.8rem;padding:3px 10px;border-radius:999px;letter-spacing:.05em}
+  .tag.in{background:rgba(34,197,94,.18);color:#86efac}
+  .tag.out{background:rgba(244,63,94,.16);color:#fda4af}
+  .who{text-align:center;margin-top:12px;color:var(--muted);font-size:.88rem}
+  .who a{color:var(--cyan);text-decoration:none;font-weight:600}
+  .foot{text-align:center;margin-top:22px}
+  .foot a{color:var(--muted);font-size:.8rem;text-decoration:none;letter-spacing:.08em}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="brand">
+    <div class="eye">
+      <div class="ring"></div>
+      <svg viewBox="0 0 100 100" fill="none" aria-hidden="true">
+        <path d="M6 50 C 26 22, 74 22, 94 50 C 74 78, 26 78, 6 50 Z" stroke="#38e1ff" stroke-width="4.5" fill="rgba(56,225,255,.07)"/>
+        <circle cx="50" cy="50" r="16.5" stroke="#38e1ff" stroke-width="4.5" fill="none"/>
+        <circle cx="50" cy="50" r="6.5" fill="#38e1ff"/>
+      </svg>
+    </div>
+    <h1><span class="eye-txt">EYE</span>PATROL</h1>
+    <p>LGES Site Security Patrol</p>
+  </div>
+
+  <div class="clockbox">
+    <div id="clock">--:--:--</div>
+    <div id="dateline">—</div>
+  </div>
+
+  <div id="flash"></div>
+
+  <!-- first-time registration -->
+  <div class="card hidden" id="register-card">
+    <h3>First-time registration</h3>
+    <p class="small">Enter once — this phone will remember you.</p>
+    <label><b>Full name</b>
+      <input type="text" id="reg-name" placeholder="e.g. Alex Rivera" autocomplete="name">
+    </label>
+    <label><b>Email</b> <span class="small">(links your clock-ins for payroll)</span>
+      <input type="email" id="reg-email" placeholder="you@example.com" autocomplete="email">
+    </label>
+    <button class="punch in" onclick="doRegister()">REGISTER</button>
+    <div id="reg-msg"></div>
+  </div>
+
+  <!-- main -->
+  <div id="main-app" class="hidden">
+    <div class="who">👤 <b id="head-name"></b> · <a href="#" id="switch-link">Switch user</a></div>
+
+    <div class="card">
+      <div class="status">
+        <div class="big"><span class="dot off" id="status-dot"></span><span id="status-text">—</span></div>
+        <div class="sub" id="status-sub">Loading your status…</div>
+        <div id="elapsed" class="hidden">00:00:00</div>
+      </div>
+    </div>
+
+    <button class="punch in" id="punch-btn" onclick="doPunch()">CLOCK IN</button>
+    <p class="gps-note">📍 Your location is captured when you clock in / out.<br>Please allow location access when asked.</p>
+
+    <div class="card">
+      <div class="rowline">
+        <label class="switch" style="margin:0">
+          <input type="checkbox" id="live-toggle" checked onchange="toggleLive()">
+          <span class="track"></span>
+        </label>
+        <div class="grow">
+          <b>Live location</b>
+          <div class="small">Share every minute while on duty <span id="live-state"></span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Today's punches</h3>
+      <div id="today-list"><div class="small">—</div></div>
+    </div>
+  </div>
+
+  <div class="foot"><a href="{{ url_for('eyepatrol.admin') }}">ADMIN / PAYROLL →</a></div>
+</div>
+
+<script>
+const LS_KEY = 'eyepatrol_identity';
+function ident(){ try { return JSON.parse(localStorage.getItem(LS_KEY) || 'null'); } catch(e){ return null; } }
+function setIdent(o){ localStorage.setItem(LS_KEY, JSON.stringify(o)); }
+function flash(html, kind){ document.getElementById('flash').innerHTML = html ? '<div class="msg '+(kind||'ok')+'">'+html+'</div>' : ''; }
+function fmtT(iso){ if(!iso) return '—'; const d = new Date(iso); return d.toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'}); }
+
+/* live clock */
+function tickClock(){
+  const d = new Date();
+  document.getElementById('clock').textContent = d.toLocaleTimeString('en-GB');
+  document.getElementById('dateline').textContent =
+    d.toLocaleDateString([], {weekday:'long', month:'long', day:'numeric', year:'numeric'});
+}
+setInterval(tickClock, 1000); tickClock();
+
+/* elapsed timer while on duty */
+var sinceTs = null, elapsedTimer = null;
+function tickElapsed(){
+  if(!sinceTs) return;
+  let s = Math.max(0, Math.floor((Date.now() - sinceTs) / 1000));
+  const h = String(Math.floor(s/3600)).padStart(2,'0'),
+        m = String(Math.floor(s%3600/60)).padStart(2,'0'),
+        ss = String(s%60).padStart(2,'0');
+  document.getElementById('elapsed').textContent = h+':'+m+':'+ss;
+}
+
+async function refreshStatus(){
+  const id = ident(); if(!id) return;
+  const r = await fetch("{{ url_for('eyepatrol.api_status') }}?email=" + encodeURIComponent(id.email));
+  const s = await r.json();
+  const dot = document.getElementById('status-dot'),
+        txt = document.getElementById('status-text'),
+        sub = document.getElementById('status-sub'),
+        el  = document.getElementById('elapsed'),
+        btn = document.getElementById('punch-btn');
+  if (s.clocked_in) {
+    dot.className = 'dot on'; txt.textContent = 'ON DUTY';
+    sub.textContent = 'Clocked in since ' + fmtT(s.since);
+    sinceTs = new Date(s.since).getTime();
+    el.classList.remove('hidden'); tickElapsed();
+    if(!elapsedTimer) elapsedTimer = setInterval(tickElapsed, 1000);
+    btn.textContent = 'CLOCK OUT'; btn.className = 'punch out';
+  } else {
+    dot.className = 'dot off'; txt.textContent = 'OFF DUTY';
+    sub.textContent = 'Tap CLOCK IN when you start patrol.';
+    sinceTs = null; el.classList.add('hidden');
+    if(elapsedTimer){ clearInterval(elapsedTimer); elapsedTimer = null; }
+    btn.textContent = 'CLOCK IN'; btn.className = 'punch in';
+  }
+  updateLiveShare(s.clocked_in);
+  const pr = await fetch("{{ url_for('eyepatrol.api_mine') }}?email=" + encodeURIComponent(id.email));
+  const mine = await pr.json();
+  const tdy = new Date().toLocaleDateString('en-CA');
+  const rows = (mine.punches || []).filter(p => {
+    return new Date(p.ts).toLocaleDateString('en-CA') === tdy;
+  }).slice(0, 8);
+  document.getElementById('today-list').innerHTML = rows.length
+    ? rows.map(p => '<div class="punch-row"><span class="tag '+(p.action==='in'?'in':'out')+'">'+(p.action==='in'?'IN':'OUT')+'</span><span>'+fmtT(p.ts)+'</span></div>').join('')
+    : '<div class="small">No punches yet today.</div>';
+}
+
+function getPos(){
+  if (!navigator.geolocation) return Promise.resolve(null);
+  return new Promise(function(res){
+    var done = false;
+    var t = setTimeout(function(){ if(!done){done=true;res(null);} }, 8000);
+    navigator.geolocation.getCurrentPosition(
+      function(p){ if(!done){done=true;clearTimeout(t);res({lat:p.coords.latitude, lng:p.coords.longitude});} },
+      function(){ if(!done){done=true;clearTimeout(t);res(null);} },
+      {enableHighAccuracy:true, timeout:7000, maximumAge:60000});
+  });
+}
+
+/* live location sharing: GPS every 60s while on duty and page open */
+var liveTimer = null;
+function liveWanted(){
+  try { return localStorage.getItem('eyepatrol_live_share') !== 'off'; } catch(e){ return true; }
+}
+async function sendLive(){
+  const id = ident(); if(!id) return;
+  const pos = await getPos();
+  if (pos) {
+    try {
+      await fetch("{{ url_for('eyepatrol.api_location') }}", {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({email:id.email, lat:pos.lat, lng:pos.lng})
+      });
+      document.getElementById('live-state').textContent = '· last sent ' + new Date().toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
+    } catch(e){}
+  }
+}
+function updateLiveShare(onDuty){
+  const want = onDuty && liveWanted() && !!ident();
+  if (want && !liveTimer) { sendLive(); liveTimer = setInterval(sendLive, 60000); }
+  if (!want && liveTimer) { clearInterval(liveTimer); liveTimer = null; }
+}
+function toggleLive(){
+  const on = document.getElementById('live-toggle').checked;
+  try { localStorage.setItem('eyepatrol_live_share', on ? 'on' : 'off'); } catch(e){}
+  refreshStatus();
+}
+
+async function doPunch(){
+  const id = ident(); if(!id) return;
+  const btn = document.getElementById('punch-btn');
+  const action = btn.textContent.indexOf('OUT') >= 0 ? 'out' : 'in';
+  btn.disabled = true;
+  const pos = await getPos();
+  try {
+    const r = await fetch("{{ url_for('eyepatrol.api_punch') }}", {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({email:id.email, name:id.name, action:action,
+                            lat: pos ? pos.lat : null, lng: pos ? pos.lng : null})
+    });
+    const s = await r.json();
+    if (s.ok) {
+      flash(action === 'in' ? '✅ Clocked IN. Stay safe out there.' : '✅ Clocked OUT. Good work today.', 'ok');
+    } else {
+      flash('⚠️ ' + (s.error || 'Something went wrong.'), 'err');
+    }
+  } catch(e) {
+    flash('⚠️ Network error — please try again.', 'err');
+  }
+  btn.disabled = false;
+  refreshStatus();
+}
+
+function doRegister(){
+  const name = document.getElementById('reg-name').value.trim();
+  const email = document.getElementById('reg-email').value.trim();
+  const msg = document.getElementById('reg-msg');
+  if (!name) { msg.innerHTML = '<div class="msg err">Enter your full name.</div>'; return; }
+  if (email.indexOf('@') < 0 || email.split('@').pop().indexOf('.') < 0) {
+    msg.innerHTML = '<div class="msg err">Enter a valid email address.</div>'; return;
+  }
+  setIdent({name:name, email:email});
+  showMain();
+}
+
+function showMain(){
+  const id = ident();
+  if (!id) {
+    document.getElementById('register-card').classList.remove('hidden');
+    document.getElementById('main-app').classList.add('hidden');
+    return;
+  }
+  document.getElementById('register-card').classList.add('hidden');
+  document.getElementById('main-app').classList.remove('hidden');
+  document.getElementById('head-name').textContent = id.name;
+  document.getElementById('live-toggle').checked = liveWanted();
+  refreshStatus();
+}
+
+document.getElementById('switch-link').addEventListener('click', function(e){
+  e.preventDefault();
+  if (confirm('Switch user on this phone?')) {
+    localStorage.removeItem(LS_KEY);
+    location.reload();
+  }
+});
+
+showMain();
+</script>
+</body>
+</html>

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EyePatrol — Weekly Payroll</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  :root{--line:rgba(148,184,255,.16);--txt:#eef3ff;--muted:#93a5c9;--cyan:#38e1ff}
+  body{font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;color:var(--txt);
+    background:radial-gradient(900px 500px at 85% -10%, rgba(56,225,255,.13), transparent 60%),
+    linear-gradient(160deg,#0a1330 0%, #070d1f 55%, #05080f 100%);background-attachment:fixed;min-height:100vh}
+  .wrap{max-width:1180px;margin:0 auto;padding:22px 16px 40px}
+  header{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  h1{font-size:1.4rem;letter-spacing:.1em}
+  h1 span{color:var(--cyan)}
+  .btn{display:inline-block;padding:9px 16px;border-radius:10px;border:1px solid var(--line);
+    background:rgba(255,255,255,.06);color:var(--txt);text-decoration:none;font-size:.88rem;font-weight:600}
+  .btn.primary{background:linear-gradient(135deg,#2563eb,#0ea5e9);border:none;color:#fff}
+  .btn.small{padding:6px 12px;font-size:.82rem}
+  .card{background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:16px;padding:18px;margin-top:16px}
+  .weeknav{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+  .weeknav b{font-size:1rem}
+  .muted{color:var(--muted)} .small{font-size:.82rem}
+  .scroll{overflow-x:auto}
+  table.payroll-tbl{border-collapse:collapse;min-width:940px;width:100%}
+  .payroll-tbl th,.payroll-tbl td{border:1px solid rgba(148,184,255,.3);padding:7px 8px;text-align:center;vertical-align:middle;font-size:.9rem}
+  .payroll-tbl th{background:rgba(255,255,255,.09);color:var(--txt)}
+  .payroll-tbl td.nm{text-align:left;white-space:nowrap;background:rgba(255,255,255,.04)}
+  .payroll-tbl td.lbl{white-space:nowrap;background:rgba(255,255,255,.04);color:var(--muted);font-size:.8rem}
+  .payroll-tbl tr.hrs td{background:rgba(56,225,255,.06)}
+  .payroll-tbl tr.blk-end td{border-bottom:3px solid rgba(148,184,255,.55)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1><span>EYE</span>PATROL <span style="color:var(--muted);font-size:.85rem">WEEKLY PAYROLL</span></h1>
+    <div>
+      <a class="btn" href="{{ url_for('eyepatrol.admin') }}">← Admin</a>
+      <a class="btn" href="{{ url_for('eyepatrol.logout') }}">Log out</a>
+    </div>
+  </header>
+
+  <div class="card">
+    <div class="weeknav">
+      <a class="btn small" href="{{ url_for('eyepatrol.payroll', start=prev) }}">◀ Prev week</a>
+      <b>{{ days[0].strftime('%a, %b %d, %Y') }} – {{ days[6].strftime('%a, %b %d, %Y') }}</b>
+      <a class="btn small" href="{{ url_for('eyepatrol.payroll', start=next) }}">Next week ▶</a>
+      <span style="flex:1"></span>
+      <a class="btn small primary" href="{{ url_for('eyepatrol.payroll_xlsx', start=monday.isoformat()) }}">⬇ Download Excel</a>
+    </div>
+
+    {% if not rows %}
+    <p class="muted">No records this week.</p>
+    {% else %}
+    <div class="scroll">
+    <table class="payroll-tbl">
+      <tr>
+        <th>No</th><th>Name</th><th></th>
+        {% for d in days %}<th>{{ d.strftime('%a') }}<br><span class="muted small">{{ d.strftime('%m/%d') }}</span></th>{% endfor %}
+        <th>Total</th><th>Reg ≤40</th><th>OT &gt;40</th><th>Sign</th>
+      </tr>
+      {% for r in rows %}
+      <tr>
+        <td rowspan="3">{{ loop.index }}</td>
+        <td rowspan="3" class="nm"><b>{{ r.name }}</b></td>
+        <td class="lbl">In</td>
+        {% for c in r.days %}<td>{{ c.in if c else '' }}</td>{% endfor %}
+        <td rowspan="3"><b>{{ '%.2f'|format(r.total) }}</b></td>
+        <td rowspan="3">{{ '%.2f'|format(r.reg) }}</td>
+        <td rowspan="3">{{ '%.2f'|format(r.ot) }}</td>
+        <td rowspan="3" style="min-width:150px"></td>
+      </tr>
+      <tr>
+        <td class="lbl">Out</td>
+        {% for c in r.days %}<td>{{ c.out if c else '' }}</td>{% endfor %}
+      </tr>
+      <tr class="hrs blk-end">
+        <td class="lbl">Hrs</td>
+        {% for c in r.days %}<td>{{ '%.2f'|format(c.hours) if c and c.hours is not none else '' }}</td>{% endfor %}
+      </tr>
+      {% endfor %}
+      <tr>
+        <td colspan="10" style="text-align:right"><b>Grand total</b></td>
+        <td><b>{{ '%.2f'|format(rows|sum(attribute='total')) }}</b></td>
+        <td><b>{{ '%.2f'|format(rows|sum(attribute='reg')) }}</b></td>
+        <td><b>{{ '%.2f'|format(rows|sum(attribute='ot')) }}</b></td>
+        <td></td>
+      </tr>
+    </table>
+    </div>
+    <p class="muted small" style="margin-top:10px">Times are the recorded clock in/out for each day (overnight shifts count toward the clock-in day). Each guard signs in the Sign column to confirm their hours.</p>
+    {% endif %}
+  </div>
+</div>
+</body>
+</html>

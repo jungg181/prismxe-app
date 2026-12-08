@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EyePatrol — Admin</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  :root{--line:rgba(148,184,255,.16);--txt:#eef3ff;--muted:#93a5c9;--cyan:#38e1ff;
+    --green:#22c55e;--red:#f43f5e}
+  body{font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;color:var(--txt);
+    background:radial-gradient(900px 500px at 85% -10%, rgba(56,225,255,.13), transparent 60%),
+    linear-gradient(160deg,#0a1330 0%, #070d1f 55%, #05080f 100%);background-attachment:fixed;min-height:100vh}
+  .wrap{max-width:1080px;margin:0 auto;padding:22px 16px 40px}
+  header{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  h1{font-size:1.5rem;letter-spacing:.12em}
+  h1 span{color:var(--cyan)}
+  .nav{display:flex;gap:8px;flex-wrap:wrap}
+  .btn{display:inline-block;padding:9px 16px;border-radius:10px;border:1px solid var(--line);
+    background:rgba(255,255,255,.06);color:var(--txt);text-decoration:none;font-size:.88rem;font-weight:600;cursor:pointer}
+  .btn.primary{background:linear-gradient(135deg,#2563eb,#0ea5e9);border:none;color:#fff}
+  .btn.danger{background:rgba(244,63,94,.15);color:#fda4af;border-color:rgba(244,63,94,.4)}
+  .btn.small{padding:5px 10px;font-size:.8rem}
+  .card{background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:16px;padding:18px;margin-top:16px}
+  .card h2{font-size:1.02rem;letter-spacing:.06em;margin-bottom:12px}
+  .card h2 .cnt{color:var(--cyan)}
+  .muted{color:var(--muted)} .small{font-size:.82rem}
+  /* on-duty grid: equal columns, centered */
+  .duty-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+  .duty{border:1px solid rgba(34,197,94,.45);background:rgba(34,197,94,.08);border-radius:14px;padding:14px;text-align:center}
+  .duty .nm{font-weight:800;font-size:1.05rem}
+  .duty .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--green);margin-right:6px}
+  .duty .since{color:var(--muted);font-size:.85rem;margin-top:3px}
+  .duty .loc{margin-top:8px;font-size:.82rem}
+  .duty .loc a{color:var(--cyan);text-decoration:none}
+  table{width:100%;border-collapse:collapse;font-size:.9rem}
+  th,td{padding:8px 9px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+  th{color:var(--muted);font-size:.78rem;letter-spacing:.07em;text-transform:uppercase}
+  .tag{font-weight:700;font-size:.75rem;padding:2px 9px;border-radius:999px}
+  .tag.in{background:rgba(34,197,94,.18);color:#86efac}
+  .tag.out{background:rgba(244,63,94,.16);color:#fda4af}
+  .scroll{overflow-x:auto}
+  input,select{padding:8px 10px;border-radius:9px;border:1px solid var(--line);
+    background:rgba(3,8,20,.65);color:var(--txt);font-size:.9rem}
+  input[type=date]{color-scheme:dark}
+  input[type=datetime-local]{color-scheme:dark}
+  form.inline{display:inline}
+  .rowform{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .qrbox{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+  .qrbox img{background:#fff;border-radius:12px;padding:8px;width:168px;height:168px}
+  details summary{cursor:pointer;color:var(--muted);font-size:.88rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1><span>EYE</span>PATROL <span style="color:var(--muted);font-size:.85rem;letter-spacing:.05em">ADMIN</span></h1>
+    <div class="nav">
+      <a class="btn" href="{{ url_for('eyepatrol.clock') }}">Clock page</a>
+      <a class="btn primary" href="{{ url_for('eyepatrol.payroll') }}">💲 Payroll</a>
+      <a class="btn" href="{{ url_for('eyepatrol.logout') }}">Log out</a>
+    </div>
+  </header>
+
+  <!-- ON DUTY -->
+  <div class="card">
+    <h2>🟢 On duty now <span class="cnt">({{ on_duty|length }})</span></h2>
+    {% if on_duty %}
+    <div class="duty-grid">
+      {% for p in on_duty %}
+      <div class="duty">
+        <div class="nm"><span class="dot"></span>{{ p.name }}</div>
+        <div class="since">Since {{ p.ts[11:16] }} · {{ p.ts[:10] }}</div>
+        {% if p.last_lat and p.last_lng %}
+        <div class="loc">📍 <a target="_blank" rel="noopener"
+          href="https://www.google.com/maps?q={{ p.last_lat }},{{ p.last_lng }}">Last location</a>
+          <span class="muted">{{ ('· ' + p.last_loc_ts[11:16]) if p.last_loc_ts else '' }}</span></div>
+        {% else %}
+        <div class="loc muted">📍 No location yet</div>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="muted">Nobody is clocked in right now.</p>
+    {% endif %}
+  </div>
+
+  <!-- QR -->
+  <div class="card">
+    <h2>📷 Clock-in QR code</h2>
+    <div class="qrbox">
+      <img src="{{ url_for('eyepatrol.qr_png') }}" alt="EyePatrol QR code">
+      <div>
+        <p>Print this and post it at the guard post.<br>
+        Guards scan it with their phone camera to open the clock page.</p>
+        <p class="muted small" style="margin-top:8px">https://app.prismxe.com/eyepatrol/</p>
+        <p style="margin-top:10px"><a class="btn small" href="{{ url_for('eyepatrol.qr_png') }}" download="eyepatrol-qr.png">⬇ Download QR</a></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- RECORDS -->
+  <div class="card">
+    <h2>🕒 Shift records</h2>
+    <form class="rowform" method="get" action="{{ url_for('eyepatrol.admin') }}" style="margin-bottom:12px">
+      <label class="small muted">From <input type="date" name="from" value="{{ date_from }}"></label>
+      <label class="small muted">To <input type="date" name="to" value="{{ date_to }}"></label>
+      <button class="btn small" type="submit">Filter</button>
+      <a class="btn small" href="{{ url_for('eyepatrol.admin') }}">Clear</a>
+      <a class="btn small primary" href="{{ url_for('eyepatrol.export_csv', from=date_from, to=date_to) }}">⬇ CSV export</a>
+    </form>
+    <div class="scroll">
+    <table>
+      <tr><th>Name</th><th>Date</th><th>Clock in</th><th>Clock out</th><th>Hours</th></tr>
+      {% for r in records %}
+      <tr>
+        <td><b>{{ r.name }}</b><br><span class="muted small">{{ r.email }}</span></td>
+        <td>{{ r.clock_in[:10] if r.clock_in else '' }}</td>
+        <td>{{ r.clock_in[11:16] if r.clock_in else '' }}</td>
+        <td>{{ r.clock_out[11:16] if r.clock_out else '— still on duty' }}</td>
+        <td>{{ ('%.2f'|format(r.hours)) if r.hours is not none else '—' }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5" class="muted">No records.</td></tr>
+      {% endfor %}
+    </table>
+    </div>
+    <details style="margin-top:12px">
+      <summary>Raw punches — edit / delete (for fixing mistakes)</summary>
+      <div class="scroll" style="margin-top:10px">
+      <table>
+        <tr><th>Name</th><th>Type</th><th>Time</th><th></th><th></th></tr>
+        {% for p in punches %}
+        <tr>
+          <td>{{ p.name }}<br><span class="muted small">{{ p.email }}</span></td>
+          <td><span class="tag {{ p.action }}">{{ 'IN' if p.action == 'in' else 'OUT' }}</span></td>
+          <td>
+            <form class="rowform" method="post" action="{{ url_for('eyepatrol.punch_edit') }}">
+              <input type="hidden" name="id" value="{{ p.id }}">
+              <input type="datetime-local" name="ts" value="{{ p.ts[:16] }}">
+              <button class="btn small" type="submit">Save</button>
+            </form>
+          </td>
+          <td></td>
+          <td>
+            <form class="inline" method="post" action="{{ url_for('eyepatrol.punch_delete') }}"
+                  onsubmit="return confirm('Delete this punch?')">
+              <input type="hidden" name="id" value="{{ p.id }}">
+              <button class="btn small danger" type="submit">Delete</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </table>
+      </div>
+    </details>
+  </div>
+
+  <!-- WORKERS -->
+  <div class="card">
+    <h2>👷 Guards <span class="cnt">({{ workers|length }})</span></h2>
+    <form class="rowform" method="post" action="{{ url_for('eyepatrol.worker_add') }}" style="margin-bottom:12px">
+      <input type="text" name="name" placeholder="Full name" required>
+      <input type="email" name="email" placeholder="Email" required>
+      <button class="btn small primary" type="submit">Add guard</button>
+    </form>
+    <div class="scroll">
+    <table>
+      <tr><th>Name</th><th>Email</th><th>Last location</th><th></th></tr>
+      {% for w in workers %}
+      <tr>
+        <td><b>{{ w.name }}</b></td>
+        <td>{{ w.email }}</td>
+        <td>
+          {% if w.last_lat and w.last_lng %}
+          <a style="color:var(--cyan)" target="_blank" rel="noopener"
+             href="https://www.google.com/maps?q={{ w.last_lat }},{{ w.last_lng }}">📍 Map</a>
+          <span class="muted small">{{ w.last_loc_ts[:16].replace('T',' ') if w.last_loc_ts else '' }}</span>
+          {% else %}<span class="muted">—</span>{% endif %}
+        </td>
+        <td>
+          <form class="inline" method="post" action="{{ url_for('eyepatrol.worker_delete', wid=w.id) }}"
+                onsubmit="return confirm('Remove this guard? Their past punches stay in the records.')">
+            <button class="btn small danger" type="submit">Remove</button>
+          </form>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="4" class="muted">No guards yet — they are added automatically on their first clock-in.</td></tr>
+      {% endfor %}
+    </table>
+    </div>
+  </div>
+
+  <p class="muted small" style="text-align:center;margin-top:18px">EyePatrol · LGES Site Security · {{ now.strftime('%b %d, %Y %I:%M %p') }}</p>
+</div>
+</body>
+</html>
