@@ -3,7 +3,8 @@
 Single Flask app served by gunicorn (gunicorn app:app).
 - GET /            portal with links to the three apps
 - /gauge/*         boiler gauge inspection app
-- /cm/*            construction manager (+ /cm/onsite worker app)
+- /staffing/*      construction manager (+ /staffing/onsite worker app;
+                 /cm/* redirects here)
 - /patrol/*        equipment patrol timetable board
 - /burner/*        burner turn-on / shut-off guided procedure
 
@@ -73,7 +74,10 @@ BLUEPRINT_APPS = {
                "company": "Hanseong Arizona LLC", "company_icon": "🏢"},
     "cm": {"name": "Construction Manager", "icon": "🏗️",
            "desc": "Sites, workers, timecards, incidents, QA/QC",
-           "company": "Construction", "company_icon": "🏗️"},
+           "company": "PrismXE Staffing", "company_icon": "🏗️"},
+    "payroll": {"name": "Payroll", "icon": "💵",
+                "desc": "Payroll calculation for KB Link and Hanseong",
+                "company": "PRISM", "company_icon": "🏢"},
     "patrol_coa": {"name": "Patrol COA", "icon": "📋",
                    "desc": "COA patrol board",
                    "company": "COA", "company_icon": "🧹"},
@@ -122,13 +126,15 @@ def build_catalog():
         seen_urls.add(url)
 
     reg = load_registry()
-    for e in (reg.get("web") or []) + (reg.get("android") or []):
+    for e, is_android in ([(e, False) for e in (reg.get("web") or [])]
+                          + [(e, True) for e in (reg.get("android") or [])]):
         url = (e.get("url") or "").strip()
         if url and url in seen_urls:
             continue
         g = add_group(e.get("group", "More"), e.get("group_icon", "📁"))
         g["apps"].append({"name": e.get("name", ""), "icon": e.get("icon", "📱"),
-                          "desc": e.get("desc", ""), "url": url})
+                          "desc": e.get("desc", ""), "url": url,
+                          "download": is_android and bool(url)})
         if url:
             seen_urls.add(url)
 
@@ -149,8 +155,13 @@ from gauge_bp import bp as gauge_bp
 from cm_bp import bp as cm_bp, register_jinja as register_cm_jinja
 from patrol_bp import bp as patrol_bp, patrol_coa_bp
 from burner_bp import bp as burner_bp
+from payroll_bp import bp as payroll_bp
 from bible_bp import bp as bible_bp
 from checklist_bp import bp as checklist_bp
+# NOTE: coa_bp must stay registered — it was dropped twice by app.py
+# refactors (fixed in 2b1dfc1, dropped again in 441abd0). Without the
+# two coa lines below, all of /coa/ returns 404.
+from coa_bp import bp as coa_bp
 from eyepatrol_bp import bp as eyepatrol_bp
 
 app.register_blueprint(gauge_bp)
@@ -158,10 +169,46 @@ app.register_blueprint(cm_bp)
 app.register_blueprint(patrol_bp)
 app.register_blueprint(patrol_coa_bp)
 app.register_blueprint(burner_bp)
+app.register_blueprint(payroll_bp)
 app.register_blueprint(bible_bp)
 app.register_blueprint(checklist_bp)
+app.register_blueprint(coa_bp)
 app.register_blueprint(eyepatrol_bp)
 register_cm_jinja(app)
+
+
+# --- Legacy company-URL redirects (2026-10-28) ---
+# Patrol and the gauge Check List moved under /Hanseong/. Old URLs keep
+# working via 308 (method-preserving) redirects so QR codes, bookmarks,
+# and the APKs do not break.
+_LEGACY_METHODS = ["GET", "POST", "PUT", "DELETE", "PATCH"]
+
+
+def _legacy_redirect(new_base, path):
+    url = new_base + ("/" + path if path else "/")
+    if request.query_string:
+        url += "?" + request.query_string.decode("utf-8", "replace")
+    return redirect(url, code=308)
+
+
+@app.route("/patrol", defaults={"path": ""}, methods=_LEGACY_METHODS, strict_slashes=False)
+@app.route("/patrol/<path:path>", methods=_LEGACY_METHODS, strict_slashes=False)
+def legacy_patrol_redirect(path):
+    return _legacy_redirect("/Hanseong/patrol", path)
+
+
+@app.route("/gauge", defaults={"path": ""}, methods=_LEGACY_METHODS, strict_slashes=False)
+@app.route("/gauge/<path:path>", methods=_LEGACY_METHODS, strict_slashes=False)
+def legacy_gauge_redirect(path):
+    return _legacy_redirect("/Hanseong/gauge", path)
+
+
+# CM moved to /staffing/ (2026-11-08) — old /cm/ links, bookmarks and
+# QR codes keep working via 308 redirect.
+@app.route("/cm", defaults={"path": ""}, methods=_LEGACY_METHODS, strict_slashes=False)
+@app.route("/cm/<path:path>", methods=_LEGACY_METHODS, strict_slashes=False)
+def legacy_cm_redirect(path):
+    return _legacy_redirect("/staffing", path)
 
 
 @app.route("/", methods=["GET", "POST"])
@@ -174,6 +221,65 @@ def portal():
         return render_template("portal_login.html",
                                error=(request.method == "POST"))
     return render_template("portal.html", companies=build_catalog())
+
+
+@app.get("/qr-codes")
+def qr_codes():
+    """Printable page with every timecard QR code in one place, so it
+    can be printed and posted at a site. Public — the clock pages the
+    codes open are public too.
+
+    The list is built from live state, not hardcoded, so a new QR
+    shows up automatically: new COA sites are read from
+    data_coa.json, and new patrol companies from the patrol
+    factory's PATROL_INSTANCES registry."""
+    from patrol_bp import PATROL_INSTANCES
+    base = os.environ.get("BASE_URL", "https://app.prismxe.com").rstrip("/")
+    app_dir = os.path.dirname(os.path.abspath(__file__))
+    codes = []
+    # CM onsite QR — include it only while the file exists.
+    if os.path.exists(os.path.join(app_dir, "static", "cm",
+                                   "onsite-qr.png")):
+        codes.append({
+            "title": "PrismXE Staffing — On Site",
+            "url": base + "/staffing/onsite",
+            "img": "/static/cm/onsite-qr.png",
+            "note": "CM crew clock in / out. New workers register once, "
+                    "then clock in and out from here."})
+    codes.append({
+        "title": "COA — Clock",
+        "url": base + "/coa/clock",
+        "img": "/coa/qr/clock.png",
+        "note": "COA cleaners clock in / out. Workers pick their site "
+                "on the page."})
+    try:
+        with open(os.path.join(app_dir, "data_coa.json")) as f:
+            coa = json.load(f)
+        sites = [s for s in coa.get("sites", [])
+                 if s.get("status") == "active"]
+    except Exception:
+        sites = []
+    for s in sites:
+        sid = s.get("id") or ""
+        codes.append({
+            "title": "COA — " + (s.get("name") or sid),
+            "url": base + "/coa/clock?site=" + sid,
+            "img": "/coa/qr/" + sid + ".png",
+            "note": "COA clock with the site fixed to "
+                    + (s.get("name") or sid) + " — workers skip the "
+                    "site picker."})
+    # Every patrol company, from the factory registry — a new patrol
+    # company appears here with no change to this page.
+    for inst in PATROL_INSTANCES:
+        bp = inst.get("bp")
+        prefix = (bp.url_prefix if bp is not None else "") or ""
+        name = inst.get("company_display_name") or inst.get("company_id")
+        codes.append({
+            "title": name + " Patrol — Clock",
+            "url": base + prefix + "/patrol-clock",
+            "img": prefix + "/qr.png",
+            "note": name + " patrol crew clock in / out."})
+    return render_template("qr_codes.html", codes=codes)
 
 
 @app.get("/manage")
@@ -237,7 +343,7 @@ def portal_backup():
 @app.get("/.well-known/assetlinks.json")
 def assetlinks():
     # Android App Links verification: lets the Prism Patrol apps open
-    # https://app.prismxe.com/patrol/patrol-clock (Hanseong) and
+    # https://app.prismxe.com/Hanseong/patrol/patrol-clock (Hanseong) and
     # https://app.prismxe.com/patrol-coa/patrol-clock (COA) directly.
     # Each fingerprint is set from that company's Patrol Settings once its
     # APK is built; the fallback is the debug cert both apps are currently
