@@ -1,24 +1,26 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#06080b">
+<meta name="theme-color" content="#ffffff">
 <title>{% block title %}COA{% endblock %} · Cleaners of America</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='cm/style.css') }}">
 <style>
-/* COA admin — "live board" design (B). Deep low-glare dark, one teal accent,
-   top tab navigation, rounded cards. Overrides the shared cm/style.css
+/* COA admin — "live board" layout (B) in the bright, clean palette the
+   user picked (option 1, 2026-12-10): light grey page, white cards, one
+   green accent, top tab navigation. Overrides the shared cm/style.css
    tokens and components for /coa/ pages only. */
-:root{
-  --bg:#06080b; --card:#0e1218; --card-2:#121821; --input-bg:#121821;
-  --thead-bg:#0b0f14; --tile-bg:#0e1218; --nav-bg:#0a0d12; --header:#0a0d12;
-  --line:#182029; --line-soft:#141a22; --hover-bg:#131a23;
-  --ink:#e8ecf2; --ink-2:#b4bcc8; --muted:#7d8695; --faint:#4b5463;
-  --brand:#1abb9c; --brand-strong:#2dd4b8; --brand-soft:rgba(26,187,156,.13); --brand-ring:rgba(26,187,156,.3);
-  --red:#e5484d; --red-bg:rgba(229,72,77,.13); --amber:#f5a524; --amber-bg:rgba(245,165,36,.13);
-  --green:#1abb9c; --green-bg:rgba(26,187,156,.13); --blue:#4c9be8; --blue-bg:rgba(76,155,232,.13);
+:root,[data-theme="light"]{
+  --bg:#f6f8fb; --card:#ffffff; --card-2:#f3f5f9; --input-bg:#ffffff;
+  --thead-bg:#f8fafc; --tile-bg:#ffffff; --nav-bg:#ffffff; --header:#ffffff;
+  --line:#e6eaf0; --line-soft:#eef1f5; --hover-bg:#f3f5f9;
+  --ink:#111827; --ink-2:#374151; --muted:#6b7280; --faint:#9ca3af;
+  --brand:#0fa37f; --brand-strong:#0b8c6c; --brand-soft:#e7f7f2; --brand-ring:rgba(15,163,127,.22);
+  --red:#dc2626; --red-bg:#fef2f2; --amber:#b45309; --amber-bg:#fffbeb;
+  --green:#0fa37f; --green-bg:#e7f7f2; --blue:#2563eb; --blue-bg:#eff4ff;
   --radius:10px;
+  --shadow-sm:0 1px 2px rgba(16,24,40,.05);
 }
 body{background:var(--bg);color:var(--ink);padding-bottom:40px;font-size:.88rem}
 
@@ -32,7 +34,7 @@ body{background:var(--bg);color:var(--ink);padding-bottom:40px;font-size:.88rem}
 .coa-tabs a{color:var(--muted);text-decoration:none;font-size:.86rem;font-weight:500;display:flex;align-items:center;gap:6px;
   height:100%;border-bottom:2px solid transparent;white-space:nowrap}
 .coa-tabs a:hover{color:var(--ink)}
-.coa-tabs a.on{color:#fff;border-bottom-color:var(--brand)}
+.coa-tabs a.on{color:var(--ink);font-weight:600;border-bottom-color:var(--brand)}
 .coa-ext{flex:none;color:var(--muted);text-decoration:none;font-size:.8rem;border:1px solid var(--line);border-radius:8px;padding:7px 11px}
 .coa-ext:hover{color:var(--ink);background:var(--hover-bg)}
 .nav-badge{display:inline-block;background:var(--red);color:#fff;border-radius:999px;font-size:.64rem;font-weight:700;
@@ -46,45 +48,46 @@ h2{font-size:1rem}
 .sec-label{font-size:.74rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600;margin:0 0 10px}
 
 /* ---------- shared components restyled ---------- */
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:none}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-sm)}
 .card-body{padding:16px 18px}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;border:none;margin:4px 0 16px}
-.stat{background:var(--card);border:1px solid var(--line)!important;border-radius:12px;padding:14px 16px;text-align:left}
+.stat{background:var(--card);border:1px solid var(--line)!important;border-radius:12px;padding:14px 16px;text-align:left;box-shadow:var(--shadow-sm)}
 .stat + .stat{border-left:1px solid var(--line)}
 .stat .num{font-family:inherit;font-size:1.6rem;font-weight:700}
 .stat .lbl{color:var(--muted);font-size:.76rem;text-transform:none;letter-spacing:0;margin-top:2px}
-.table-wrap{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow-x:auto}
+.table-wrap{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow-x:auto;box-shadow:var(--shadow-sm)}
 .tbl{font-size:.85rem}
 .tbl th{background:var(--thead-bg);color:var(--muted);font-size:.7rem;letter-spacing:.07em}
 .tbl th,.tbl td{border-bottom:1px solid var(--line-soft);padding:12px 14px;vertical-align:middle}
-.tbl tr:hover td{background:rgba(255,255,255,.015)}
+.tbl tr:hover td{background:#fafbfd}
 .btn{background:var(--card-2);border:1px solid var(--line);color:var(--ink);border-radius:8px;font-weight:600}
-.btn:hover{background:var(--hover-bg);border-color:#26303c}
-.btn.primary{background:var(--brand);border-color:var(--brand);color:#04140f}
+.btn{background:#fff}
+.btn:hover{background:var(--hover-bg);border-color:#d5dbe4}
+.btn.primary{background:var(--brand);border-color:var(--brand);color:#fff}
 .btn.primary:hover{background:var(--brand-strong);border-color:var(--brand-strong)}
-.btn.danger{background:transparent;color:var(--red);border-color:rgba(229,72,77,.45)}
+.btn.danger{background:#fff;color:var(--red);border-color:#fecaca}
 .btn.danger:hover{background:var(--red-bg)}
 input[type=text],input[type=email],input[type=tel],input[type=number],input[type=search],input[type=date],
 input[type=datetime-local],input[type=time],input[type=password],select,textarea{
   background:var(--input-bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px 12px;max-width:280px}
-input::placeholder,textarea::placeholder{color:rgba(232,236,242,.32)}
+input::placeholder,textarea::placeholder{color:rgba(17,24,39,.32);opacity:1}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-ring)}
 .filters{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .filters .grid3{display:flex!important;gap:10px;flex-wrap:wrap;grid-template-columns:none}
 .filters .grid3 select{width:220px}
 .chip-row{display:flex;gap:6px;flex-wrap:wrap}
 .chip{background:var(--card);border:1px solid var(--line);color:var(--muted);border-radius:999px;padding:6px 12px;font-size:.8rem;cursor:pointer}
-.chip.on{background:var(--brand-soft);border-color:rgba(26,187,156,.4);color:var(--brand-strong)}
+.chip.on{background:var(--brand-soft);border-color:#a7e3d2;color:var(--brand-strong)}
 .pill{border-radius:999px;font-weight:600}
 .pill-active,.pill-ok,.pill-approved,.pill-confirmed{background:var(--brand-soft);color:var(--brand-strong)}
 .pill-clocked_in{background:var(--brand-soft);color:var(--brand-strong)}
-.pill-clocked_out,.pill-idle{background:var(--blue-bg);color:#8cc2f5}
-.pill-low,.pill-disputed{background:var(--red-bg);color:#ff9a9d}
+.pill-clocked_out,.pill-idle{background:var(--blue-bg);color:#1d4ed8}
+.pill-low,.pill-disputed{background:var(--red-bg);color:#b91c1c}
 .pill-pending{background:var(--amber-bg);color:var(--amber)}
 .msg{padding:12px 16px;border-radius:10px;margin:12px 0;font-size:.88rem;font-weight:500}
-.msg.ok{background:var(--green-bg);color:var(--brand-strong);border:1px solid rgba(26,187,156,.4)}
-.msg.err{background:var(--red-bg);color:#ff9a9d;border:1px solid rgba(229,72,77,.45)}
-.msg.info{background:var(--blue-bg);color:#8cc2f5;border:1px solid rgba(76,155,232,.4)}
+.msg.ok{background:var(--green-bg);color:var(--brand-strong);border:1px solid #a7e3d2}
+.msg.err{background:var(--red-bg);color:#b91c1c;border:1px solid #fecaca}
+.msg.info{background:var(--blue-bg);color:#1d4ed8;border:1px solid #c7d7fe}
 .tc-row{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line-soft);font-size:.85rem;align-items:flex-start}
 .tc-row:last-child{border-bottom:none}
 .hidden{display:none!important}
