@@ -101,6 +101,20 @@
         "test_ai_office_directives.py"
       ],
       "data_steps": "None. After deploy, the CEO connects GitHub once on /ai-office/settings (token stays on the server in secret_ai_office.json — keep it out of git and backups)."
+    },
+    {
+      "commit": "90af37c",
+      "title": "AI Office — 3D office view",
+      "pushed_at": "2026-12-10T03:05:00-07:00",
+      "by": "builder",
+      "summary": "The Office tab is a 3D office (three.js): desks, live name tags, monitors by state, sticky notes for orders and directives, click for details.",
+      "files": [
+        "templates/ai_office/office3d.html",
+        "static/ai_office/vendor/three/*",
+        "ai_office_bp.py",
+        "test_ai_office*.py"
+      ],
+      "data_steps": ""
     }
   ]
 }
