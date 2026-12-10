@@ -830,6 +830,29 @@ def _clock_minutes(value):
     return h * 60 + mi
 
 
+_BARE_HOUR_RE = re.compile(r"^(\d{1,2})\s*([AaPp][Mm])?$")
+
+
+def _norm_clock(value):
+    """Store/display clock times as H:MM. A bare hour ("7", "19",
+    "7 PM") gains ":00" ("7:00", "19:00", "7:00 PM"); every other
+    value ("7:02", "6:30 AM", ISO, blank, unparseable) is returned
+    unchanged. Hours math already reads bare hours, so this is a
+    format-only change (open work 8a, 2026-12-10)."""
+    s = (value or "").strip()
+    m = _BARE_HOUR_RE.match(s)
+    if not m or int(m.group(1)) > 23:
+        return value if value is not None else ""
+    ap = (m.group(2) or "").upper()
+    return "%d:00%s" % (int(m.group(1)), (" " + ap) if ap else "")
+
+
+@bp.app_template_filter("hmm")
+def _hmm_filter(value):
+    """Jinja: {{ e.clock_in|hmm }} shows a legacy bare hour as H:MM."""
+    return _norm_clock(value)
+
+
 def _hours_only_clock_out(clock_in, hours, day):
     """Clock-out for an hours-only edit: clock-in + hours. Returns
     (clock_out "H:MM", clock_out_date or None), or (None, None) when
@@ -869,11 +892,13 @@ def _prep_entry_edit(existing, day, clock_in, clock_out, hours):
     hours so the entry stays consistent — and so the Patrol punches
     it corrects land on the same span.
     """
+    clock_in = _norm_clock(clock_in)
+    clock_out = _norm_clock(clock_out)
     old = None
     if existing is not None:
         old = {
-            "clock_in": existing.get("clock_in") or "",
-            "clock_out": existing.get("clock_out") or "",
+            "clock_in": _norm_clock(existing.get("clock_in") or ""),
+            "clock_out": _norm_clock(existing.get("clock_out") or ""),
             "clock_out_date": existing.get("clock_out_date"),
             "payroll_hours": float(existing.get("payroll_hours") or 0),
         }
@@ -1003,8 +1028,8 @@ def _apply_patrol_forward_sync(source, email, day_iso):
             if (_canon_name(entry.get("employee"), company)
                     != _canon_name(row.get("employee"), company)):
                 continue
-            entry["clock_in"] = row.get("clock_in") or ""
-            entry["clock_out"] = row.get("clock_out") or ""
+            entry["clock_in"] = _norm_clock(row.get("clock_in") or "")
+            entry["clock_out"] = _norm_clock(row.get("clock_out") or "")
             entry["clock_out_date"] = row.get("clock_out_date")
             entry["payroll_hours"] = round(float(row.get("hours") or 0),
                                            2)
@@ -1039,6 +1064,8 @@ def _entry_from_values(co, employee, day, hours, clock_in, clock_out,
     shift (clock-out at/before clock-in) is one row on the clock-in
     date, and clock_out_date records the next day so the overnight
     span is explicit in the data."""
+    clock_in = _norm_clock(clock_in)
+    clock_out = _norm_clock(clock_out)
     _in_m = _clock_minutes(clock_in)
     _out_m = _clock_minutes(clock_out)
     _out_date = None
@@ -1400,8 +1427,8 @@ def company_payroll(company):
                         "date": d, "weekday": _wd,
                         "payroll_hours": e.get("payroll_hours"),
                         "meal_break": bool(e.get("meal_break")),
-                        "clock_in": e.get("clock_in") or "",
-                        "clock_out": e.get("clock_out") or "",
+                        "clock_in": _norm_clock(e.get("clock_in") or ""),
+                        "clock_out": _norm_clock(e.get("clock_out") or ""),
                         "payroll_link": (e.get("payroll_link") or ""),
                     })
         # Newest date first — the latest days are what the user checks.
@@ -4162,8 +4189,8 @@ def import_csv(company):
             "id": uuid.uuid4().hex[:12], "company": co["name"],
             "employee": employee, "date": day,
             "payroll_hours": round(hours, 2),
-            "clock_in": row.get("clockin", ""),
-            "clock_out": row.get("clockout", ""),
+            "clock_in": _norm_clock(row.get("clockin", "")),
+            "clock_out": _norm_clock(row.get("clockout", "")),
             "clock_out_date": _parse_entry_date(
                 row.get("clockoutdate", "")),
             "gross_hours": gross,

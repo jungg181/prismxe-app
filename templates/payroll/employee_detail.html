@@ -129,8 +129,8 @@
           <td style="white-space:nowrap">{{ e.date }}</td>
           <td>{{ e.company }}</td>
           <td class="num">{{ e.payroll_hours }}</td>
-          <td>{{ e.clock_in or '—' }}</td>
-          <td>{{ e.clock_out or '—' }}{% if e.clock_out_date and e.clock_out_date != e.date %} · out {{ e.clock_out_date }}{% endif %}</td>
+          <td>{{ (e.clock_in|hmm) or '—' }}</td>
+          <td>{{ (e.clock_out|hmm) or '—' }}{% if e.clock_out_date and e.clock_out_date != e.date %} · out {{ e.clock_out_date }}{% endif %}</td>
           <td>{{ e.site or '—' }}</td>
           <td>{{ e.notes or '—' }}</td>
           <td style="white-space:nowrap"><a class="btn secondary small" href="{{ url_for('.entries', company=companies | selectattr('name', 'equalto', e.company) | map(attribute='slug') | first, **{'from': e.date, 'to': e.date, 'edit': e.id}) }}">Edit</a></td>
