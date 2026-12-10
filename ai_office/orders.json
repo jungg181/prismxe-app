@@ -71,6 +71,22 @@
         "templates/coa/chat_login.html"
       ],
       "data_steps": ""
+    },
+    {
+      "commit": "45e03c8",
+      "title": "AI Office — team board + virtual office",
+      "pushed_at": "2026-12-10T02:32:00-07:00",
+      "by": "builder",
+      "summary": "New /ai-office/ board (orders pushed → deployed → verified, deploy status read from the server's git HEAD) and a virtual office view with a desk per AI staff member.",
+      "files": [
+        "ai_office_bp.py",
+        "ai_office/*",
+        "templates/ai_office/*",
+        "app.py (+3 lines)",
+        "AGENTS.md",
+        "test_ai_office.py"
+      ],
+      "data_steps": "None. The server must run from its git checkout with git installed (otherwise deploy status shows 'unknown')."
     }
   ]
 }
