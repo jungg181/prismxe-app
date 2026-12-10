@@ -163,6 +163,13 @@ try:
     t = c.get("/coa/timecards?worker=w1&from=2026-12-08&to=2026-12-08").get_data(as_text=True)
     check("added card shows in day list", 'data-tid="' + new["id"] + '"' in t and "Added by admin" in t)
     check("total hours footer", ">7.5</td>" in t, __import__("re").findall(r'id="total">([^<]*)<', t))
+    # ---- contacts ----
+    check("phone format 10 digits", cb._fmt_phone("4805550101") == "(480) 555-0101")
+    check("phone format +1", cb._fmt_phone("+1 480-555-0101") == "(480) 555-0101")
+    check("phone format other kept", cb._fmt_phone("555-01") == "555-01")
+    cb.DB["workers"][0]["phone"] = "4805550101"
+    t = c.get("/coa/contacts").get_data(as_text=True)
+    check("contacts page renders cards", 'class="ct"' in t and "(480) 555-0101" in t and 'href="tel:4805550101"' in t)
 finally:
     os.chdir(SRC)
     shutil.rmtree(TMP, ignore_errors=True)

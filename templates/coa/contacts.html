@@ -2,91 +2,130 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#f4f4f5">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
 <title>COA Contacts</title>
 <link rel="manifest" href="/static/coa/contacts-manifest.json">
 <link rel="apple-touch-icon" href="/static/coa/icon-180.png">
-<link rel="stylesheet" href="{{ url_for('static', filename='cm/style.css') }}">
 <style>
-.coa-head{background:var(--card);color:var(--ink);padding:16px;text-align:center;border-bottom:1px solid var(--line)}
-.coa-head h1{margin:0;font-size:1.25rem;font-weight:600}
-.searchbar{width:100%;padding:12px;font-size:1rem;border-radius:8px;border:1px solid var(--line);margin:12px 0}
-.chip-row{margin-bottom:8px}
-.contact{display:flex;align-items:center;gap:12px;padding:12px;border-bottom:1px solid var(--line-soft)}
-.contact:last-child{border-bottom:none}
-.cinfo{flex:1;min-width:0}
-.cinfo b{font-size:1rem;font-weight:600}
-.cinfo .sub{font-size:.8rem;color:var(--muted)}
-.callbtn{flex:none;min-width:64px;height:44px;border-radius:8px;background:var(--brand);color:#fff;display:flex;align-items:center;justify-content:center;font-size:.85rem;font-weight:600;text-decoration:none;padding:0 16px}
-.smsbtn{flex:none;min-width:64px;height:44px;border-radius:8px;background:var(--card);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:.85rem;font-weight:600;text-decoration:none;color:var(--ink);padding:0 16px}
+:root{--bg:#f6f8fb;--card:#fff;--card-2:#f3f5f9;--line:#e6eaf0;--ink:#111827;--ink-2:#374151;--muted:#6b7280;
+  --brand:#0fa37f;--brand-strong:#0b8c6c;--brand-soft:#e7f7f2;--blue:#2563eb;--blue-soft:#eff4ff;--shadow:0 1px 2px rgba(16,24,40,.05)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit}
 .hidden{display:none!important}
+.top{position:sticky;top:0;z-index:10;background:rgba(255,255,255,.92);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--line);padding:calc(12px + env(safe-area-inset-top)) 20px 12px}
+.top .in{max-width:none}
+.row1{display:flex;align-items:center;gap:12px}
+.logo{font-weight:800;letter-spacing:.04em;text-decoration:none}
+.logo span{color:var(--brand)}
+.row1 h1{margin:0;font-size:18px;font-weight:700}
+.row1 .count{color:var(--muted);font-size:13px}
+.row1 .admin{margin-left:auto;color:var(--muted);font-size:13px;text-decoration:none;border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:#fff}
+.search{position:relative;margin-top:12px}
+.search input{width:100%;max-width:520px;border:1px solid #d5dbe4;border-radius:12px;padding:12px 14px 12px 42px;font-size:16px;background:#fff;color:var(--ink)}
+.search input::placeholder{color:rgba(17,24,39,.32)}
+.search input:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px rgba(15,163,127,.2)}
+.search svg{position:absolute;left:14px;top:50%;transform:translateY(-50%);width:18px;height:18px;color:var(--muted)}
+.chips{display:flex;gap:6px;margin-top:10px;overflow-x:auto;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;border:1px solid var(--line);background:#fff;color:var(--ink-2);border-radius:999px;padding:6px 12px;font:600 13px inherit;cursor:pointer}
+.chip span{color:var(--muted);font-weight:500;margin-left:4px}
+.chip.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.chip.on span{color:rgba(255,255,255,.7)}
+main{max-width:none;margin:0 auto;padding:16px 20px calc(40px + env(safe-area-inset-bottom))}
+.install{display:flex;gap:12px;align-items:center;background:#fff;border:1px solid #a7e3d2;border-radius:14px;padding:12px 14px;margin-bottom:14px;font-size:14px}
+.install button{margin-left:auto;border:none;background:var(--brand);color:#fff;border-radius:10px;padding:9px 14px;font-weight:700;cursor:pointer}
+.letter{font-size:12px;font-weight:800;color:var(--muted);letter-spacing:.08em;margin:18px 2px 8px}
+.letter:first-child{margin-top:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+.ct{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 12px 12px 14px;box-shadow:var(--shadow)}
+.av{flex:none;width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:16px}
+.av.coa{background:var(--brand-soft);color:var(--brand-strong)}
+.av.cm{background:var(--blue-soft);color:var(--blue)}
+.info{flex:1;min-width:0}
+.nm{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub{color:var(--muted);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ph{font-size:13.5px;color:var(--ink-2);font-variant-numeric:tabular-nums;margin-top:1px}
+.tag{display:inline-block;font-size:10px;font-weight:700;border-radius:999px;padding:0 6px;margin-left:4px;vertical-align:1px}
+.tag.coa{background:var(--brand-soft);color:var(--brand-strong)}.tag.cm{background:var(--blue-soft);color:var(--blue)}
+.acts{display:flex;gap:6px;flex:none}
+.btn{width:44px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;text-decoration:none;border:1px solid var(--line);background:#fff;color:var(--ink-2)}
+.btn svg{width:20px;height:20px}
+.btn.call{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn:active{transform:scale(.96)}
+.empty{text-align:center;color:var(--muted);padding:40px 10px}
+.foot{text-align:center;color:var(--muted);font-size:12.5px;margin-top:20px}
+@media (max-width:520px){ .row1 .admin{display:none} .grid{grid-template-columns:1fr} main{padding:12px 12px 40px} .top{padding-left:12px;padding-right:12px} }
 </style>
 </head>
 <body>
-<div class="coa-head"><h1>COA Contacts</h1></div>
-<main class="container narrow">
-  <div id="install-card" class="hidden" style="background:var(--card);border:1px solid var(--brand);border-radius:8px;padding:12px;margin:8px 0;font-size:.88rem">
-    <b>Install the Contacts app</b> — add it to your home screen.
-    <button class="btn primary small" id="install-btn" style="margin-top:8px">Install</button>
+<header class="top"><div class="in">
+  <div class="row1">
+    <a class="logo" href="{{ url_for('coa.dashboard') }}">COA<span>.</span></a>
+    <h1>Contacts</h1><span class="count" id="count">{{ contacts|length }}</span>
+    <a class="admin" href="{{ url_for('coa.workers') }}">Workers ↗</a>
   </div>
-  <input class="searchbar" id="q" type="search" placeholder="Search name, number, company..." oninput="filterList()">
-  <div class="chip-row">
-    <button class="chip on" data-f="all" onclick="setFilter('all',this)">All</button>
-    <button class="chip" data-f="coa" onclick="setFilter('coa',this)">COA</button>
-    <button class="chip" data-f="cm" onclick="setFilter('cm',this)">CM Crew</button>
+  <div class="search">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="q" type="search" placeholder="Search name, number, trade…" autocomplete="off">
   </div>
-  <div class="card"><div class="card-body" id="list" style="padding:4px 12px">
-    {% for c in contacts %}
-    <div class="contact" data-team="{{ c.team }}" data-search="{{ c.search }}">
-      <div class="cinfo">
-        <b>{{ c.name }}</b>
-        <div class="sub">{{ c.sub }}</div>
-        <div class="sub">{{ c.phone_display }}</div>
+  {% set n_coa = contacts|selectattr('team','equalto','coa')|list|length %}{% set n_cm = contacts|selectattr('team','equalto','cm')|list|length %}
+  <div class="chips">
+    <button class="chip on" data-f="all">All<span>{{ contacts|length }}</span></button>
+    <button class="chip" data-f="coa">COA<span>{{ n_coa }}</span></button>
+    <button class="chip" data-f="cm">CM Crew<span>{{ n_cm }}</span></button>
+  </div>
+</div></header>
+
+<main>
+  <div id="install" class="install hidden"><span><b>Add to your home screen</b> — open contacts with one tap.</span><button id="install-btn">Install</button></div>
+  <div id="list" class="grid">
+  {% for c in contacts %}
+    <div class="ct" data-team="{{ c.team }}" data-search="{{ c.search }}">
+      <div class="av {{ c.team }}">{{ (c.name[:1] or '?')|upper }}</div>
+      <div class="info">
+        <div class="nm" title="{{ c.name }}">{{ c.name }}</div>
+        <div class="sub">{{ c.sub }} <span class="tag {{ c.team }}">{{ 'COA' if c.team == 'coa' else 'CM' }}</span></div>
+        <div class="ph">{{ c.phone_display }}</div>
       </div>
-      <a class="smsbtn" href="sms:{{ c.phone }}" aria-label="Text">Text</a>
-      <a class="callbtn" href="tel:{{ c.phone }}" aria-label="Call">Call</a>
+      <div class="acts">
+        <a class="btn" href="sms:{{ c.phone }}" aria-label="Text {{ c.name }}" title="Text"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg></a>
+        <a class="btn call" href="tel:{{ c.phone }}" aria-label="Call {{ c.name }}" title="Call"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg></a>
+      </div>
     </div>
-    {% else %}
-    <p class="muted" style="padding:12px">No phone numbers saved yet.</p>
-    {% endfor %}
-  </div></div>
-  <p class="muted small" style="text-align:center;margin:12px 0">{{ contacts|length }} contacts · tap Call to call, Text to text</p>
+  {% else %}
+    <div class="empty">No phone numbers saved yet.</div>
+  {% endfor %}
+  </div>
+  <div id="none" class="empty hidden">No contacts match your search.</div>
+  <div class="foot">Tap the green button to call, the bubble to text.</div>
 </main>
 <script>
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/coa/sw.js').catch(() => {});
-}
-let curFilter = 'all';
-function setFilter(f, el){
-  curFilter = f;
-  document.querySelectorAll('.chip').forEach(c => c.classList.remove('on'));
-  el.classList.add('on');
-  filterList();
-}
-function filterList(){
-  const q = document.getElementById('q').value.trim().toLowerCase();
-  document.querySelectorAll('.contact').forEach(el => {
-    const okTeam = curFilter === 'all' || el.dataset.team === curFilter;
-    const okQ = !q || el.dataset.search.includes(q);
-    el.style.display = (okTeam && okQ) ? '' : 'none';
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/coa/sw.js').catch(() => {});
+let cur = 'all';
+const q = document.getElementById('q');
+function filter(){
+  const s = q.value.trim().toLowerCase(); let shown = 0;
+  document.querySelectorAll('.ct').forEach(el => {
+    const ok = (cur === 'all' || el.dataset.team === cur) && (!s || el.dataset.search.includes(s));
+    el.classList.toggle('hidden', !ok); if (ok) shown++;
   });
+  document.getElementById('count').textContent = shown;
+  document.getElementById('none').classList.toggle('hidden', shown > 0 || !document.querySelector('.ct'));
 }
-/* home-screen install */
+q.addEventListener('input', filter);
+document.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => {
+  cur = c.dataset.f; document.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === c)); filter();
+}));
 let deferredPrompt = null;
-window.addEventListener('beforeinstallprompt', (e) => {
-  e.preventDefault();
-  deferredPrompt = e;
-  if (!window.matchMedia('(display-mode: standalone)').matches) {
-    document.getElementById('install-card').classList.remove('hidden');
-  }
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault(); deferredPrompt = e;
+  if (!window.matchMedia('(display-mode: standalone)').matches) document.getElementById('install').classList.remove('hidden');
 });
 document.getElementById('install-btn').onclick = async () => {
-  if (!deferredPrompt) return;
-  deferredPrompt.prompt();
-  await deferredPrompt.userChoice;
-  deferredPrompt = null;
-  document.getElementById('install-card').classList.add('hidden');
+  if (!deferredPrompt) return; deferredPrompt.prompt(); await deferredPrompt.userChoice; deferredPrompt = null;
+  document.getElementById('install').classList.add('hidden');
 };
 </script>
 </body>

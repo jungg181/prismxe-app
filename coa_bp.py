@@ -1625,6 +1625,16 @@ def confirm_hours(token):
 # ================= EMPLOYEE CONTACTS =================
 # Phone directory: COA cleaners + CM crew, tap to call / text.
 
+def _fmt_phone(phone):
+    """(480) 555-0101 for 10-digit US numbers (or 1 + 10); else as typed."""
+    digits = ''.join(ch for ch in phone if ch.isdigit())
+    if len(digits) == 11 and digits.startswith('1'):
+        digits = digits[1:]
+    if len(digits) == 10:
+        return f"({digits[:3]}) {digits[3:6]}-{digits[6:]}"
+    return phone
+
+
 def _contact_list():
     contacts = []
     for w in DB['workers']:
@@ -1635,7 +1645,7 @@ def _contact_list():
         sub = w.get('position') or w.get('email') or 'COA'
         contacts.append({
             'name': name, 'phone': phone,
-            'phone_display': phone, 'sub': sub, 'team': 'coa',
+            'phone_display': _fmt_phone(phone), 'sub': sub, 'team': 'coa',
             'search': f"{name} {phone} {sub}".lower(),
         })
     try:
@@ -1649,7 +1659,7 @@ def _contact_list():
             sub = ' · '.join(parts) if parts else 'CM Crew'
             contacts.append({
                 'name': name, 'phone': phone,
-                'phone_display': phone, 'sub': sub, 'team': 'cm',
+                'phone_display': _fmt_phone(phone), 'sub': sub, 'team': 'cm',
                 'search': f"{name} {phone} {sub}".lower(),
             })
     except Exception:  # noqa: BLE001
