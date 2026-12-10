@@ -144,6 +144,22 @@
         "test_coa_timecard_times.py"
       ],
       "data_steps": ""
+    },
+    {
+      "commit": "35701f1",
+      "title": "AI Office 3D styles + deploy queue; COA Workers cards",
+      "pushed_at": "2026-12-10T04:05:00-07:00",
+      "by": "builder",
+      "summary": "3D office rebuilt with Studio / Daylight / Diorama styles; deploy queue with a Deploy button per order; COA Workers page as cards.",
+      "files": [
+        "ai_office_bp.py",
+        "templates/ai_office/*",
+        "static/ai_office/vendor/three/*",
+        "coa_bp.py",
+        "templates/coa/workers.html",
+        "test_ai_office*.py"
+      ],
+      "data_steps": ""
     }
   ]
 }
