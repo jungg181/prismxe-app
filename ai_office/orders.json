@@ -212,6 +212,21 @@
         "test_eyepatrol_checkpoints.py"
       ],
       "data_steps": "None. Guards already registered keep working; phone is filled when they register again or are added by admin."
+    },
+    {
+      "commit": "68b0a49",
+      "title": "EyePatrol Guards + Timecards admin (like COA)",
+      "pushed_at": "2026-12-10T05:13:00-07:00",
+      "by": "builder",
+      "summary": "Guards as cards with edit/add/remove; Timecards with inline In/Out edits, guard day list, add shift, reopen, delete; overlap guard.",
+      "files": [
+        "eyepatrol_bp.py",
+        "templates/eyepatrol/guards.html",
+        "templates/eyepatrol/timecards.html",
+        "templates/eyepatrol/_admin_nav.html",
+        "test_eyepatrol_admin_edit.py"
+      ],
+      "data_steps": "None. Edits happen only when the CEO changes a time or a guard in the admin."
     }
   ]
 }
