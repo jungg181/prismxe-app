@@ -691,13 +691,47 @@ def dashboard():
     today_hours = sum(t.get('hours') or compute_hours(t.get('clock_in'), t.get('clock_out'))
                       for t in DB['timecards']
                       if (t.get('clock_in') or '').startswith(today) and t.get('clock_out'))
-    shift_rows = [{'worker': worker_name(t['worker_id']),
-                   'site': site_name(t['site_id']),
-                   'clock_in': fmt_dt(t.get('clock_in'))} for t in on_shift]
+    now = datetime.now()
+    shift_rows = []
+    long_open = []
+    for t in sorted(on_shift, key=lambda t: t.get('clock_in') or ''):
+        w = find('workers', t['worker_id']) or {}
+        ci = parse_iso(t.get('clock_in'))
+        row = {'worker_id': t['worker_id'],
+               'worker': w.get('name') or '—',
+               'position': w.get('position') or '',
+               'site': site_name(t['site_id']),
+               'clock_in': fmt_dt(t.get('clock_in')),
+               'clock_in_time': ci.strftime('%I:%M %p').lstrip('0') if ci else '',
+               'elapsed_s': int((now - ci).total_seconds()) if ci else 0,
+               'timecard_id': t['id']}
+        shift_rows.append(row)
+        # Open for 12h+ — probably a forgotten clock-out.
+        if ci and (now - ci).total_seconds() >= 12 * 3600:
+            long_open.append(dict(row, hours_open=int((now - ci).total_seconds() // 3600)))
+    pending_approval = sum(1 for t in DB['timecards'] if t.get('status') == 'clocked_out')
+    # Latest message per worker, newest first (top 5).
+    last_by_worker = {}
+    for m in DB['messages']:
+        cur = last_by_worker.get(m['worker_id'])
+        if cur is None or (m.get('seq') or 0) > (cur.get('seq') or 0):
+            last_by_worker[m['worker_id']] = m
+    recent_chats = []
+    for wid, m in sorted(last_by_worker.items(), key=lambda kv: -(kv[1].get('seq') or 0))[:5]:
+        unread = sum(1 for x in DB['messages'] if x['worker_id'] == wid
+                     and x.get('sender') == 'worker' and not x.get('read_by_admin'))
+        recent_chats.append({'worker_id': wid, 'name': worker_name(wid),
+                             'text': m['text'], 'mine': m['sender'] == 'admin',
+                             'time': fmt_dt(m['at']), 'unread': unread})
     return render_template('coa/dashboard.html',
                            n_workers=len(DB['workers']),
                            n_sites=len([s for s in DB['sites'] if s.get('status') == 'active']),
                            shift_rows=shift_rows,
+                           long_open=long_open,
+                           long_ids={r['timecard_id'] for r in long_open},
+                           pending_approval=pending_approval,
+                           recent_chats=recent_chats,
+                           today_label=now.strftime('%a %b %d').replace(' 0', ' '),
                            today_hours=round(today_hours, 1),
                            total_timecards=len(DB['timecards']))
 

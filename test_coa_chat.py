@@ -197,6 +197,17 @@ try:
     check("Payroll portal entry still there", any(a["url"] == "/payroll/" for g in cat for a in g["apps"]))
     check("Android download flag kept", any(a.get("download") for g in cat for a in g["apps"]))
 
+    # ---- dashboard (live board) ----
+    c.post("/coa/api/clock", json={"worker_id": gina, "action": "clock_in", "site_id": "2fd3fd9b"})
+    old_tc = next(t for t in cb.DB["timecards"] if t["worker_id"] == gina and t["status"] == "clocked_in")
+    from datetime import datetime as _dt, timedelta as _td
+    old_tc["clock_in"] = (_dt.now() - _td(hours=13)).isoformat(timespec="seconds")
+    t = c.get("/coa/").get_data(as_text=True)
+    check("dashboard shows live board", "on shift now" in t and "Gina Google" in t and 'data-elapsed="' in t)
+    check("dashboard flags 13h open shift", "no clock-out" in t)
+    check("dashboard shows pending approval", "waiting for approval" in t)
+    check("dashboard lists recent chat", "Ana Lopez" in t)
+
     # ---- other admin pages still render ----
     for url in ("/coa/", "/coa/timecards", "/coa/workers", "/coa/sites", "/coa/contacts", "/qr-codes"):
         r = c.get(url)

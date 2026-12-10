@@ -8,8 +8,8 @@
   <div class="stat"><div class="num">{{ total }}</div><div class="lbl">Total records</div></div>
   <div class="stat"><div class="num">{{ gps_pct }}%</div><div class="lbl">GPS captured</div></div>
 </div>
-<div class="card" style="margin:12px 0"><div class="card-body" style="display:flex;gap:16px;align-items:center">
-  <img src="{{ url_for('coa.qr_clock') }}" alt="Clock Page QR" style="width:120px;height:120px">
+<div class="card" style="margin:12px 0;max-width:560px"><div class="card-body" style="display:flex;gap:14px;align-items:center;padding:12px 14px">
+  <img src="{{ url_for('coa.qr_clock') }}" alt="Clock Page QR" style="width:72px;height:72px;border-radius:6px">
   <div><b>Clock Page QR</b><br><span class="muted small">New workers scan this to open the clock page and register. Print it and post it at the jobsite.</span></div>
 </div></div>
 <form class="filters" method="get">

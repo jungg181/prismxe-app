@@ -1,30 +1,113 @@
 {% extends "coa/base.html" %}
 {% block title %}Dashboard{% endblock %}
+{% block head %}
+<style>
+.db{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:22px}
+.db-hd{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.db-hd .big{font-size:2.3rem;font-weight:800;color:var(--brand);line-height:1}
+.db-hd h1{margin:0;font-size:1.25rem}
+.db-hd .s2{color:var(--muted);font-size:.85rem}
+.wgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.wc{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;text-decoration:none;color:var(--ink);display:block}
+.wc:hover{border-color:#24303c}
+.wc .top{display:flex;gap:10px;align-items:center}
+.av{width:36px;height:36px;border-radius:50%;background:#123029;color:var(--brand-strong);font-weight:700;display:flex;align-items:center;justify-content:center;flex:none}
+.wc .nm{font-weight:600;line-height:1.25}
+.wc .ps{color:var(--muted);font-size:.78rem}
+.live{margin-left:auto;color:var(--brand);font-size:.68rem;font-weight:700;letter-spacing:.06em;white-space:nowrap}
+.live:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--brand);margin-right:5px;vertical-align:1px;animation:pulse 2s infinite}
+@keyframes pulse{50%{opacity:.35}}
+.wc.warn .live{color:var(--amber)} .wc.warn .live:before{background:var(--amber)}
+.tm{font-size:2rem;font-weight:700;font-variant-numeric:tabular-nums;margin:14px 0 2px;letter-spacing:-.01em}
+.wc .sub{color:var(--muted);font-size:.78rem}
+.empty{background:var(--card);border:1px dashed var(--line);border-radius:14px;padding:34px;text-align:center;color:var(--muted)}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:20px}
+.sum a{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;color:var(--ink);text-decoration:none}
+.sum a:hover{border-color:#24303c}
+.sum b{display:block;font-size:1.35rem;font-variant-numeric:tabular-nums}
+.sum span{color:var(--muted);font-size:.78rem}
+.al{display:flex;gap:10px;align-items:center;border-radius:10px;padding:12px;font-size:.84rem;margin-bottom:10px;text-decoration:none}
+.al.red{background:#1d1012;border:1px solid #3a1a1d;color:#ffb3b5}
+.al.amber{background:#1d170b;border:1px solid #3a2d12;color:#f5c66b}
+.al.ok{background:var(--card);border:1px solid var(--line);color:var(--muted)}
+.al .go{margin-left:auto;font-weight:700;color:#fff;white-space:nowrap}
+.ch{display:block;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:11px 12px;margin-bottom:8px;font-size:.85rem;color:var(--ink);text-decoration:none}
+.ch:hover{border-color:#24303c}
+.ch .t{display:flex;align-items:center;gap:6px}
+.ch .t time{margin-left:auto;color:var(--muted);font-size:.72rem}
+.ch .x{color:var(--muted);font-size:.8rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.ch.unread .x{color:var(--ink-2)}
+.more{display:block;text-align:center;color:var(--muted);font-size:.8rem;text-decoration:none;padding:6px}
+.more:hover{color:var(--ink)}
+@media (max-width:900px){.db{grid-template-columns:1fr}}
+</style>
+{% endblock %}
 {% block content %}
-<div style="text-align:center;margin:8px 0 16px">
-  <img src="{{ url_for('static', filename='coa/logo.jpg') }}" alt="Prism Multiple Entertainment LLC" style="max-width:280px;width:70%;height:auto">
-</div>
-<h1>COA Dashboard</h1>
-<p class="muted">Cleaners of America · Attendance overview</p>
-<div class="stats">
-  <div class="stat"><div class="num">{{ shift_rows|length }}</div><div class="lbl">On shift</div></div>
-  <div class="stat"><div class="num">{{ today_hours }}</div><div class="lbl">Hours today</div></div>
-  <div class="stat"><div class="num">{{ n_workers }}</div><div class="lbl">Workers</div></div>
-  <div class="stat"><div class="num">{{ n_sites }}</div><div class="lbl">Jobsites</div></div>
-</div>
-{% if shift_rows %}
-<div class="card" style="margin-top:12px"><div class="card-body">
-  <h3 style="margin-top:0">Currently on shift</h3>
-  <div class="table-wrap"><table class="tbl">
-    <tr><th>Worker</th><th>Jobsite</th><th>Clocked in</th></tr>
-    {% for r in shift_rows %}
-    <tr><td><b>{{ r.worker }}</b></td><td>{{ r.site }}</td><td>{{ r.clock_in }}</td></tr>
+<div class="db">
+  <section>
+    <div class="db-hd">
+      <span class="big">{{ shift_rows|length }}</span>
+      <h1>on shift now</h1>
+      <span class="s2">Cleaners of America · {{ today_label }}</span>
+    </div>
+
+    {% if shift_rows %}
+    <div class="wgrid">
+      {% for r in shift_rows %}
+      <a class="wc{% if r.timecard_id in long_ids %} warn{% endif %}" href="{{ url_for('coa.chat_thread', wid=r.worker_id) }}" title="Message {{ r.worker }}">
+        <div class="top">
+          <div class="av">{{ (r.worker or '?')[:1]|upper }}</div>
+          <div><div class="nm">{{ r.worker }}</div>{% if r.position %}<div class="ps">{{ r.position }}</div>{% endif %}</div>
+          <span class="live">LIVE</span>
+        </div>
+        <div class="tm" data-elapsed="{{ r.elapsed_s }}">--:--</div>
+        <div class="sub">since {{ r.clock_in_time }} · {{ r.site }}</div>
+      </a>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty">Nobody is clocked in right now.</div>
+    {% endif %}
+
+    <div class="sum">
+      <a href="{{ url_for('coa.timecards') }}"><b>{{ today_hours }}</b><span>hours today</span></a>
+      <a href="{{ url_for('coa.workers') }}"><b>{{ n_workers }}</b><span>workers</span></a>
+      <a href="{{ url_for('coa.sites') }}"><b>{{ n_sites }}</b><span>jobsite{{ '' if n_sites == 1 else 's' }}</span></a>
+      <a href="{{ url_for('coa.timecards') }}"><b>{{ total_timecards }}</b><span>timecards total</span></a>
+    </div>
+  </section>
+
+  <aside>
+    <div class="sec-label">Needs attention</div>
+    {% for r in long_open %}
+    <a class="al red" href="{{ url_for('coa.timecard_edit', tid=r.timecard_id) }}"><span><b>{{ r.worker }}</b> clocked in {{ r.hours_open }}h ago — no clock-out</span><span class="go">Fix</span></a>
     {% endfor %}
-  </table></div>
-</div></div>
-{% endif %}
-<div class="toolbar" style="margin-top:12px">
-  <a class="btn" href="{{ url_for('coa.timecards') }}">View Timecards</a>
-  <a class="btn" href="{{ url_for('coa.sites') }}">Print Jobsite QR</a>
+    {% if pending_approval %}
+    <a class="al amber" href="{{ url_for('coa.timecards', status='clocked_out') }}"><span><b>{{ pending_approval }}</b> timecard{{ '' if pending_approval == 1 else 's' }} waiting for approval</span><span class="go">Review</span></a>
+    {% endif %}
+    {% if not long_open and not pending_approval %}
+    <div class="al ok">All clear — nothing needs attention.</div>
+    {% endif %}
+
+    <div class="sec-label" style="margin-top:22px">Messages{% if coa_chat_unread %} <span class="nav-badge">{{ coa_chat_unread }}</span>{% endif %}</div>
+    {% for c in recent_chats %}
+    <a class="ch{% if c.unread %} unread{% endif %}" href="{{ url_for('coa.chat_thread', wid=c.worker_id) }}">
+      <div class="t"><b>{{ c.name }}</b>{% if c.unread %}<span class="nav-badge">{{ c.unread }}</span>{% endif %}<time>{{ c.time }}</time></div>
+      <div class="x">{% if c.mine %}You: {% endif %}{{ c.text }}</div>
+    </a>
+    {% else %}
+    <div class="al ok">No messages yet.</div>
+    {% endfor %}
+    <a class="more" href="{{ url_for('coa.chat_inbox') }}">Open chat →</a>
+  </aside>
 </div>
+<script>
+(function(){
+  const els = document.querySelectorAll('.tm[data-elapsed]'); const t0 = Date.now();
+  function fmt(ms){ const m = Math.max(0, Math.floor(ms/60000)); return Math.floor(m/60) + 'h ' + String(m%60).padStart(2,'0') + 'm'; }
+  function tick(){ const d = Date.now() - t0; els.forEach(e => { e.textContent = fmt(Number(e.dataset.elapsed) * 1000 + d); }); }
+  tick(); setInterval(tick, 30000);
+  setTimeout(() => location.reload(), 120000);  // refresh the board every 2 minutes
+})();
+</script>
 {% endblock %}
