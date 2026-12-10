@@ -88,6 +88,36 @@
   .who a{color:var(--cyan);text-decoration:none;font-weight:600}
   .foot{text-align:center;margin-top:22px}
   .foot a{color:var(--muted);font-size:.8rem;text-decoration:none;letter-spacing:.08em}
+  /* ---------- backup (SOS) ---------- */
+  .sos-btn{width:100%;margin-top:14px;padding:16px;border-radius:16px;border:2px solid rgba(244,63,94,.7);cursor:pointer;
+    background:rgba(244,63,94,.12);color:#fecdd3;font-weight:800;font-size:1.05rem;letter-spacing:.1em}
+  .sos-btn:active{transform:scale(.985)}
+  .sheet-bg{position:fixed;inset:0;background:rgba(2,6,16,.78);z-index:50;display:flex;align-items:flex-end;justify-content:center}
+  .sheet{width:100%;max-width:520px;background:#0d1630;border:1px solid var(--line);border-radius:22px 22px 0 0;padding:20px 18px 26px}
+  .sheet h3{color:#fda4af}
+  .reasons{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px}
+  .reasons button{padding:10px 14px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--txt);font-size:.92rem;font-weight:600;cursor:pointer}
+  .reasons button.on{border-color:var(--red);background:rgba(244,63,94,.2);color:#fff}
+  .sheet input{width:100%;padding:13px 14px;font-size:1rem;border-radius:12px;border:1px solid var(--line);background:rgba(3,8,20,.65);color:var(--txt);outline:none}
+  .sheet input::placeholder{color:var(--txt);opacity:.32}
+  .send-sos{width:100%;margin-top:14px;padding:18px;border:none;border-radius:16px;font-weight:800;font-size:1.15rem;letter-spacing:.1em;color:#fff;
+    background:linear-gradient(135deg,#fb4d6d,#be123c);cursor:pointer}
+  .linkbtn{background:none;border:none;color:var(--muted);width:100%;margin-top:12px;font-size:.92rem;cursor:pointer}
+  .sos-card{border-color:rgba(244,63,94,.65)!important;background:rgba(244,63,94,.10)!important;animation:sosglow 1.6s ease-in-out infinite}
+  @keyframes sosglow{50%{box-shadow:0 0 26px rgba(244,63,94,.45)}}
+  .sos-card h3{color:#fecdd3!important}
+  .sos-card .big{font-size:1.15rem;font-weight:800}
+  .sos-card .sub{color:#fecdd3;font-size:.9rem;margin-top:4px;line-height:1.45}
+  .act-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+  .act{display:block;text-align:center;padding:13px 8px;border-radius:12px;font-weight:800;font-size:.92rem;text-decoration:none;cursor:pointer;border:none;color:#fff}
+  .act.red{background:linear-gradient(135deg,#fb4d6d,#be123c)}
+  .act.blue{background:linear-gradient(135deg,#2563eb,#0ea5e9)}
+  .act.green{background:linear-gradient(135deg,#22c55e,#15803d)}
+  .act.ghost{background:rgba(255,255,255,.08);border:1px solid var(--line);color:var(--txt)}
+  .act.full{grid-column:1/-1}
+  .gl{margin-top:10px;font-size:.88rem}
+  .gl a{display:flex;justify-content:space-between;padding:9px 2px;border-bottom:1px solid var(--line);color:var(--txt);text-decoration:none}
+  .gl a span{color:var(--muted)}
 </style>
 </head>
 <body>
@@ -112,6 +142,8 @@
   </div>
 
   <div id="flash"></div>
+  <!-- backup calls from other guards -->
+  <div id="sos-incoming"></div>
 
   <!-- first-time registration -->
   <div class="card hidden" id="register-card">
@@ -157,6 +189,9 @@
         </div>
       </div>
     </div>
+
+    <div id="sos-mine"></div>
+    <button class="sos-btn" id="sos-open" onclick="openSos()">🆘 CALL BACKUP</button>
 
     <div class="card">
       <h3>Today's punches</h3>
@@ -311,7 +346,7 @@ async function doRegister(){
     if (!s.ok) { msg.innerHTML = '<div class="msg err">' + (s.error || 'Could not register.') + '</div>'; return; }
   } catch(e) { msg.innerHTML = '<div class="msg err">Network error — please try again.</div>'; return; }
   setIdent({name:name, phone:phone, email:email});
-  showMain();
+  showMain(); startSosPoll();
 }
 
 function showMain(){
@@ -329,7 +364,117 @@ function showMain(){
 }
 
 
+/* ================= backup (SOS) ================= */
+const SOS_REASONS = {{ alert_reasons|tojson }};
+var sosReason = SOS_REASONS[0], sosGuards = [], seenAlerts = {}, sosPoll = null;
+function esc(t){ return String(t == null ? '' : t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function mapUrl(a){ return 'https://www.google.com/maps/dir/?api=1&destination=' + a.lat + ',' + a.lng; }
+function smsHref(nums, body){
+  const iOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+  return iOS ? 'sms:/open?addresses=' + nums.join(',') + '&body=' + encodeURIComponent(body)
+             : 'sms:' + nums.join(',') + '?body=' + encodeURIComponent(body);
+}
+function openSos(){
+  const bg = document.createElement('div'); bg.className = 'sheet-bg'; bg.id = 'sos-sheet';
+  bg.innerHTML = '<div class="sheet"><h3>🆘 Call backup</h3><div class="small" style="margin-bottom:8px">Every guard sees your location right away.</div>' +
+    '<div class="reasons">' + SOS_REASONS.map((r,i) => '<button type="button" class="'+(i===0?'on':'')+'" data-r="'+esc(r)+'">'+esc(r)+'</button>').join('') + '</div>' +
+    '<input id="sos-note" maxlength="200" placeholder="What is happening? (optional)">' +
+    '<button class="send-sos" id="sos-send">SEND ALERT</button><button class="linkbtn" id="sos-cancel">Cancel</button></div>';
+  document.body.appendChild(bg);
+  sosReason = SOS_REASONS[0];
+  bg.querySelectorAll('.reasons button').forEach(b => b.onclick = () => {
+    bg.querySelectorAll('.reasons button').forEach(x => x.classList.remove('on')); b.classList.add('on'); sosReason = b.dataset.r; });
+  bg.querySelector('#sos-cancel').onclick = () => bg.remove();
+  bg.onclick = e => { if (e.target === bg) bg.remove(); };
+  bg.querySelector('#sos-send').onclick = sendSos;
+}
+async function sendSos(){
+  const id = ident(); if(!id) return;
+  const btn = document.getElementById('sos-send'); btn.disabled = true; btn.textContent = 'GETTING LOCATION…';
+  const note = document.getElementById('sos-note').value.trim();
+  const pos = await getPos();
+  btn.textContent = 'SENDING…';
+  try {
+    const r = await fetch("{{ url_for('eyepatrol.api_alert') }}", {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({email:id.email, name:id.name, phone:id.phone || '', reason:sosReason, note:note,
+                            lat: pos ? pos.lat : null, lng: pos ? pos.lng : null})});
+    const d = await r.json();
+    if (!d.ok) { btn.disabled = false; btn.textContent = 'SEND ALERT'; alert(d.error || 'Not sent — try again or call.'); return; }
+    sosGuards = d.guards || [];
+    document.getElementById('sos-sheet').remove();
+    renderMine(d.alert, !pos);
+    if (navigator.vibrate) navigator.vibrate(200);
+  } catch(e) { btn.disabled = false; btn.textContent = 'SEND ALERT'; alert('No connection — call your team directly.'); }
+}
+function renderMine(a, noGps){
+  const box = document.getElementById('sos-mine'), open = document.getElementById('sos-open');
+  if (!a) { box.innerHTML = ''; open.classList.remove('hidden'); return; }
+  open.classList.add('hidden');
+  const id = ident();
+  const loc = a.lat ? ' Location: https://maps.google.com/?q=' + a.lat + ',' + a.lng : '';
+  const body = 'EYEPATROL BACKUP NEEDED - ' + a.name + ': ' + a.reason + (a.note ? ' - ' + a.note : '') + '.' + loc;
+  const onduty = sosGuards.filter(g => g.on_duty), nums = (onduty.length ? onduty : sosGuards).map(g => g.phone);
+  box.innerHTML = '<div class="card sos-card"><h3>🆘 Backup called</h3>' +
+    '<div class="big">' + esc(a.reason) + ' · ' + esc(a.time) + '</div>' +
+    '<div class="sub">' + (a.responders.length ? '✅ Coming: <b>' + a.responders.map(esc).join(', ') + '</b>' : 'Alert is on every guard\'s screen. Waiting for an answer…') +
+    (noGps || !a.lat ? '<br>⚠️ No location — allow GPS or say where you are.' : '') + '</div>' +
+    '<div class="act-row">' +
+      (nums.length ? '<a class="act blue" href="' + smsHref(nums, body) + '">📲 Text ' + (onduty.length ? 'on-duty guards' : 'all guards') + ' (' + nums.length + ')</a>' : '') +
+      '<a class="act red" href="tel:911">📞 Call 911</a>' +
+      '<button class="act ghost full" onclick="resolveMine(\'' + a.id + '\')">I\'m safe — close alert</button>' +
+    '</div>' +
+    (sosGuards.length ? '<div class="gl">' + sosGuards.map(g => '<a href="tel:' + esc(g.phone) + '"><b>📞 ' + esc(g.name) + '</b><span>' + (g.on_duty ? 'on duty' : 'off duty') + '</span></a>').join('') + '</div>' : '') +
+    '</div>';
+}
+async function resolveMine(aid){
+  if (!confirm('Close your backup alert?')) return;
+  const id = ident();
+  await fetch("{{ url_for('eyepatrol.api_alerts') }}".replace('/alerts', '/alert/') + aid + '/resolve',
+    {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({email:id.email})});
+  renderMine(null); pollAlerts();
+}
+async function respond(aid){
+  const id = ident();
+  const r = await fetch("{{ url_for('eyepatrol.api_alerts') }}".replace('/alerts', '/alert/') + aid + '/respond',
+    {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({email:id.email})});
+  const d = await r.json();
+  if (d.ok) pollAlerts(); else alert(d.error || 'Alert closed.');
+}
+function beep(){
+  try { const C = window.AudioContext || window.webkitAudioContext; const ctx = new C();
+    [0, .35, .7].forEach(t => { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'square'; o.frequency.value = 880;
+      g.gain.value = .08; o.connect(g); g.connect(ctx.destination); o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + .22); });
+  } catch(e){}
+}
+async function pollAlerts(){
+  const id = ident(); if(!id) return;
+  let d; try { d = await (await fetch("{{ url_for('eyepatrol.api_alerts') }}?email=" + encodeURIComponent(id.email))).json(); } catch(e){ return; }
+  sosGuards = d.guards || sosGuards;
+  const all = d.alerts || [];
+  renderMine(all.find(a => a.mine) || null);
+  const others = all.filter(a => !a.mine);
+  let fresh = false;
+  others.forEach(a => { if (!seenAlerts[a.id]) { seenAlerts[a.id] = 1; fresh = true; } });
+  if (fresh) { if (navigator.vibrate) navigator.vibrate([400,150,400,150,400]); beep(); }
+  document.title = others.length ? '🆘 BACKUP NEEDED — EyePatrol' : 'EyePatrol — Clock In / Out';
+  document.getElementById('sos-incoming').innerHTML = others.map(a =>
+    '<div class="card sos-card"><h3>🆘 Backup needed</h3>' +
+    '<div class="big">' + esc(a.name) + ' — ' + esc(a.reason) + '</div>' +
+    '<div class="sub">' + esc(a.time) + ' (' + (a.age_min ? a.age_min + ' min ago' : 'just now') + ')' +
+      (a.dist_m != null ? ' · about ' + (a.dist_m >= 1000 ? (a.dist_m/1000).toFixed(1) + ' km' : a.dist_m + ' m') + ' from you' : '') +
+      (a.note ? '<br>“' + esc(a.note) + '”' : '') +
+      (a.responders.length ? '<br>Coming: ' + a.responders.map(esc).join(', ') : '') + '</div>' +
+    '<div class="act-row">' +
+      (a.lat ? '<a class="act blue" target="_blank" rel="noopener" href="' + mapUrl(a) + '">📍 Go there</a>' : '<span class="act ghost">No location</span>') +
+      (a.phone ? '<a class="act ghost" href="tel:' + esc(a.phone) + '">📞 Call ' + esc(a.name.split(' ')[0]) + '</a>' : '<span></span>') +
+      (a.coming ? '<span class="act green full">✅ You are on the way</span>' : '<button class="act green full" onclick="respond(\'' + a.id + '\')">I\'M COMING</button>') +
+    '</div></div>').join('');
+}
+function startSosPoll(){ if (!sosPoll && ident()) { pollAlerts(); sosPoll = setInterval(() => { if (!document.hidden) pollAlerts(); }, 15000); } }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pollAlerts(); });
+
 showMain();
+startSosPoll();
 </script>
 </body>
 </html>

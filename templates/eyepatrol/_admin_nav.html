@@ -13,3 +13,39 @@
   <a href="{{ url_for('eyepatrol.timecards') }}" class="{{ 'on' if tab=='timecards' }}">🗓 Timecards</a>
   <a href="{{ url_for('eyepatrol.admin') }}" class="{{ 'on' if tab=='clock' }}">⏱ On duty &amp; records</a>
 </nav>
+{% set _alerts = ep_open_alerts() %}
+{% if _alerts %}
+<div class="sos-admin">
+  {% for a in _alerts %}
+  <div class="sos-row">
+    <div><b>🆘 BACKUP NEEDED — {{ a.name }}</b> · {{ a.reason }} · {{ a.time }} ({{ a.age_min }} min ago){% if a.note %}<br><span>“{{ a.note }}”</span>{% endif %}
+      {% if a.responders %}<br><span>Coming: {{ a.responders|join(', ') }}</span>{% else %}<br><span>Nobody has answered yet</span>{% endif %}</div>
+    <div class="sos-acts">
+      {% if a.lat %}<a class="btn small" target="_blank" rel="noopener" href="https://www.google.com/maps?q={{ a.lat }},{{ a.lng }}">📍 Map</a>{% endif %}
+      {% if a.phone %}<a class="btn small" href="tel:{{ a.phone }}">📞 Call</a>{% endif %}
+      <form class="inline" method="post" action="{{ url_for('eyepatrol.admin_alert_resolve', aid=a.id) }}" onsubmit="return confirm('Mark this alert as resolved?')">
+        <input type="hidden" name="back" value="{{ request.full_path }}"><button class="btn small">Resolve</button></form>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+<style>
+  .sos-admin{margin-top:14px;display:flex;flex-direction:column;gap:8px}
+  .sos-row{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 14px;border-radius:12px;
+    background:rgba(244,63,94,.16);border:1px solid rgba(244,63,94,.6);color:#ffe4e6;animation:sosglow 1.6s ease-in-out infinite}
+  .sos-row span{color:#fecdd3;font-size:.86rem}
+  .sos-acts{display:flex;gap:6px;flex-wrap:wrap}
+  @keyframes sosglow{50%{box-shadow:0 0 22px rgba(244,63,94,.45)}}
+</style>
+{% endif %}
+<script>
+/* new / closed backup alerts appear on every admin page within ~20 s */
+(function(){
+  var cur = {{ _alerts|map(attribute='id')|list|tojson }}.join(',');
+  setInterval(function(){
+    fetch({{ url_for('eyepatrol.admin_alert_ids')|tojson }}).then(function(r){ return r.json(); }).then(function(d){
+      if ((d.ids || []).join(',') !== cur && !document.querySelector('input:focus')) location.reload();
+    }).catch(function(){});
+  }, 20000);
+})();
+</script>

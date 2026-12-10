@@ -99,7 +99,7 @@ def seed():
 
 
 def _defaults(d):
-    for k in ('workers', 'punches', 'checkpoints', 'scans'):
+    for k in ('workers', 'punches', 'checkpoints', 'scans', 'alerts'):
         d.setdefault(k, [])
     d.setdefault('settings', {}).setdefault('round_hours', 2)
     return d
@@ -564,7 +564,7 @@ def logout():
 
 @bp.route('/')
 def clock():
-    return render_template('eyepatrol/clock.html')
+    return render_template('eyepatrol/clock.html', alert_reasons=ALERT_REASONS)
 
 
 @bp.route('/api/status')
@@ -1351,6 +1351,161 @@ def guard_edit(wid):
         w.pop('phone', None)
     save_db()
     return redirect(url_for('eyepatrol.guards', msg=f'Saved {name}.'))
+
+
+# ================= BACKUP ALERTS (guard calls other guards) =================
+# A guard in trouble taps CALL BACKUP: the alert (reason, note, GPS) shows
+# on every other guard's open EyePatrol page within ~15 s (banner, vibrate,
+# sound, map, "I'm coming") and on every admin page. The phone also offers
+# a one-tap group text with the location to all guards and quick calls.
+# Alerts close when the caller taps "I'm safe", the admin resolves them,
+# or after ALERT_TTL_MIN. Kept forever as history.
+
+ALERT_TTL_MIN = 60
+ALERT_REASONS = ['Need help', 'Intruder', 'Medical', 'Fire / smoke', 'Suspicious', 'Other']
+
+
+def _alert_open(a, now=None):
+    if a.get('status') != 'open':
+        return False
+    t = _parse_ts(a.get('ts'))
+    now = now or local_now()
+    return t is not None and (now - t) < timedelta(minutes=ALERT_TTL_MIN)
+
+
+def open_alerts():
+    now = local_now()
+    return [a for a in reversed(DB.get('alerts', [])) if _alert_open(a, now)]
+
+
+def _dist_m(lat1, lng1, lat2, lng2):
+    from math import radians, sin, cos, asin, sqrt
+    try:
+        la1, lo1, la2, lo2 = map(radians, (float(lat1), float(lng1), float(lat2), float(lng2)))
+    except (TypeError, ValueError):
+        return None
+    h = sin((la2 - la1) / 2) ** 2 + cos(la1) * cos(la2) * sin((lo2 - lo1) / 2) ** 2
+    return int(2 * 6371000 * asin(sqrt(h)))
+
+
+def _alert_view(a, viewer_email=''):
+    t = _parse_ts(a.get('ts'))
+    ve = (viewer_email or '').strip().lower()
+    me = worker_by_email(ve) if ve else None
+    dist = _dist_m(a.get('lat'), a.get('lng'), me.get('last_lat'), me.get('last_lng')) if me else None
+    return {'id': a['id'], 'name': a.get('name'), 'phone': a.get('phone') or '',
+            'reason': a.get('reason'), 'note': a.get('note') or '',
+            'lat': a.get('lat'), 'lng': a.get('lng'), 'ts': a.get('ts'),
+            'time': t.strftime('%-I:%M %p') if t else '',
+            'age_min': int((local_now() - t).total_seconds() // 60) if t else 0,
+            'responders': [r.get('name') for r in a.get('responders', [])],
+            'mine': (a.get('email') or '').strip().lower() == ve,
+            'coming': any((r.get('email') or '').strip().lower() == ve for r in a.get('responders', [])),
+            'dist_m': dist}
+
+
+def _guard_contacts(exclude_email):
+    """Other guards with a phone, on-duty first (for texts / calls)."""
+    ex = (exclude_email or '').strip().lower()
+    on = {(p.get('email') or '').strip().lower() for p in on_duty_now()}
+    out = []
+    for w in DB.get('workers', []):
+        em = (w.get('email') or '').strip().lower()
+        if em == ex or not w.get('phone'):
+            continue
+        out.append({'name': w.get('name'), 'phone': w['phone'], 'on_duty': em in on})
+    out.sort(key=lambda x: (not x['on_duty'], (x['name'] or '').lower()))
+    return out
+
+
+@bp.route('/api/alert', methods=['POST'])
+def api_alert():
+    d = request.get_json(force=True, silent=True) or {}
+    email = (d.get('email') or '').strip()
+    w = worker_by_email(email) if '@' in email else None
+    if w is None:
+        name = (d.get('name') or '').strip()
+        if not name or '@' not in email:
+            return jsonify({'ok': False, 'error': 'register'}), 400
+        w = upsert_worker(name, email, d.get('phone'))
+    reason = (d.get('reason') or 'Need help').strip()[:40]
+    note = (d.get('note') or '').strip()[:200]
+    try:
+        lat = float(d['lat']) if d.get('lat') is not None else None
+        lng = float(d['lng']) if d.get('lng') is not None else None
+        if lat is not None and not (-90 <= lat <= 90 and -180 <= lng <= 180):
+            lat = lng = None
+    except (TypeError, ValueError, KeyError):
+        lat = lng = None
+    em = (w.get('email') or '').strip().lower()
+    a = next((x for x in open_alerts() if (x.get('email') or '').strip().lower() == em), None)
+    if a is None:
+        a = {'id': new_id(), 'email': w.get('email'), 'name': w.get('name'), 'phone': w.get('phone', ''),
+             'ts': now_iso(), 'status': 'open', 'responders': []}
+        DB['alerts'].append(a)
+    a['reason'], a['note'] = reason, note
+    if lat is not None:
+        a['lat'], a['lng'] = lat, lng
+        w['last_lat'], w['last_lng'], w['last_loc_ts'] = lat, lng, now_iso()
+    a['updated'] = now_iso()
+    save_db()
+    return jsonify({'ok': True, 'alert': _alert_view(a, email), 'guards': _guard_contacts(email)})
+
+
+@bp.route('/api/alerts')
+def api_alerts():
+    email = (request.args.get('email') or '').strip()
+    if worker_by_email(email) is None:
+        return jsonify({'ok': True, 'alerts': []})
+    return jsonify({'ok': True, 'alerts': [_alert_view(a, email) for a in open_alerts()],
+                    'guards': _guard_contacts(email)})
+
+
+@bp.route('/api/alert/<aid>/respond', methods=['POST'])
+def api_alert_respond(aid):
+    d = request.get_json(force=True, silent=True) or {}
+    w = worker_by_email((d.get('email') or '').strip())
+    a = find('alerts', aid)
+    if w is None or a is None or not _alert_open(a):
+        return jsonify({'ok': False, 'error': 'This alert is closed.'}), 404
+    em = (w.get('email') or '').strip().lower()
+    if not any((r.get('email') or '').strip().lower() == em for r in a['responders']):
+        a['responders'].append({'email': w.get('email'), 'name': w.get('name'), 'ts': now_iso()})
+        save_db()
+    return jsonify({'ok': True, 'alert': _alert_view(a, w.get('email'))})
+
+
+@bp.route('/api/alert/<aid>/resolve', methods=['POST'])
+def api_alert_resolve(aid):
+    d = request.get_json(force=True, silent=True) or {}
+    email = (d.get('email') or '').strip().lower()
+    a = find('alerts', aid)
+    if a is None:
+        return jsonify({'ok': False, 'error': 'Not found.'}), 404
+    if (a.get('email') or '').strip().lower() != email:
+        return jsonify({'ok': False, 'error': 'Only the guard who called can close it.'}), 403
+    a['status'], a['resolved_at'], a['resolved_by'] = 'resolved', now_iso(), a.get('name')
+    save_db()
+    return jsonify({'ok': True})
+
+
+@bp.route('/admin/alerts/<aid>/resolve', methods=['POST'])
+@login_required
+def admin_alert_resolve(aid):
+    a = find('alerts', aid)
+    if a is not None and a.get('status') == 'open':
+        a['status'], a['resolved_at'], a['resolved_by'] = 'resolved', now_iso(), 'admin'
+        save_db()
+    return _back()
+
+
+
+@bp.route('/admin/alerts/ids')
+@login_required
+def admin_alert_ids():
+    return jsonify({'ids': [a['id'] for a in open_alerts()]})
+
+bp.add_app_template_global(lambda: [_alert_view(a) for a in open_alerts()], 'ep_open_alerts')
 
 
 bp.add_app_template_filter(fmt_phone, 'ep_phone')
