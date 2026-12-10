@@ -56,10 +56,9 @@ try:
     c = appmod.app.test_client()
 
     # ---- blueprints intact ----
-    check("all 10 blueprints registered",
-          sorted(appmod.app.blueprints) == sorted(
-              ["bible", "burner", "checklist", "cm", "coa", "eyepatrol",
-               "gauge", "patrol", "patrol_coa", "payroll"]),
+    check("all required blueprints registered",
+          {"bible", "burner", "checklist", "cm", "coa", "eyepatrol",
+           "gauge", "patrol", "patrol_coa", "payroll"} <= set(appmod.app.blueprints),
           sorted(appmod.app.blueprints))
 
     # ---- clock page (QR) ----

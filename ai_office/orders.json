@@ -1,0 +1,76 @@
+{
+  "orders": [
+    {
+      "commit": "a3e6cc7",
+      "title": "COA Time Clock upgrade — chat, QR/Google registration, dark worker app",
+      "pushed_at": "2026-12-10T01:31:00-07:00",
+      "by": "builder",
+      "summary": "Worker app: QR first registration (email or Google), Clock / Chat / History tabs. Worker ↔ supervisor chat with admin inbox at /coa/chat.",
+      "files": [
+        "coa_bp.py",
+        "templates/coa/*",
+        "static/coa/*",
+        "app.py (+1 card)",
+        "apps_registry.json",
+        "test_coa_chat.py"
+      ],
+      "data_steps": "Back up data_coa.json (new 'messages' list is added automatically)."
+    },
+    {
+      "commit": "071e657",
+      "title": "Patrol password screens — dark + visible password field",
+      "pushed_at": "2026-12-10T01:44:00-07:00",
+      "by": "builder",
+      "summary": "Hanseong + COA patrol login and page-password screens: dark, labelled, clearly visible field.",
+      "files": [
+        "templates/patrol/base.html",
+        "templates/patrol/login.html",
+        "templates/patrol/page_password.html"
+      ],
+      "data_steps": ""
+    },
+    {
+      "commit": "3a7ed14",
+      "title": "COA admin redesign — live board layout",
+      "pushed_at": "2026-12-10T01:56:00-07:00",
+      "by": "builder",
+      "summary": "Top tab navigation for all /coa/ admin pages; dashboard shows a live card per worker on shift, needs-attention panel and recent chats.",
+      "files": [
+        "coa_bp.py",
+        "templates/coa/base.html",
+        "templates/coa/dashboard.html",
+        "templates/coa/timecards.html",
+        "test_coa_chat.py"
+      ],
+      "data_steps": ""
+    },
+    {
+      "commit": "75fac7e",
+      "title": "Payroll clock times as H:MM (open work 8a)",
+      "pushed_at": "2026-12-10T02:03:00-07:00",
+      "by": "builder",
+      "summary": "Bare hours ('7') are stored and shown as '7:00' on every payroll path. One-time cleanup script for the 23 stored values.",
+      "files": [
+        "payroll_bp.py",
+        "templates/payroll/*",
+        "normalize_payroll_clock_times.py",
+        "test_payroll_clock_hmm.py"
+      ],
+      "data_steps": "App stopped: python3 normalize_payroll_clock_times.py (dry run), then --apply (makes a backup first)."
+    },
+    {
+      "commit": "5a80fdd",
+      "title": "COA admin bright, clean palette",
+      "pushed_at": "2026-12-10T02:06:00-07:00",
+      "by": "builder",
+      "summary": "COA admin switched to the bright option the CEO picked: light grey page, white cards, green accent.",
+      "files": [
+        "templates/coa/base.html",
+        "templates/coa/dashboard.html",
+        "templates/coa/chat_thread.html",
+        "templates/coa/chat_login.html"
+      ],
+      "data_steps": ""
+    }
+  ]
+}

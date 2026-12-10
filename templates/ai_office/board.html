@@ -1,0 +1,103 @@
+{% extends "ai_office/base.html" %}
+{% block title %}Board{% endblock %}
+{% block head %}
+<style>
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.kpi{padding:16px 18px}
+.kpi b{display:block;font-size:28px;line-height:1.1;font-variant-numeric:tabular-nums}
+.kpi span{color:var(--muted);font-size:13px}
+.kpi.k1 b{color:#d97706}.kpi.k2 b{color:var(--blue)}.kpi.k3 b{color:var(--brand)}
+.staff{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.st{padding:14px 16px;display:flex;gap:12px}
+.av{flex:none;width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800}
+.st .nm{font-weight:700}.st .tt{color:var(--muted);font-size:12px}
+.st .ln{font-size:13px;margin-top:6px;color:var(--ink-2)}
+.ord{padding:16px 18px;margin-bottom:10px}
+.ord .row1{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ord .ttl{font-weight:700;font-size:15px}
+.ord code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--card-2);border-radius:6px;padding:2px 7px;color:var(--ink-2)}
+.ord .when{color:var(--muted);font-size:12px;margin-left:auto}
+.ord .sum{color:var(--ink-2);margin:8px 0 0}
+.ord .meta{color:var(--muted);font-size:12px;margin-top:6px}
+.ord .data{background:var(--amber-soft);color:#92400e;border:1px solid #fde68a;border-radius:8px;padding:8px 10px;font-size:13px;margin-top:8px}
+.pipe{display:flex;align-items:center;gap:6px;margin-top:12px;flex-wrap:wrap}
+.step{font-size:12px;font-weight:600;border-radius:999px;padding:4px 10px;background:var(--card-2);color:var(--faint)}
+.step.done{background:var(--brand-soft);color:var(--brand-strong)}
+.step.now{background:#fff7e6;color:#b45309}
+.arrow{color:var(--faint)}
+.pipe form{margin-left:auto;display:flex;gap:6px;align-items:center}
+.vby{font-size:12px;color:var(--muted)}
+.unknown{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:13px}
+.notes{padding:14px 16px}
+.notes form{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.notes textarea{flex:1;max-width:none;min-width:220px;height:40px;resize:vertical}
+.note{border-top:1px solid var(--line-soft);padding:8px 0;font-size:13px}
+.note b{margin-right:6px}.note time{color:var(--muted);font-size:12px;margin-left:6px}
+@media(max-width:900px){.staff{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:560px){.kpis{grid-template-columns:1fr}.staff{grid-template-columns:1fr}}
+</style>
+{% endblock %}
+{% block content %}
+<h1>AI team board</h1>
+<p class="sub">Every order the Builder sends, and where it stands: pushed → deployed (read from the server itself) → verified.</p>
+
+<div class="kpis">
+  <div class="card kpi k1"><b>{{ counts.pushed }}</b><span>waiting for XE to deploy</span></div>
+  <div class="card kpi k2"><b>{{ counts.deployed }}</b><span>deployed — waiting to be verified</span></div>
+  <div class="card kpi k3"><b>{{ counts.verified }}</b><span>verified live</span></div>
+</div>
+
+<div class="sec">Team</div>
+<div class="staff">
+  {% for p in staff %}{% set s = status.get(p.id, {}) %}
+  <div class="card st">
+    <div class="av" style="background:{{ p.color }}">{{ p.name[:1] }}</div>
+    <div>
+      <div class="nm">{{ p.name }}</div><div class="tt">{{ p.title }}</div>
+      <div class="ln s-{{ s.state or 'idle' }}"><span class="dot"></span>{{ s.line or '' }}</div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="sec">Orders</div>
+{% if counts.unknown %}<div class="unknown">The server could not read its own git checkout, so deploy status shows as unknown. XE: make sure the app runs from the git checkout and <code>git</code> is installed.</div>{% endif %}
+{% for o in rows %}
+<div class="card ord">
+  <div class="row1">
+    <span class="ttl">{{ o.title }}</span><code>{{ o.commit }}</code>
+    <span class="when">{{ o.pushed_at|ago }}</span>
+  </div>
+  <p class="sum">{{ o.summary }}</p>
+  {% if o.files %}<div class="meta">Files: {{ o.files|join(', ') }}</div>{% endif %}
+  {% if o.data_steps and o.stage == 'pushed' %}<div class="data"><b>Data step for XE:</b> {{ o.data_steps }}</div>{% endif %}
+  <div class="pipe">
+    <span class="step done">Pushed</span><span class="arrow">→</span>
+    <span class="step {{ 'done' if o.stage in ['deployed','verified'] else ('now' if o.stage=='pushed' else '') }}">Deployed</span><span class="arrow">→</span>
+    <span class="step {{ 'done' if o.stage=='verified' else ('now' if o.stage=='deployed' else '') }}">Verified</span>
+    <form method="post" action="{{ url_for('ai_office.verify', commit=o.commit) }}">
+      <input type="hidden" name="back" value="{{ url_for('ai_office.board') }}">
+      {% if o.stage == 'verified' %}
+        <span class="vby">by {{ o.verified.by }} · {{ o.verified.at|ago }}</span>
+        <input type="hidden" name="undo" value="1"><button class="btn ghost">Undo</button>
+      {% elif o.stage == 'deployed' %}
+        <button class="btn primary">Mark verified</button>
+      {% endif %}
+    </form>
+  </div>
+</div>
+{% else %}
+<div class="card ord">No orders yet.</div>
+{% endfor %}
+
+<div class="sec">Team notes</div>
+<div class="card notes">
+  <form method="post" action="{{ url_for('ai_office.add_note') }}">
+    <input name="by" placeholder="Your name" style="width:140px">
+    <textarea name="text" placeholder="Note for the team" maxlength="500"></textarea>
+    <button class="btn primary">Post</button>
+  </form>
+  {% for n in notes %}<div class="note"><b>{{ n.by }}</b>{{ n.text }}<time>{{ n.at|ago }}</time></div>
+  {% else %}<div class="note" style="color:var(--muted)">No notes yet.</div>{% endfor %}
+</div>
+{% endblock %}

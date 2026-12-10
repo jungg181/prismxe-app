@@ -90,6 +90,9 @@ BLUEPRINT_APPS = {
     "eyepatrol": {"name": "EyePatrol", "icon": "👁️",
                   "desc": "LGES site security patrol — clock in / out, live locations, weekly payroll",
                   "company": "EyePatrol", "company_icon": "👁️"},
+    "ai_office": {"name": "AI Office", "icon": "🤖",
+                  "desc": "AI team board — orders pushed / deployed / verified, virtual office",
+                  "company": "PRISM", "company_icon": "🏢"},
     # API-only backend for the Android Check List app - the app itself is
     # listed under "Android apps" in apps_registry.json.
     "checklist": {"skip": True},
@@ -166,6 +169,7 @@ from checklist_bp import bp as checklist_bp
 # two coa lines below, all of /coa/ returns 404.
 from coa_bp import bp as coa_bp
 from eyepatrol_bp import bp as eyepatrol_bp
+from ai_office_bp import bp as ai_office_bp
 
 app.register_blueprint(gauge_bp)
 app.register_blueprint(cm_bp)
@@ -177,6 +181,7 @@ app.register_blueprint(bible_bp)
 app.register_blueprint(checklist_bp)
 app.register_blueprint(coa_bp)
 app.register_blueprint(eyepatrol_bp)
+app.register_blueprint(ai_office_bp)
 register_cm_jinja(app)
 
 

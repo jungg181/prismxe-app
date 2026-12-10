@@ -1,0 +1,52 @@
+{
+  "staff": [
+    {
+      "id": "ceo",
+      "name": "CEO",
+      "title": "Owner · approvals",
+      "kind": "human",
+      "desc": "Gives the work, approves designs and anything ambiguous.",
+      "tools": [
+        "Short Korean directives"
+      ],
+      "color": "#f59e0b"
+    },
+    {
+      "id": "builder",
+      "name": "Builder",
+      "title": "Claude · builds features",
+      "kind": "ai",
+      "desc": "Builds and tests features, pushes to GitHub main, sends the [AI 팀 발주] order email and logs it here.",
+      "tools": [
+        "GitHub (push)",
+        "info@prismxe.com Gmail",
+        "Tests + screenshots"
+      ],
+      "color": "#0fa37f"
+    },
+    {
+      "id": "xe",
+      "name": "XE",
+      "title": "Muse · deploys",
+      "kind": "ai",
+      "desc": "Backs up data, deploys to the Hetzner server over SSH, checks the live site and replies to the order.",
+      "tools": [
+        "Hetzner SSH",
+        "info@prismxe.com"
+      ],
+      "color": "#2563eb"
+    },
+    {
+      "id": "checker",
+      "name": "Checker",
+      "title": "Claude · scheduled checks",
+      "kind": "ai",
+      "desc": "On a schedule: confirms each order is deployed, opens the live pages, and reports problems.",
+      "tools": [
+        "Live site checks",
+        "info@prismxe.com Gmail"
+      ],
+      "color": "#7c3aed"
+    }
+  ]
+}

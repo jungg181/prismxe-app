@@ -22,9 +22,9 @@ This repo is a live production app (app.prismxe.com). Two AI agents work on it:
   or from an old copy. To add a module: take the LIVE `app.py` and add ONLY
   the new import + blueprint registration lines.
 - After any `app.py` change, diff it against main and confirm nothing else
-  was dropped. The live app must register all 10 blueprints:
-  bible, burner, checklist, cm, coa, eyepatrol, gauge, patrol, patrol_coa,
-  payroll.
+  was dropped. The live app must register all 11 blueprints:
+  ai_office, bible, burner, checklist, cm, coa, eyepatrol, gauge, patrol,
+  patrol_coa, payroll.
 - Must never disappear: `/payroll/` + `/coa/` blueprints, legacy redirects
   (`/patrol` → `/Hanseong/patrol`, `/gauge` → `/Hanseong/gauge`,
   `/cm` → `/staffing`), the `/qr-codes` route, `/staffing/` URLs,
@@ -43,6 +43,15 @@ This repo is a live production app (app.prismxe.com). Two AI agents work on it:
 - Hand off by email: send an "[AI 팀 발주]" order to info@prismxe.com stating
   the base commit, the pushed commit, the files changed, and what was verified.
 - XE deploys (git pull --ff-only, restart, live HTTP checks) and reports back.
+- Log every order on the AI Office board: right after pushing a change,
+  the builder adds one row to `ai_office/orders.json` (commit, title,
+  pushed_at as ISO with the Arizona offset, e.g. 2026-12-10T02:06:00-07:00,
+  summary, files, data_steps) in a follow-up commit. The board
+  at /ai-office/ shows each order as pushed → deployed (read from the
+  server's own git HEAD — nobody types it) → verified (button on the board).
+- The server must run from its git checkout with `git` installed, or the
+  board shows deploy status as "unknown". `/ai-office/api/status` returns
+  only the running commit, for the scheduled Checker.
 
 ## 5. Data safety
 
