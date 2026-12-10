@@ -2,413 +2,552 @@
 <html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0a0a0b">
-<title>COA · Cleaners of America</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#07090d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="COA Clock">
+<title>COA Time Clock · Cleaners of America</title>
 <link rel="manifest" href="/static/coa/manifest.json">
 <link rel="apple-touch-icon" href="/static/coa/icon-180.png">
-<link rel="stylesheet" href="{{ url_for('static', filename='cm/style.css') }}">
+{% if google_client_id %}<script src="https://accounts.google.com/gsi/client" async defer></script>{% endif %}
 <style>
-*{box-sizing:border-box}
-body{background:var(--bg);margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--ink)}
-.coa-head{padding:28px 20px 16px;text-align:center}
-.coa-head img{display:block;max-width:150px;width:55%;height:auto;margin:0 auto 12px;border-radius:8px}
-.coa-head h1{margin:0;font-size:1.4rem;font-weight:600;letter-spacing:-.01em}
-.coa-head p{margin:8px 0 0;color:var(--muted);font-size:.88rem}
-.coa-head #head-worker{color:var(--brand);font-weight:600}
-.container.narrow{max-width:480px;margin:0 auto;padding:0 16px 40px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:8px;margin-top:12px}
-.card-body{padding:16px}
-.scan-btn{width:100%;padding:16px;font-size:1.12rem;font-weight:600;border-radius:8px;margin:12px 0 4px;border:none;cursor:pointer;transition:transform .1s}
-.scan-btn:active{transform:scale(.98)}
-.scan-btn:disabled{opacity:.6}
-.btn.primary.scan-btn{background:var(--brand);color:#0a0a0b}
-#dc-out-btn.scan-btn{background:#dc2626!important;color:#fff!important}
-input[type="text"],input[type="email"],input[type="tel"],input[type="number"],select{border-radius:8px!important;border:1px solid var(--line);padding:12px!important;font-size:1rem;background:var(--input-bg);color:var(--ink);width:100%}
-input::placeholder{color:var(--faint)}
-input:focus,select:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-ring)}
-select option{background:var(--card)}
-label{display:block;margin:12px 0}
-label b{display:block;margin-bottom:4px;font-size:.88rem;font-weight:600;color:var(--ink-2)}
-h3{font-size:1.05rem;font-weight:600;margin-top:0}
-.status-big{font-size:1.25rem;font-weight:600}
-.tc-row{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line-soft);font-size:.9rem;align-items:center}
-.tc-row:last-child{border-bottom:none}
-.msg{padding:12px 16px;border-radius:8px;margin:8px 0;font-size:.9rem;font-weight:500}
-.msg.ok{background:var(--green-bg);color:var(--green);border:1px solid var(--green)}
-.msg.err{background:var(--red-bg);color:var(--red);border:1px solid var(--red)}
-.msg.info{background:var(--blue-bg);color:var(--blue);border:1px solid var(--blue)}
+:root{
+  --bg:#07090d; --card:#10141b; --card-2:#161b24; --line:rgba(255,255,255,.07);
+  --ink:#e8ecf2; --ink-2:#b4bcc8; --muted:#7d8695; --faint:rgba(232,236,242,.32);
+  --brand:#1abb9c; --brand-soft:rgba(26,187,156,.14); --brand-ring:rgba(26,187,156,.3);
+  --red:#e5484d; --red-soft:rgba(229,72,77,.14); --amber:#f5a524; --amber-soft:rgba(245,165,36,.14);
+  --blue:#4c9be8; --blue-soft:rgba(76,155,232,.14);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:16px}
 .hidden{display:none!important}
-#install-card,#ios-install-hint{background:var(--card)!important;border:1px solid var(--brand)!important;border-radius:8px!important}
-#offline-bar{border-radius:8px!important;background:var(--amber-bg)!important;color:var(--amber)!important;border:1px solid var(--amber)!important}
-#hours-input{border:2px solid var(--brand)!important;font-weight:600;text-align:center}
-.btn{border-radius:8px;padding:12px 20px;font-weight:600;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--ink)}
-.btn.primary{background:var(--brand);color:#0a0a0b;border:none}
-.btn.small{padding:8px 12px;font-size:.82rem}
-.btn.big{padding:12px 24px;font-size:1rem}
-.row-actions{display:flex;gap:8px;margin-top:12px}
+.wrap{max-width:480px;margin:0 auto;padding:0 16px calc(96px + env(safe-area-inset-bottom))}
+
+/* header */
+.top{display:flex;align-items:center;gap:12px;padding:calc(16px + env(safe-area-inset-top)) 16px 12px;
+  max-width:480px;margin:0 auto}
+.top img{width:40px;height:40px;border-radius:10px;object-fit:cover}
+.top .t1{font-weight:700;font-size:1.02rem;letter-spacing:-.01em}
+.top .t2{color:var(--muted);font-size:.8rem;margin-top:2px}
+.top .who{margin-left:auto;text-align:right;font-size:.82rem}
+.top .who b{display:block;color:var(--ink);font-weight:600;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top .who a{color:var(--muted);text-decoration:none;font-size:.75rem}
+
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-top:12px}
+.card h2{margin:0 0 4px;font-size:1.08rem;font-weight:650}
+.sub{color:var(--muted);font-size:.86rem;margin:0}
+.site-chip{display:inline-flex;align-items:center;gap:6px;background:var(--brand-soft);color:var(--brand);
+  border-radius:999px;padding:6px 12px;font-size:.82rem;font-weight:600;margin-top:4px}
+
+label{display:block;margin-top:14px}
+label span{display:block;font-size:.82rem;color:var(--ink-2);font-weight:600;margin-bottom:6px}
+input,select,textarea{width:100%;max-width:100%;background:var(--card-2);color:var(--ink);border:1px solid var(--line);
+  border-radius:10px;padding:13px 14px;font-size:1rem;font-family:inherit}
+input::placeholder,textarea::placeholder{color:var(--faint)}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-ring)}
+select option{background:var(--card)}
+
+.btn{display:block;width:100%;border:none;border-radius:12px;padding:15px;font-size:1.02rem;font-weight:650;
+  cursor:pointer;margin-top:16px;font-family:inherit}
+.btn:active{transform:scale(.985)}
+.btn:disabled{opacity:.55}
+.btn.primary{background:var(--brand);color:#06120f}
+.btn.ghost{background:var(--card-2);color:var(--ink);border:1px solid var(--line)}
+.btn.danger{background:var(--red);color:#fff}
+.or{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:.8rem;margin:18px 0 4px}
+.or:before,.or:after{content:"";flex:1;height:1px;background:var(--line)}
+#g-btn{display:flex;justify-content:center;margin-top:16px;min-height:44px}
+
+/* clock */
+.status{display:flex;align-items:center;gap:10px;font-weight:650;font-size:1.05rem}
+.dot{width:11px;height:11px;border-radius:50%;background:var(--faint)}
+.dot.on{background:var(--brand);box-shadow:0 0 0 4px var(--brand-soft)}
+.timer{font-variant-numeric:tabular-nums;font-size:2.6rem;font-weight:700;letter-spacing:-.02em;margin:14px 0 2px;text-align:center}
+.timer-sub{text-align:center;color:var(--muted);font-size:.84rem}
+.punch{height:76px;font-size:1.25rem;border-radius:16px;margin-top:18px}
+.geo{color:var(--muted);font-size:.8rem;text-align:center;margin-top:10px;min-height:1em}
+
+.tc{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:13px 0;border-bottom:1px solid var(--line);font-size:.9rem}
+.tc:last-child{border-bottom:none}
+.tc small{color:var(--muted);display:block;margin-top:3px}
+.tc b.h{font-variant-numeric:tabular-nums}
+
+/* chat */
+#chat-view{display:flex;flex-direction:column}
+.msgs{display:flex;flex-direction:column;gap:8px;padding:6px 0 12px;min-height:40vh}
+.bubble{max-width:82%;padding:10px 13px;border-radius:16px;font-size:.95rem;line-height:1.38;white-space:pre-wrap;word-wrap:break-word}
+.bubble.me{align-self:flex-end;background:var(--brand);color:#06120f;border-bottom-right-radius:5px}
+.bubble.them{align-self:flex-start;background:var(--card-2);border:1px solid var(--line);border-bottom-left-radius:5px}
+.bubble .tm{display:block;font-size:.7rem;margin-top:4px;opacity:.65}
+.chat-empty{color:var(--muted);text-align:center;font-size:.88rem;padding:30px 10px}
+.composer{position:fixed;left:0;right:0;bottom:calc(64px + env(safe-area-inset-bottom));background:var(--bg);
+  border-top:1px solid var(--line);padding:10px 16px}
+.composer .in{max-width:480px;margin:0 auto;display:flex;gap:8px;align-items:flex-end}
+.composer textarea{resize:none;height:46px;max-height:120px;padding:12px 14px;border-radius:22px}
+.composer button{flex:none;width:46px;height:46px;border-radius:50%;border:none;background:var(--brand);color:#06120f;
+  font-size:1.2rem;font-weight:700;cursor:pointer}
+.chat-pad{height:72px}
+
+/* tab bar */
+.tabs{position:fixed;left:0;right:0;bottom:0;background:rgba(10,13,18,.96);backdrop-filter:blur(10px);
+  border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:20}
+.tabs .in{max-width:480px;margin:0 auto;display:flex}
+.tabs button{flex:1;background:none;border:none;color:var(--muted);padding:10px 0 12px;font-size:.74rem;font-weight:600;
+  cursor:pointer;position:relative;font-family:inherit}
+.tabs button .ic{display:block;font-size:1.3rem;margin-bottom:2px;filter:grayscale(1);opacity:.7}
+.tabs button.on{color:var(--brand)}
+.tabs button.on .ic{filter:none;opacity:1}
+.badge{position:absolute;top:6px;left:calc(50% + 6px);background:var(--red);color:#fff;border-radius:999px;
+  font-size:.68rem;min-width:18px;height:18px;line-height:18px;padding:0 5px;font-weight:700}
+
+.flash{position:fixed;top:calc(12px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:80;
+  width:calc(100% - 32px);max-width:448px}
+.msg{padding:12px 14px;border-radius:12px;font-size:.9rem;font-weight:550;margin-top:8px}
+.msg.ok{background:#0f2a23;color:#5fe0c2;border:1px solid rgba(26,187,156,.4)}
+.msg.err{background:#2d1416;color:#ff8f93;border:1px solid rgba(229,72,77,.45)}
+.msg.info{background:#10213a;color:#8cc2f5;border:1px solid rgba(76,155,232,.4)}
+.note{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:13px 14px;font-size:.86rem;margin-top:12px;color:var(--ink-2)}
+.note b{color:var(--ink)}
+.note.amber{background:var(--amber-soft);border-color:rgba(245,165,36,.35);color:var(--amber)}
+.note ol{margin:8px 0 0;padding-left:20px}
+.note ol li{margin:3px 0}
+.x{float:right;background:none;border:none;color:var(--muted);font-size:1.1rem;cursor:pointer;padding:0 0 0 8px}
+
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:60;display:flex;align-items:center;justify-content:center;padding:20px}
+.modal .card{width:100%;max-width:400px;text-align:center}
+#hours-input{text-align:center;font-size:1.5rem;font-weight:700;border:2px solid var(--brand)}
+.row{display:flex;gap:10px}
+.row .btn{margin-top:14px}
 </style>
 </head>
 <body>
-<div class="coa-head">
-  <img src="/static/coa/logo.jpg" alt="Prism Multiple Entertainment LLC">
-  <h1>COA Time Clock</h1>
-  <p>Cleaners of America</p>
-  <p id="head-worker" class="hidden" style="margin:8px 0 0;font-size:.9rem"><b id="head-worker-name"></b></p>
-</div>
+<div class="flash" id="flash"></div>
 
-<main class="container narrow">
-  <div id="flash"></div>
-  <div id="install-card" class="hidden" style="background:var(--card);border:1px solid var(--brand);border-radius:8px;padding:12px;margin:8px 0;font-size:.88rem">
-    <b>Install the COA app</b> — add it to your home screen for one-tap clock in/out.
-    <button class="btn primary small" id="install-btn" style="margin-top:8px">Install</button>
+<header class="top">
+  <img src="/static/coa/icon-192.png" alt="">
+  <div>
+    <div class="t1">COA Time Clock</div>
+    <div class="t2">Cleaners of America</div>
   </div>
-  <div id="ios-install-hint" class="hidden" style="background:var(--card);border:1px solid var(--brand);border-radius:8px;padding:12px;margin:8px 0;font-size:.85rem">
-    <b>iPhone:</b> tap <b>Share</b> in Safari, then <b>Add to Home Screen</b> to install the COA app.
+  <div class="who hidden" id="who-box"><b id="who-name"></b><a href="#" onclick="switchUser();return false">Switch user</a></div>
+</header>
+
+<main class="wrap">
+  <div id="offline-bar" class="note amber hidden"><b style="color:var(--amber)">Offline</b> — clock records are saved on this phone and sync when you reconnect.</div>
+
+  <!-- install guide -->
+  <div id="install-android" class="note hidden">
+    <button class="x" onclick="hideInstall()">×</button>
+    <b>Install the COA app</b> — one tap clock in / out from your home screen.
+    <button class="btn primary" id="install-btn" style="margin-top:10px;padding:11px">Install app</button>
   </div>
-  <div id="offline-bar" class="hidden" style="background:var(--amber-bg);color:var(--amber);border:1px solid var(--amber);border-radius:8px;padding:8px 12px;margin:8px 0;font-size:.85rem;font-weight:600">Offline — records will sync automatically when reconnected.</div>
+  <div id="install-ios" class="note hidden">
+    <button class="x" onclick="hideInstall()">×</button>
+    <b>Install on iPhone</b>
+    <ol><li>Open this page in <b>Safari</b></li><li>Tap <b>Share</b> <span aria-hidden="true">⬆︎</span></li><li>Tap <b>Add to Home Screen</b></li></ol>
+  </div>
 
-  <div class="card" id="who-card" style="margin-top:12px"><div class="card-body">
-    <h3 style="margin-top:0">Worker Registration</h3>
-    <p class="muted small" style="margin-top:0">You register with your email. Only once.</p>
-    <label><b>Select registered worker</b>
-      <select id="who-select" style="width:100%">
-        <option value="">— Select —</option>
-        {% for w in workers %}<option value="{{ w.id }}">{{ w.name }}{% if w.email %} · {{ w.email }}{% endif %}</option>{% endfor %}
-      </select>
-    </label>
-    <p class="muted small" style="text-align:center;margin:8px 0">— or register for the first time —</p>
-    <label><b>Name</b><input type="text" id="who-name" placeholder="Jane Doe" style="width:100%" autocomplete="name"></label>
-    <label><b>Email</b> <span class="muted small">(required)</span><input type="email" id="who-email" placeholder="you@example.com" style="width:100%" autocomplete="email"></label>
-    <label><b>Phone</b><input type="tel" id="who-phone" placeholder="+1 480 555 0101" style="width:100%" autocomplete="tel"></label>
-    <label><b>Position</b> <span class="muted small">(optional)</span><input type="text" id="who-position" list="position-list" placeholder="e.g. Cleaner" style="width:100%"></label>
-    <datalist id="position-list">
-      <option value="Carpenter"><option value="Spotter"><option value="Accounting">
-      <option value="Maintenance"><option value="Building Manager"><option value="Janitor">
-      <option value="Cleaner"><option value="Security"><option value="Landscaper">
-      <option value="HVAC Technician"><option value="Electrician"><option value="Plumber">
-      <option value="Supervisor"><option value="General Labor">
-    </datalist>
-    <button class="btn primary scan-btn" onclick="identify()">Register &amp; Start</button>
-    <div id="who-msg"></div>
-  </div></div>
+  <!-- ============ REGISTER ============ -->
+  <section id="reg-view" class="hidden">
+    <div class="card">
+      <h2>Welcome</h2>
+      <p class="sub">Register once on this phone. Next time you just tap Clock In.</p>
+      {% if fixed_site %}<div class="site-chip">📍 {{ fixed_site.name }}</div>{% endif %}
 
-  <div id="main-app" class="hidden">
-    <div class="card" style="margin-top:12px"><div class="card-body" id="status-card">
-      <div class="muted">Loading status...</div>
-    </div></div>
+      {% if google_client_id %}
+      <div id="g-btn"></div>
+      <div class="or">or register with email</div>
+      {% endif %}
 
-    <div class="card" style="margin-top:12px"><div class="card-body">
-      <h3 style="margin-top:0">Clock In / Out</h3>
-      <p class="muted small" style="margin-top:0">Tap below when you arrive at the jobsite. Your location is captured automatically.</p>
-      <div id="dc-in-ui">
+      <label><span>Full name</span><input type="text" id="r-name" placeholder="First Last" autocomplete="name"></label>
+      <label><span>Email</span><input type="email" id="r-email" placeholder="name@email.com" autocomplete="email" inputmode="email"></label>
+      <label><span>Phone <small style="font-weight:400;color:var(--muted)">(optional)</small></span><input type="tel" id="r-phone" placeholder="480 555 0101" autocomplete="tel"></label>
+      <label><span>Position <small style="font-weight:400;color:var(--muted)">(optional)</small></span>
+        <select id="r-position">
+          <option value="">— Select —</option>
+          <option>Cleaner</option><option>Janitor</option><option>General Labor</option>
+          <option>Carpenter</option><option>Spotter</option><option>Supervisor</option>
+          <option>Maintenance</option><option>Security</option><option>Landscaper</option>
+          <option>HVAC Technician</option><option>Electrician</option><option>Plumber</option>
+          <option>Building Manager</option><option>Accounting</option>
+        </select>
+      </label>
+      <button class="btn primary" id="r-btn" onclick="registerEmail()">Register</button>
+      <p class="sub" style="margin-top:12px;font-size:.78rem">Already registered on another phone? Use the same email{% if google_client_id %} or Google account{% endif %}.</p>
+    </div>
+  </section>
+
+  <!-- ============ CLOCK ============ -->
+  <section id="clock-view" class="hidden">
+    <div class="card">
+      <div class="status"><span class="dot" id="st-dot"></span><span id="st-text">Loading…</span></div>
+      <div class="timer" id="timer">--:--:--</div>
+      <div class="timer-sub" id="timer-sub">&nbsp;</div>
+
+      <div id="in-ui">
         {% if fixed_site %}
-        <p style="margin-top:0"><b>Jobsite:</b> {{ fixed_site.name }} <span class="pill pill-active small">QR verified</span></p>
-        <input type="hidden" id="dc-site" value="{{ fixed_site.id }}">
+        <input type="hidden" id="site" value="{{ fixed_site.id }}">
+        <div style="text-align:center"><span class="site-chip">📍 {{ fixed_site.name }} · QR</span></div>
         {% else %}
-        <label><b>Jobsite</b>
-          <select id="dc-site" style="width:100%">
+        <label><span>Jobsite</span>
+          <select id="site">
             {% for s in sites %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
           </select>
         </label>
+        {% if not sites %}<div class="msg err">No jobsites yet. Ask your supervisor.</div>{% endif %}
         {% endif %}
-        {% if not sites %}<p class="msg err">No jobsites registered. Ask your supervisor.</p>{% endif %}
-        <button class="btn primary scan-btn" id="dc-in-btn" onclick="coaClockIn()">Clock In</button>
+        <button class="btn primary punch" id="in-btn" onclick="clockIn()">Clock In</button>
       </div>
-      <div id="dc-out-ui" class="hidden">
-        <p style="margin-top:0"><b>Jobsite:</b> <span id="dc-site-name"></span></p>
-        <button class="btn scan-btn" id="dc-out-btn" onclick="openHoursModal()">Clock Out</button>
+      <div id="out-ui" class="hidden">
+        <button class="btn danger punch" id="out-btn" onclick="openHours()">Clock Out</button>
       </div>
-      <p class="muted small" id="dc-geo"></p>
-    </div></div>
+      <div class="geo" id="geo"></div>
+    </div>
+    <p class="sub" style="text-align:center;margin-top:12px;font-size:.78rem">Your location is recorded at clock in and clock out.</p>
+  </section>
 
-    <div class="card" style="margin-top:12px"><div class="card-body">
-      <h3 style="margin-top:0">My timecards <span class="muted small">(last 7 days)</span></h3>
-      <div id="tc-list"><div class="muted">Loading...</div></div>
-    </div></div>
-  </div>
+  <!-- ============ CHAT ============ -->
+  <section id="chat-view" class="hidden">
+    <div id="chat-verify" class="card hidden">
+      <h2>Verify to chat</h2>
+      <p class="sub">Chat with your supervisor about hours, schedules or problems. Confirm it's you once on this phone.</p>
+      {% if google_client_id %}<div id="g-btn-2" style="display:flex;justify-content:center;margin-top:16px"></div><div class="or">or</div>{% endif %}
+      <label><span>Your registered email</span><input type="email" id="v-email" placeholder="name@email.com" inputmode="email"></label>
+      <button class="btn primary" onclick="verifyEmail()">Verify</button>
+    </div>
+    <div id="chat-main" class="hidden">
+      <p class="sub" style="text-align:center;margin:8px 0 4px;font-size:.78rem">Chat with your COA supervisor</p>
+      <div class="msgs" id="msgs"></div>
+      <div class="chat-pad"></div>
+    </div>
+  </section>
+
+  <!-- ============ HISTORY ============ -->
+  <section id="hist-view" class="hidden">
+    <div class="card">
+      <h2>My timecards</h2>
+      <p class="sub">Last 7 days</p>
+      <div id="tc-list" style="margin-top:8px"><div class="sub">Loading…</div></div>
+    </div>
+  </section>
 </main>
 
-<div id="hours-modal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:60;display:flex;align-items:center;justify-content:center;padding:20px">
-  <div class="card" style="width:100%;max-width:400px;margin:0"><div class="card-body" style="text-align:center">
-    <h3 style="margin:8px 0 4px">Clock Out</h3>
-    <p style="margin:4px 0"><b>Enter the hours you worked today</b></p>
-    <p class="muted small" style="margin:0 0 8px">(excluding Meal Break)</p>
-    <input type="number" id="hours-input" step="0.1" min="0" max="24" inputmode="decimal"
-           placeholder="e.g. 7.5" style="width:100%;font-size:1.4rem;text-align:center;padding:12px;border-radius:8px">
-    <div class="row-actions" style="margin-top:12px;justify-content:center">
-      <button class="btn primary big" id="hours-confirm-btn" onclick="confirmCoaClockOut()">Confirm Clock Out</button>
-      <button class="btn big" onclick="closeHoursModal()">Cancel</button>
-    </div>
-    <p class="muted small" style="margin:8px 0 0">Leave empty to clock out without entering hours.</p>
-  </div></div>
-</div>
+<div class="composer hidden" id="composer"><div class="in">
+  <textarea id="chat-input" placeholder="Message" rows="1" maxlength="1000"></textarea>
+  <button onclick="sendChat()" aria-label="Send">➤</button>
+</div></div>
+
+<nav class="tabs hidden" id="tabs"><div class="in">
+  <button data-tab="clock" class="on" onclick="showTab('clock')"><span class="ic">⏱️</span>Clock</button>
+  <button data-tab="chat" onclick="showTab('chat')"><span class="ic">💬</span>Chat<span class="badge hidden" id="chat-badge">0</span></button>
+  <button data-tab="hist" onclick="showTab('hist')"><span class="ic">🗓️</span>History</button>
+</div></nav>
+
+<div id="hours-modal" class="modal hidden"><div class="card">
+  <h2>Clock Out</h2>
+  <p class="sub" style="margin-bottom:12px">Hours you worked today (excluding meal break)</p>
+  <input type="number" id="hours-input" step="0.1" min="0" max="24" inputmode="decimal" placeholder="e.g. 7.5">
+  <div class="row">
+    <button class="btn ghost" onclick="closeHours()">Cancel</button>
+    <button class="btn danger" id="hours-ok" onclick="clockOut()">Clock Out</button>
+  </div>
+  <p class="sub" style="margin-top:10px;font-size:.76rem">Leave empty to clock out without entering hours.</p>
+</div></div>
 
 <script>
 const $ = id => document.getElementById(id);
-const LS_KEY = 'coa_worker_id';
-const NAME_KEY = 'coa_worker_name';
-const SITE_KEY = 'coa_last_site';
-const QUEUE_KEY = 'coaPendingClockActions';
-let curWorker = null;
+const K = {id:'coa_worker_id', name:'coa_worker_name', tok:'coa_device_token',
+           site:'coa_last_site', queue:'coaPendingClockActions', seq:'coa_chat_seq',
+           noInstall:'coa_hide_install'};
+const GCID = {{ (google_client_id or '')|tojson }};
+const FIXED_SITE = {{ (fixed_site.id if fixed_site else '')|tojson }};
+let me = null, tab = 'clock', shiftStart = null, chatSeq = 0, chatTimer = null;
 
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/coa/sw.js').catch(() => {});
+const ls = {get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},
+            set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}},
+            del:k=>{try{localStorage.removeItem(k)}catch(e){}}};
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/coa/sw.js').catch(()=>{});
+
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function flash(text, kind){
+  const d = document.createElement('div'); d.className = 'msg ' + (kind||'info'); d.textContent = text;
+  $('flash').appendChild(d); setTimeout(()=>d.remove(), 5000);
 }
+function authHeaders(){ return {'X-COA-Worker': ls.get(K.id)||'', 'X-COA-Token': ls.get(K.tok)||''}; }
 
-/* ---------- home-screen install ---------- */
+/* ---------- install guide ---------- */
 let deferredPrompt = null;
-window.addEventListener('beforeinstallprompt', (e) => {
-  e.preventDefault();
-  deferredPrompt = e;
-  if (!window.matchMedia('(display-mode: standalone)').matches) {
-    $('install-card').classList.remove('hidden');
-  }
+const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault(); deferredPrompt = e;
+  if (!standalone() && !ls.get(K.noInstall)) $('install-android').classList.remove('hidden');
 });
 $('install-btn').onclick = async () => {
   if (!deferredPrompt) return;
-  deferredPrompt.prompt();
-  await deferredPrompt.userChoice;
-  deferredPrompt = null;
-  $('install-card').classList.add('hidden');
+  deferredPrompt.prompt(); await deferredPrompt.userChoice; deferredPrompt = null;
+  $('install-android').classList.add('hidden');
 };
-window.addEventListener('appinstalled', () => {
-  $('install-card').classList.add('hidden');
-  $('ios-install-hint').classList.add('hidden');
-});
-(function iosHint(){
-  const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
-  const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  if (isIos && !standalone) $('ios-install-hint').classList.remove('hidden');
-})();
+window.addEventListener('appinstalled', hideInstall);
+function hideInstall(){ ls.set(K.noInstall,'1'); $('install-android').classList.add('hidden'); $('install-ios').classList.add('hidden'); }
+if (/iphone|ipad|ipod/i.test(navigator.userAgent) && !standalone() && !ls.get(K.noInstall))
+  $('install-ios').classList.remove('hidden');
 
-function isOnline(){ return navigator.onLine; }
-function loadQueue(){
-  try { const v = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); return Array.isArray(v) ? v : []; }
-  catch(e){ return []; }
-}
-function saveQueue(arr){ localStorage.setItem(QUEUE_KEY, JSON.stringify(arr)); }
-function updateOfflineBar(){ $('offline-bar').classList.toggle('hidden', isOnline()); }
-window.addEventListener('online', () => { updateOfflineBar(); flushQueue(); });
-window.addEventListener('offline', updateOfflineBar);
-setInterval(flushQueue, 30000);
-
-async function flushQueue(){
-  if (!isOnline()) return;
-  const q = loadQueue();
-  if (!q.length) return;
-  const remaining = [];
-  let synced = 0;
-  for (const item of q) {
-    try {
-      const r = await fetch('/coa/api/sync-clock', {method:'POST',
-        headers:{'Content-Type':'application/json'}, body: JSON.stringify(item)});
-      if ((await r.json()).ok) synced++;
-    } catch(e) { remaining.push(item); }
+/* ---------- offline queue (clock only) ---------- */
+const loadQ = () => { try { const v = JSON.parse(ls.get(K.queue)||'[]'); return Array.isArray(v)?v:[]; } catch(e){ return []; } };
+const saveQ = a => ls.set(K.queue, JSON.stringify(a));
+function offlineBar(){ $('offline-bar').classList.toggle('hidden', navigator.onLine); }
+window.addEventListener('online', ()=>{ offlineBar(); flushQ(); });
+window.addEventListener('offline', offlineBar);
+setInterval(flushQ, 30000);
+async function flushQ(){
+  if (!navigator.onLine) return;
+  const q = loadQ(); if (!q.length) return;
+  const rest = []; let n = 0;
+  for (const it of q) {
+    try { const r = await fetch('/coa/api/sync-clock', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(it)});
+          if ((await r.json()).ok) n++; } catch(e){ rest.push(it); }
   }
-  saveQueue(remaining);
-  if (synced) { msg(`Synced ${synced} offline record${synced > 1 ? 's' : ''}.`, 'ok'); refreshAll(); }
+  saveQ(rest);
+  if (n) { flash(`Synced ${n} offline record${n>1?'s':''}.`, 'ok'); refreshStatus(); }
 }
 
-function msg(html, kind){
-  $('flash').innerHTML = `<div class="msg ${kind}">${html}</div>`;
-  setTimeout(()=>{ $('flash').innerHTML=''; }, 6000);
+/* ---------- views ---------- */
+function showReg(){
+  me = null;
+  ['clock-view','chat-view','hist-view','tabs','composer','who-box'].forEach(i=>$(i).classList.add('hidden'));
+  $('reg-view').classList.remove('hidden');
+  renderGoogle('g-btn');
+}
+function enterApp(id, name){
+  me = id; ls.set(K.id, id); ls.set(K.name, name);
+  $('who-name').textContent = name; $('who-box').classList.remove('hidden');
+  $('reg-view').classList.add('hidden'); $('tabs').classList.remove('hidden');
+  showTab(tab); refreshStatus(); pollUnread();
+}
+function switchUser(){
+  if (!confirm('Sign out of this phone? You can register again with your email.')) return;
+  [K.id,K.name,K.tok,K.seq].forEach(ls.del); chatSeq = 0; $('msgs').innerHTML=''; showReg();
+}
+function showTab(t){
+  tab = t;
+  document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on', b.dataset.tab===t));
+  $('clock-view').classList.toggle('hidden', t!=='clock');
+  $('chat-view').classList.toggle('hidden', t!=='chat');
+  $('hist-view').classList.toggle('hidden', t!=='hist');
+  $('composer').classList.add('hidden');
+  if (t==='hist') loadHistory();
+  if (t==='chat') openChat(); else stopChat();
 }
 
-function enterMain(id, name){
-  curWorker = id;
-  localStorage.setItem(LS_KEY, id);
-  localStorage.setItem(NAME_KEY, name);
-  $('head-worker-name').textContent = name;
-  $('head-worker').classList.remove('hidden');
-  $('who-card').classList.add('hidden');
-  $('main-app').classList.remove('hidden');
-  refreshAll();
+/* ---------- registration ---------- */
+function siteForReg(){ return FIXED_SITE || ls.get(K.site) || ''; }
+async function doRegister(body, btn){
+  if (!navigator.onLine) { flash('You need a connection to register.', 'err'); return false; }
+  if (btn) btn.disabled = true;
+  try {
+    const r = await fetch('/coa/api/register', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify(Object.assign({site_id: siteForReg()}, body))});
+    const d = await r.json();
+    if (!d.ok) { flash(d.error || 'Registration failed.', 'err'); return false; }
+    ls.set(K.tok, d.token);
+    enterApp(d.worker_id, d.worker_name);
+    return true;
+  } catch(e) { flash('Network error — try again.', 'err'); return false; }
+  finally { if (btn) btn.disabled = false; }
 }
-function showWho(){
-  curWorker = null;
-  localStorage.removeItem(LS_KEY);
-  localStorage.removeItem(NAME_KEY);
-  $('who-card').classList.remove('hidden');
-  $('main-app').classList.add('hidden');
-  $('head-worker').classList.add('hidden');
+async function registerEmail(){
+  const name = $('r-name').value.trim(), email = $('r-email').value.trim().toLowerCase();
+  if (!name) { flash('Enter your full name.', 'err'); return; }
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { flash('Enter a valid email.', 'err'); return; }
+  if (await doRegister({name, email, phone:$('r-phone').value.trim(), position:$('r-position').value}, $('r-btn')))
+    flash('Registered — welcome, ' + name + '!', 'ok');
+}
+async function verifyEmail(){
+  const email = $('v-email').value.trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { flash('Enter a valid email.', 'err'); return; }
+  const prev = ls.get(K.id);
+  const r = await fetch('/coa/api/register', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({email, name: ls.get(K.name)||''})});
+  const d = await r.json();
+  if (!d.ok) { flash(d.error || 'Could not verify.', 'err'); return; }
+  if (prev && d.worker_id !== prev) { flash('That email belongs to a different worker.', 'err'); return; }
+  ls.set(K.tok, d.token); enterApp(d.worker_id, d.worker_name); showTab('chat');
+}
+function renderGoogle(elId){
+  if (!GCID) return;
+  const el = $(elId); if (!el || el.dataset.done) return;
+  const go = () => {
+    if (!(window.google && google.accounts && google.accounts.id)) return setTimeout(go, 300);
+    google.accounts.id.initialize({client_id: GCID, callback: onGoogle});
+    google.accounts.id.renderButton(el, {theme:'filled_black', size:'large', shape:'pill', text:'continue_with', width:300});
+    el.dataset.done = '1';
+  };
+  go();
+}
+async function onGoogle(resp){
+  const prev = ls.get(K.id);
+  const body = {google_credential: resp.credential};
+  if ($('r-phone') && $('r-phone').value.trim()) body.phone = $('r-phone').value.trim();
+  if ($('r-position') && $('r-position').value) body.position = $('r-position').value;
+  const r = await fetch('/coa/api/register', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify(Object.assign({site_id: siteForReg()}, body))});
+  const d = await r.json();
+  if (!d.ok) { flash(d.error || 'Google sign-in failed.', 'err'); return; }
+  if (prev && me && d.worker_id !== prev) { flash('That Google account belongs to a different worker.', 'err'); return; }
+  ls.set(K.tok, d.token); enterApp(d.worker_id, d.worker_name);
+  flash('Signed in with Google — welcome, ' + d.worker_name + '!', 'ok');
 }
 
-function identify(){
-  const sel = $('who-select').value;
-  if (sel) {
-    const name = $('who-select').selectedOptions[0].textContent.split(' ·')[0];
-    enterMain(sel, name);
-    msg('Welcome, ' + name, 'ok');
-    return;
-  }
-  const name = $('who-name').value.trim();
-  const email = $('who-email').value.trim().toLowerCase();
-  const phone = $('who-phone').value.trim();
-  const position = $('who-position').value.trim();
-  if (!name) { $('who-msg').innerHTML = '<div class="msg err">Enter your name or select from the list.</div>'; return; }
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { $('who-msg').innerHTML = '<div class="msg err">Enter a valid email address.</div>'; return; }
-  enterMain('new:' + encodeURIComponent(JSON.stringify({name: name, email: email, phone: phone, position: position})), name);
-  msg('Registered. Tap Clock In to start.', 'ok');
-}
-
-function capturePosition(){
+/* ---------- clock ---------- */
+function pos(){
   return new Promise(res => {
     if (!navigator.geolocation) return res(null);
-    navigator.geolocation.getCurrentPosition(
-      p => res({lat: p.coords.latitude, lng: p.coords.longitude}),
-      () => res(null),
-      {enableHighAccuracy: true, timeout: 10000});
+    navigator.geolocation.getCurrentPosition(p=>res({lat:p.coords.latitude,lng:p.coords.longitude}), ()=>res(null),
+      {enableHighAccuracy:true, timeout:10000});
   });
 }
-function newWorkerPayload(){
-  if (curWorker && curWorker.startsWith('new:')) {
-    try { return JSON.parse(decodeURIComponent(curWorker.slice(4))); }
-    catch(e){ return null; }
-  }
-  return null;
+function pad(n){ return String(n).padStart(2,'0'); }
+function tick(){
+  if (!shiftStart) { $('timer').textContent = '--:--:--'; return; }
+  let s = Math.max(0, Math.floor((Date.now() - shiftStart)/1000));
+  $('timer').textContent = `${pad(Math.floor(s/3600))}:${pad(Math.floor(s%3600/60))}:${pad(s%60)}`;
 }
-function updateClockUI(d){
-  const inUI = $('dc-in-ui'), outUI = $('dc-out-ui');
-  if (d && d.clocked_in) {
-    inUI.classList.add('hidden');
-    outUI.classList.remove('hidden');
-    $('dc-site-name').textContent = d.site_name || '';
-  } else {
-    inUI.classList.remove('hidden');
-    outUI.classList.add('hidden');
-    const siteEl = $('dc-site');
-    const saved = localStorage.getItem(SITE_KEY);
-    if (siteEl && siteEl.tagName === 'SELECT' && saved &&
-        siteEl.querySelector(`option[value="${saved}"]`)) siteEl.value = saved;
+setInterval(tick, 1000);
+function setClockUI(d){
+  const on = d && d.clocked_in;
+  $('st-dot').classList.toggle('on', !!on);
+  $('st-text').textContent = on ? 'On shift' : 'Not clocked in';
+  $('in-ui').classList.toggle('hidden', !!on);
+  $('out-ui').classList.toggle('hidden', !on);
+  shiftStart = on && d.clock_in ? new Date(d.clock_in).getTime() : null;
+  $('timer-sub').textContent = on ? `${d.site_name || ''} · since ${new Date(d.clock_in).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})}` : 'Tap Clock In when you arrive';
+  const sel = $('site');
+  if (!on && sel && sel.tagName === 'SELECT') {
+    const saved = ls.get(K.site);
+    if (saved && sel.querySelector(`option[value="${CSS.escape(saved)}"]`)) sel.value = saved;
   }
+  tick();
 }
 async function refreshStatus(){
-  if (!curWorker || curWorker.startsWith('new:')) {
-    $('status-card').innerHTML = `<div class="status-big"><span class="dot" style="width:12px;height:12px;background:var(--faint)"></span> Not clocked in</div><div class="muted small">Tap Clock In — registration completes automatically.</div>`;
-    updateClockUI(null);
-    return;
-  }
+  if (!me) return;
   try {
-    const r = await fetch('/coa/api/worker-status/' + curWorker);
-    if (!r.ok) { showWho(); return; }
-    const d = await r.json();
-    updateClockUI(d);
-    $('status-card').innerHTML = d.clocked_in
-      ? `<div class="status-big"><span class="dot green" style="width:12px;height:12px"></span> On shift</div><div>${d.site_name} · since ${d.clock_in ? d.clock_in.slice(5,16).replace('T',' ') : ''}</div>`
-      : `<div class="status-big"><span class="dot" style="width:12px;height:12px;background:var(--faint)"></span> Not clocked in</div><div class="muted small">Tap Clock In to start.</div>`;
-  } catch(e) { /* offline — keep last state */ }
-}
-async function refreshTimecards(){
-  if (!curWorker || curWorker.startsWith('new:')) { $('tc-list').innerHTML = '<div class="muted">Your records will appear after clocking in.</div>'; return; }
-  try {
-    const r = await fetch('/coa/api/my-timecards/' + curWorker + '?days=7');
-    if (!r.ok) return;
-    const rows = await r.json();
-    $('tc-list').innerHTML = rows.length ? rows.map(t =>
-      `<div class="tc-row"><span><b>${t.date}</b> · ${t.site_name}<br>
-       <span class="muted small">${t.clock_in}${t.clock_out ? ' – ' + t.clock_out : ' – on shift'} · ${t.status.replace('_',' ')}</span></span>
-       <b>${t.hours}h</b></div>`).join('')
-      : '<div class="muted">No records in the last 7 days.</div>';
+    const r = await fetch('/coa/api/worker-status/' + encodeURIComponent(me));
+    if (r.status === 404) { [K.id,K.name,K.tok].forEach(ls.del); showReg(); return; }
+    if (r.ok) setClockUI(await r.json());
   } catch(e) {}
 }
-function refreshAll(){ refreshStatus(); refreshTimecards(); }
-
-async function coaClockIn(){
-  if (!curWorker) return;
-  const siteId = $('dc-site').value;
-  if (!siteId) { msg('Choose a jobsite first.', 'err'); return; }
-  localStorage.setItem(SITE_KEY, siteId);
-  const btn = $('dc-in-btn');
-  btn.disabled = true;
-  $('dc-geo').textContent = 'Getting your location...';
-  const pos = await capturePosition();
-  $('dc-geo').textContent = pos ? 'Location captured' : 'Location unavailable — clocking in anyway.';
-  const nw = newWorkerPayload();
-  const payload = {worker_id: nw ? null : curWorker,
-                   name: nw ? nw.name : undefined,
-                   email: nw ? nw.email : undefined,
-                   phone: nw ? nw.phone : undefined,
-                   position: nw ? nw.position : undefined,
-                   site_id: siteId, action: 'clock_in',
-                   lat: pos ? pos.lat : null, lng: pos ? pos.lng : null};
-  if (!isOnline()) {
-    const q = loadQueue();
-    q.push(Object.assign({client_at: new Date().toISOString()}, payload));
-    saveQueue(q);
-    btn.disabled = false;
-    msg('Saved offline — will sync automatically when reconnected.', 'ok');
-    return;
+async function punch(action, extra){
+  const p = await pos();
+  $('geo').textContent = p ? 'Location captured' : 'Location unavailable — recorded without it';
+  const body = Object.assign({worker_id: me, action, lat: p?p.lat:null, lng: p?p.lng:null}, extra||{});
+  if (!navigator.onLine) {
+    const q = loadQ(); q.push(Object.assign({client_at: new Date().toISOString()}, body)); saveQ(q);
+    flash('Saved offline — will sync when reconnected.', 'ok'); return;
   }
   try {
-    const r = await fetch('/coa/api/clock', {method:'POST',
-      headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)});
+    const r = await fetch('/coa/api/clock', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+    const d = await r.json();
+    if (d.ok) flash(action==='clock_in' ? `Clocked in at ${d.site_name}` :
+                    `Clocked out — ${d.hours}h` + (d.reported_hours!=null ? ` (you entered ${d.reported_hours}h)` : ''), 'ok');
+    else flash(d.error || 'Something went wrong.', 'err');
+  } catch(e) { flash('Network error — try again.', 'err'); }
+}
+async function clockIn(){
+  const site = $('site') && $('site').value;
+  if (!site) { flash('Choose a jobsite first.', 'err'); return; }
+  ls.set(K.site, site);
+  $('in-btn').disabled = true; $('geo').textContent = 'Getting your location…';
+  await punch('clock_in', {site_id: site});
+  $('in-btn').disabled = false; refreshStatus();
+}
+function openHours(){ $('hours-input').value=''; $('hours-modal').classList.remove('hidden'); setTimeout(()=>$('hours-input').focus(),100); }
+function closeHours(){ $('hours-modal').classList.add('hidden'); }
+async function clockOut(){
+  const rh = $('hours-input').value.trim(); closeHours();
+  $('out-btn').disabled = true; $('geo').textContent = 'Getting your location…';
+  const extra = {}; if (rh !== '') extra.reported_hours = rh;
+  // offline sync needs the site id of the open shift
+  const sel = $('site'); if (sel) extra.site_id = ls.get(K.site) || sel.value;
+  await punch('clock_out', extra);
+  $('out-btn').disabled = false; refreshStatus();
+}
+
+/* ---------- history ---------- */
+async function loadHistory(){
+  try {
+    const r = await fetch('/coa/api/my-timecards/' + encodeURIComponent(me) + '?days=7');
+    const rows = r.ok ? await r.json() : [];
+    $('tc-list').innerHTML = rows.length ? rows.map(t =>
+      `<div class="tc"><div><b>${esc(t.date)}</b> · ${esc(t.site_name)}<small>${esc(t.clock_in)}${t.clock_out ? ' – ' + esc(t.clock_out) : ' – on shift'}</small></div><b class="h">${esc(t.hours)}h</b></div>`).join('')
+      : '<div class="sub" style="padding:12px 0">No records in the last 7 days.</div>';
+  } catch(e) { $('tc-list').innerHTML = '<div class="sub">Offline.</div>'; }
+}
+
+/* ---------- chat ---------- */
+function bubble(m){
+  const d = document.createElement('div');
+  d.className = 'bubble ' + (m.sender === 'worker' ? 'me' : 'them');
+  d.textContent = m.text;
+  const t = document.createElement('span'); t.className = 'tm';
+  t.textContent = (m.sender === 'admin' ? 'Supervisor · ' : '') + m.time;
+  d.appendChild(t); return d;
+}
+function addMsgs(list){
+  const box = $('msgs');
+  const empty = box.querySelector('.chat-empty'); if (list.length && empty) empty.remove();
+  list.forEach(m => { if (m.seq > chatSeq) { box.appendChild(bubble(m)); chatSeq = m.seq; } });
+  if (list.length) window.scrollTo(0, document.body.scrollHeight);
+}
+async function fetchChat(){
+  try {
+    const r = await fetch('/coa/api/chat?after=' + chatSeq, {headers: authHeaders()});
+    if (r.status === 401) { needVerify(); return; }
     const d = await r.json();
     if (d.ok) {
-      if (nw) {
-        curWorker = d.worker_id;
-        localStorage.setItem(LS_KEY, d.worker_id);
-        localStorage.setItem(NAME_KEY, d.worker_name);
-        $('head-worker-name').textContent = d.worker_name;
-      }
-      msg(`${d.worker_name} clocked in at ${d.site_name}`, 'ok');
-    } else msg(d.error || 'Clock in failed.', 'err');
-  } catch(e) { msg('Network error — try again.', 'err'); }
-  btn.disabled = false;
-  refreshAll();
+      $('chat-verify').classList.add('hidden'); $('chat-main').classList.remove('hidden');
+      if (tab === 'chat') $('composer').classList.remove('hidden');
+      if (!chatSeq && !d.messages.length && !$('msgs').children.length)
+        $('msgs').innerHTML = '<div class="chat-empty">No messages yet.<br>Questions about hours or a problem on site? Send a message.</div>';
+      addMsgs(d.messages); setBadge(0);
+    }
+  } catch(e) {}
 }
-function openHoursModal(){
-  $('hours-input').value = '';
-  $('hours-modal').classList.remove('hidden');
-  setTimeout(() => $('hours-input').focus(), 100);
+function needVerify(){
+  stopChat(); $('chat-main').classList.add('hidden'); $('composer').classList.add('hidden');
+  $('chat-verify').classList.remove('hidden'); renderGoogle('g-btn-2');
 }
-function closeHoursModal(){ $('hours-modal').classList.add('hidden'); }
-async function confirmCoaClockOut(){
-  if (!curWorker) { closeHoursModal(); return; }
-  const rh = $('hours-input').value.trim();
-  const btn = $('hours-confirm-btn');
-  btn.disabled = true;
-  closeHoursModal();
-  $('dc-geo').textContent = 'Getting your location...';
-  const pos = await capturePosition();
-  $('dc-geo').textContent = pos ? 'Location captured' : 'Location unavailable — clocking out anyway.';
-  const nw = newWorkerPayload();
-  const payload = {worker_id: nw ? null : curWorker,
-                   name: nw ? nw.name : undefined,
-                   email: nw ? nw.email : undefined,
-                   phone: nw ? nw.phone : undefined,
-                   position: nw ? nw.position : undefined,
-                   lat: pos ? pos.lat : null, lng: pos ? pos.lng : null,
-                   action: 'clock_out'};
-  if (rh !== '') payload.reported_hours = rh;
-  if (!isOnline()) {
-    const q = loadQueue();
-    q.push(Object.assign({client_at: new Date().toISOString()}, payload));
-    saveQueue(q);
-    btn.disabled = false;
-    msg('Saved offline — will sync automatically when reconnected.', 'ok');
-    return;
-  }
+function openChat(){ fetchChat(); stopChat(); chatTimer = setInterval(fetchChat, 4000); }
+function stopChat(){ if (chatTimer) clearInterval(chatTimer); chatTimer = null; }
+async function sendChat(){
+  const ta = $('chat-input'); const text = ta.value.trim(); if (!text) return;
+  ta.value = ''; ta.style.height = '46px';
   try {
-    const r = await fetch('/coa/api/clock', {method:'POST',
-      headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)});
+    const r = await fetch('/coa/api/chat', {method:'POST', headers: Object.assign({'Content-Type':'application/json'}, authHeaders()),
+      body: JSON.stringify({text})});
+    if (r.status === 401) { needVerify(); return; }
     const d = await r.json();
-    if (d.ok) msg(`Clocked out — ${d.hours}h` + (d.reported_hours ? ` (you entered ${d.reported_hours}h)` : ''), 'ok');
-    else msg(d.error || 'Clock out failed.', 'err');
-  } catch(e) { msg('Network error — try again.', 'err'); }
-  btn.disabled = false;
-  refreshAll();
+    if (d.ok) addMsgs([d.message]); else { flash(d.error || 'Not sent.', 'err'); ta.value = text; }
+  } catch(e) { flash('Not sent — check your connection.', 'err'); ta.value = text; }
 }
+$('chat-input').addEventListener('input', e => { e.target.style.height = '46px'; e.target.style.height = Math.min(120, e.target.scrollHeight) + 'px'; });
+function setBadge(n){ const b = $('chat-badge'); b.textContent = n > 9 ? '9+' : n; b.classList.toggle('hidden', !n); }
+async function pollUnread(){
+  if (!me || !ls.get(K.tok) || tab === 'chat') return;
+  try { const r = await fetch('/coa/api/chat/unread', {headers: authHeaders()});
+        if (r.ok) setBadge((await r.json()).unread); } catch(e) {}
+}
+setInterval(pollUnread, 20000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshStatus(); pollUnread(); if (tab==='chat') fetchChat(); } });
 
+/* ---------- start ---------- */
 (function init(){
-  updateOfflineBar();
-  const saved = localStorage.getItem(LS_KEY);
-  if (saved && !saved.startsWith('new:')) {
-    fetch('/coa/api/worker-status/' + saved).then(r => {
-      if (r.ok) enterMain(saved, localStorage.getItem(NAME_KEY) || 'Worker');
-      else showWho();
-    }).catch(() => enterMain(saved, localStorage.getItem(NAME_KEY) || 'Worker'));
-  } else showWho();
+  offlineBar(); flushQ();
+  const id = ls.get(K.id);
+  if (id && !id.startsWith('new:')) enterApp(id, ls.get(K.name) || 'Worker');
+  else { if (id) ls.del(K.id); showReg(); }
 })();
 </script>
 </body>

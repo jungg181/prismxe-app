@@ -1,0 +1,45 @@
+{% extends "coa/base.html" %}
+{% block title %}Chat{% endblock %}
+{% block content %}
+<style>
+.inbox{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;max-width:760px}
+.ib-row{display:flex;align-items:center;gap:12px;padding:13px 16px;border-bottom:1px solid var(--line-soft);text-decoration:none;color:var(--ink)}
+.ib-row:last-child{border-bottom:none}
+.ib-row:hover{background:var(--hover-bg)}
+.ib-av{flex:none;width:38px;height:38px;border-radius:50%;background:var(--brand-soft);color:var(--brand);display:flex;align-items:center;justify-content:center;font-weight:700}
+.ib-main{flex:1;min-width:0}
+.ib-name{font-weight:600}
+.ib-last{color:var(--muted);font-size:.85rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.ib-row.unread .ib-last{color:var(--ink-2);font-weight:600}
+.ib-side{flex:none;text-align:right;font-size:.75rem;color:var(--muted)}
+.ib-side .nav-badge{margin:4px 0 0}
+.start{display:flex;gap:8px;align-items:center;margin:4px 0 16px;max-width:760px}
+.start select{width:280px;max-width:100%}
+</style>
+<h1>Chat</h1>
+<p class="muted">Messages with COA workers about hours, schedules or problems on site. Workers chat from the <b>Chat</b> tab of the COA Time Clock app.</p>
+
+<form class="start" onsubmit="if(this.w.value)location.href='{{ url_for('coa.chat_inbox') }}/'+encodeURIComponent(this.w.value);return false">
+  <select name="w">
+    <option value="">Message a worker…</option>
+    {% for w in workers %}<option value="{{ w.id }}">{{ w.name }}{% if w.position %} · {{ w.position }}{% endif %}</option>{% endfor %}
+  </select>
+  <button class="btn primary small" type="submit">Open</button>
+</form>
+
+<div class="inbox">
+{% for r in rows %}
+  <a class="ib-row {{ 'unread' if r.unread }}" href="{{ url_for('coa.chat_thread', wid=r.worker_id) }}">
+    <div class="ib-av">{{ (r.name or '?')[:1] | upper }}</div>
+    <div class="ib-main">
+      <div class="ib-name">{{ r.name }}{% if r.position %} <span class="muted small">· {{ r.position }}</span>{% endif %}</div>
+      <div class="ib-last">{% if r.last_sender == 'admin' %}You: {% endif %}{{ r.last_text }}</div>
+    </div>
+    <div class="ib-side">{{ r.last_time }}{% if r.unread %}<br><span class="nav-badge">{{ r.unread }}</span>{% endif %}</div>
+  </a>
+{% else %}
+  <div style="padding:22px 16px" class="muted">No conversations yet. Pick a worker above to send the first message.</div>
+{% endfor %}
+</div>
+<script>setTimeout(()=>location.reload(), 30000);</script>
+{% endblock %}

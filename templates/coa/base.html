@@ -1,13 +1,18 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#07090d">
 <title>{% block title %}COA{% endblock %} · Cleaners of America</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='cm/style.css') }}">
 <style>
-/* COA shared helpers on the control-room tokens from cm/style.css */
-.coa-nav{background:var(--card);color:var(--ink);padding:10px 16px;display:flex;align-items:center;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+/* COA shared helpers on the control-room tokens from cm/style.css.
+   COA runs a deeper, low-glare dark palette (easier on the eyes). */
+:root{--bg:#07090d;--card:#10141b;--input-bg:#161b24;--thead-bg:#0c1016;--tile-bg:#0c1016;
+  --nav-bg:#0c1016;--header:#0c1016;--line:rgba(255,255,255,.07);--line-soft:rgba(255,255,255,.045)}
+body{background:var(--bg)}
+.coa-nav{background:var(--nav-bg);color:var(--ink);padding:10px 16px;display:flex;align-items:center;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
 .coa-nav .brand{font-weight:600;font-size:1rem;margin-right:8px}
 .coa-nav .brand small{font-weight:500;color:var(--muted);font-size:.75rem;display:block}
 .coa-nav a{color:var(--muted);text-decoration:none;font-size:.88rem;font-weight:500;padding:8px 12px;border-radius:8px}
@@ -21,6 +26,8 @@
 .tc-row:last-child{border-bottom:none}
 .pill-pending{background:var(--amber-bg);color:var(--amber)}
 .hidden{display:none!important}
+.nav-badge{display:inline-block;background:var(--red);color:#fff;border-radius:999px;font-size:.68rem;font-weight:700;
+  min-width:18px;height:18px;line-height:18px;padding:0 5px;text-align:center;margin-left:4px;vertical-align:1px}
 </style>
 </head>
 <body>
@@ -28,6 +35,7 @@
   <div class="brand">COA<small>Cleaners of America</small></div>
   <a href="{{ url_for('coa.dashboard') }}" class="{{ 'on' if request.endpoint=='coa.dashboard' else '' }}">Dashboard</a>
   <a href="{{ url_for('coa.timecards') }}" class="{{ 'on' if request.endpoint=='coa.timecards' else '' }}">Timecards</a>
+  <a href="{{ url_for('coa.chat_inbox') }}" class="{{ 'on' if request.endpoint in ['coa.chat_inbox','coa.chat_thread'] else '' }}">Chat{% if coa_chat_unread %}<span class="nav-badge" id="nav-chat-badge">{{ coa_chat_unread }}</span>{% endif %}</a>
   <a href="{{ url_for('coa.confirmations') }}" class="{{ 'on' if request.endpoint=='coa.confirmations' else '' }}">Confirmations</a>
   <a href="{{ url_for('coa.contacts') }}" class="{{ 'on' if request.endpoint=='coa.contacts' else '' }}">Contacts</a>
   <a href="{{ url_for('coa.backup_page') }}" class="{{ 'on' if request.endpoint=='coa.backup_page' else '' }}">Backup</a>

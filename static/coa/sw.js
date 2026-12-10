@@ -1,6 +1,6 @@
 /* COA Time Clock service worker — offline support for the worker app.
    Bump CACHE when /coa/clock or its core assets change. */
-const CACHE = 'coa-clock-v2';
+const CACHE = 'coa-clock-v3';
 const CORE = ['/coa/clock', '/coa/contacts', '/static/cm/style.css'];
 
 self.addEventListener('install', (e) => {

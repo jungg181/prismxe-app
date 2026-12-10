@@ -16,14 +16,17 @@ import io
 import csv
 import json
 import uuid
+import hmac
+import hashlib
 import secrets
 import threading
+import urllib.parse
 import urllib.request
 import drive_backup
 from datetime import datetime, timedelta
 
 from flask import (Blueprint, render_template, request, redirect, url_for,
-                   jsonify, abort, send_file)
+                   jsonify, abort, send_file, session)
 
 bp = Blueprint('coa', __name__, url_prefix='/coa', template_folder='templates')
 
@@ -35,7 +38,17 @@ BASE_URL = os.environ.get('BASE_URL', 'https://app.prismxe.com')
 SHEETS_URL = os.environ.get('CM_SHEETS_URL', '')
 COA_DRIVE_FOLDER_ID = '1b5hO9wUMl1GO4UBhRd6YUdptGdSRC0r7'
 
-COLLECTIONS = ['sites', 'workers', 'timecards', 'confirmations']
+COLLECTIONS = ['sites', 'workers', 'timecards', 'confirmations', 'messages']
+
+# Google sign-in (Google Identity Services). The OAuth Web client ID is set
+# in the server env; with no client ID the Google button is simply hidden
+# and workers register with name + email as before.
+GOOGLE_CLIENT_ID = (os.environ.get('COA_GOOGLE_CLIENT_ID')
+                    or os.environ.get('GOOGLE_CLIENT_ID') or '').strip()
+# Admin chat is gated by the same password as the portal (PORTAL_PASSWORD).
+PORTAL_PASSWORD = os.environ.get('PORTAL_PASSWORD', '')
+CHAT_MAX_LEN = 1000
+MAX_DEVICE_TOKENS = 5
 
 POSITION_LIST = ['Carpenter', 'Spotter', 'Accounting', 'Maintenance',
                  'Building Manager', 'Janitor', 'Cleaner', 'Security',
@@ -288,6 +301,167 @@ def _find_or_register_worker(name, email, phone, site_id, position=None):
     return w, None
 
 
+# ---------- worker device tokens (chat identity) ----------
+# Registering on a phone issues a random device token. Only its SHA-256 is
+# stored on the worker row; the phone keeps the token. Chat requires it, so
+# knowing a worker_id alone is not enough to read someone's messages.
+
+def _hash_token(tok):
+    return hashlib.sha256((tok or '').encode('utf-8')).hexdigest()
+
+
+def _issue_device_token(w):
+    tok = secrets.token_urlsafe(24)
+    hashes = [h for h in (w.get('device_tokens') or []) if h]
+    hashes.append(_hash_token(tok))
+    w['device_tokens'] = hashes[-MAX_DEVICE_TOKENS:]
+    return tok
+
+
+def _worker_from_token():
+    """The worker named by the X-COA-Worker / X-COA-Token headers, or None
+    when the token does not match one of that worker's devices."""
+    wid = request.headers.get('X-COA-Worker') or ''
+    tok = request.headers.get('X-COA-Token') or ''
+    w = find('workers', wid) if wid else None
+    if not w or not tok:
+        return None
+    h = _hash_token(tok)
+    if any(hmac.compare_digest(h, x) for x in (w.get('device_tokens') or [])):
+        return w
+    return None
+
+
+def _verify_google_credential(credential):
+    """Verify a Google Identity Services ID token with Google's tokeninfo
+    endpoint. Returns {'email','name','sub'} or None."""
+    if not GOOGLE_CLIENT_ID or not credential:
+        return None
+    try:
+        url = ('https://oauth2.googleapis.com/tokeninfo?id_token='
+               + urllib.parse.quote(credential))
+        with urllib.request.urlopen(url, timeout=10) as r:
+            info = json.loads(r.read().decode('utf-8'))
+    except Exception:
+        return None
+    if info.get('aud') != GOOGLE_CLIENT_ID:
+        return None
+    if info.get('iss') not in ('accounts.google.com',
+                               'https://accounts.google.com'):
+        return None
+    if str(info.get('email_verified')).lower() != 'true':
+        return None
+    try:
+        if int(info.get('exp', 0)) < int(datetime.now().timestamp()):
+            return None
+    except (TypeError, ValueError):
+        return None
+    email = (info.get('email') or '').strip().lower()
+    if not email:
+        return None
+    return {'email': email, 'name': (info.get('name') or '').strip(),
+            'sub': info.get('sub') or ''}
+
+
+def _register_device(d):
+    """Register (or recognise) a worker on this phone and issue a device
+    token. Google sign-in verifies the email; otherwise name + email.
+    Returns (worker, token, error)."""
+    site_id = d.get('site_id') or ''
+    if site_id and not find('sites', site_id):
+        site_id = ''
+    g = None
+    if d.get('google_credential'):
+        g = _verify_google_credential(d.get('google_credential'))
+        if not g:
+            return None, None, 'Google sign-in could not be verified. Try again.'
+        email = g['email']
+        name = (d.get('name') or '').strip() or g['name'] or email.split('@')[0]
+    else:
+        email = (d.get('email') or '').strip().lower()
+        name = (d.get('name') or '').strip()
+    w = next((x for x in DB['workers']
+              if (x.get('email') or '').strip().lower() == email), None) \
+        if email else None
+    if w:
+        # A Google-verified account can only be claimed again with Google.
+        if w.get('google_sub') and not g:
+            return None, None, ('This email is registered with Google. '
+                                'Tap "Sign in with Google".')
+        if not w.get('name') and name:
+            w['name'] = name
+        phone = (d.get('phone') or '').strip()
+        if phone and not w.get('phone'):
+            w['phone'] = phone
+        if (d.get('position') or '').strip() and not w.get('position'):
+            w['position'] = d['position'].strip()
+        if site_id and not w.get('site_id'):
+            w['site_id'] = site_id
+    else:
+        w, err = _find_or_register_worker(name, email, d.get('phone'),
+                                          site_id, d.get('position'))
+        if not w:
+            return None, None, err
+        # Matched an older row by phone/name that already has a different
+        # email — don't silently merge two people.
+        if (w.get('email') or '').strip().lower() not in ('', email):
+            return None, None, ('That name is already registered with another '
+                                'email. Use that email or ask your supervisor.')
+    if g:
+        w['google_sub'] = g['sub']
+        w['google_verified'] = True
+    tok = _issue_device_token(w)
+    save_db()
+    return w, tok, None
+
+
+# ---------- chat ----------
+
+def _next_seq():
+    return max((m.get('seq') or 0 for m in DB['messages']), default=0) + 1
+
+
+def _add_message(worker_id, sender, text):
+    text = (text or '').strip()[:CHAT_MAX_LEN]
+    if not text:
+        return None
+    m = {'id': new_id(), 'seq': _next_seq(), 'worker_id': worker_id,
+         'sender': sender, 'text': text, 'at': now_iso(),
+         'read_by_admin': sender == 'admin',
+         'read_by_worker': sender == 'worker'}
+    DB['messages'].append(m)
+    save_db()
+    return m
+
+
+def _thread(worker_id, after=0):
+    return [m for m in DB['messages']
+            if m.get('worker_id') == worker_id and (m.get('seq') or 0) > after]
+
+
+def _msg_json(m):
+    return {'seq': m['seq'], 'sender': m['sender'], 'text': m['text'],
+            'at': m['at'], 'time': fmt_dt(m['at'])}
+
+
+def _admin_unread_total():
+    return sum(1 for m in DB['messages']
+               if m.get('sender') == 'worker' and not m.get('read_by_admin'))
+
+
+def _admin_authed():
+    return (not PORTAL_PASSWORD) or session.get('portal_authed') is True
+
+
+@bp.context_processor
+def _coa_template_globals():
+    try:
+        unread = _admin_unread_total()
+    except Exception:  # noqa: BLE001
+        unread = 0
+    return {'coa_chat_unread': unread}
+
+
 # ================= WORKER APP =================
 
 @bp.route('/clock')
@@ -297,9 +471,65 @@ def clock_page():
     fixed_site = find('sites', request.args.get('site') or '')
     if fixed_site and fixed_site.get('status') != 'active':
         fixed_site = None
+    # No public list of registered workers on this page — a returning
+    # worker on a new phone re-registers with the same email (or Google)
+    # and is recognised.
     return render_template('coa/clock.html', sites=sites,
                            fixed_site=fixed_site,
-                           workers=sorted(DB['workers'], key=lambda w: w['name'].lower()))
+                           google_client_id=GOOGLE_CLIENT_ID)
+
+
+@bp.route('/api/register', methods=['POST'])
+def api_register():
+    """First-time registration on a phone (opened from the jobsite QR).
+    Returns the worker id + a device token the phone keeps for chat."""
+    d = request.get_json(force=True, silent=True) or {}
+    w, tok, err = _register_device(d)
+    if not w:
+        return jsonify({'ok': False, 'error': err}), 400
+    return jsonify({'ok': True, 'worker_id': w['id'], 'worker_name': w['name'],
+                    'email': w.get('email', ''), 'token': tok,
+                    'google': bool(w.get('google_sub'))})
+
+
+@bp.route('/api/chat', methods=['GET', 'POST'])
+def api_chat():
+    """Worker side of the chat. GET ?after=<seq> returns newer messages and
+    marks the supervisor's messages as read; POST {text} sends one."""
+    w = _worker_from_token()
+    if not w:
+        return jsonify({'ok': False, 'error': 'verify',
+                        'message': 'Verify your registration to use chat.'}), 401
+    if request.method == 'POST':
+        d = request.get_json(force=True, silent=True) or {}
+        m = _add_message(w['id'], 'worker', d.get('text'))
+        if not m:
+            return jsonify({'ok': False, 'error': 'Type a message.'}), 400
+        return jsonify({'ok': True, 'message': _msg_json(m)})
+    try:
+        after = int(request.args.get('after', 0))
+    except (TypeError, ValueError):
+        after = 0
+    rows = _thread(w['id'], after)
+    changed = False
+    for m in rows:
+        if m['sender'] == 'admin' and not m.get('read_by_worker'):
+            m['read_by_worker'] = True
+            changed = True
+    if changed:
+        save_db()
+    return jsonify({'ok': True, 'messages': [_msg_json(m) for m in rows]})
+
+
+@bp.route('/api/chat/unread')
+def api_chat_unread():
+    w = _worker_from_token()
+    if not w:
+        return jsonify({'ok': False, 'unread': 0}), 401
+    n = sum(1 for m in DB['messages']
+            if m.get('worker_id') == w['id'] and m.get('sender') == 'admin'
+            and not m.get('read_by_worker'))
+    return jsonify({'ok': True, 'unread': n})
 
 
 @bp.route('/sw.js')
@@ -1220,3 +1450,126 @@ def backup_now():
     ok, detail = drive_backup.backup_now()
     return redirect(url_for('coa.backup_page', ok='1' if ok else '0',
                             msg='' if ok else detail[:200]))
+
+
+# ================= CHAT (admin) =================
+# Supervisor side of the worker chat. Gated by the portal password
+# (PORTAL_PASSWORD) — the same session as the portal, so a supervisor who
+# unlocked the portal goes straight in.
+
+@bp.route('/chat/login', methods=['GET', 'POST'])
+def chat_login():
+    nxt = request.values.get('next') or url_for('coa.chat_inbox')
+    if not nxt.startswith('/coa/'):
+        nxt = url_for('coa.chat_inbox')
+    if _admin_authed():
+        return redirect(nxt)
+    error = False
+    if request.method == 'POST':
+        if hmac.compare_digest(request.form.get('password') or '',
+                               PORTAL_PASSWORD):
+            session['portal_authed'] = True
+            return redirect(nxt)
+        error = True
+    return render_template('coa/chat_login.html', next=nxt, error=error)
+
+
+def _require_admin():
+    if not _admin_authed():
+        return redirect(url_for('coa.chat_login', next=request.full_path
+                                if request.query_string else request.path))
+    return None
+
+
+@bp.route('/chat')
+def chat_inbox():
+    gate = _require_admin()
+    if gate:
+        return gate
+    threads = {}
+    for m in DB['messages']:
+        t = threads.setdefault(m['worker_id'], {'last': None, 'unread': 0})
+        if t['last'] is None or (m.get('seq') or 0) > (t['last'].get('seq') or 0):
+            t['last'] = m
+        if m.get('sender') == 'worker' and not m.get('read_by_admin'):
+            t['unread'] += 1
+    rows = []
+    for wid, t in threads.items():
+        w = find('workers', wid)
+        rows.append({'worker_id': wid,
+                     'name': w['name'] if w else '(removed worker)',
+                     'position': (w or {}).get('position', ''),
+                     'last_text': t['last']['text'],
+                     'last_sender': t['last']['sender'],
+                     'last_time': fmt_dt(t['last']['at']),
+                     'last_seq': t['last'].get('seq') or 0,
+                     'unread': t['unread']})
+    rows.sort(key=lambda r: (r['unread'] == 0, -r['last_seq']))
+    workers = sorted(DB['workers'], key=lambda w: (w.get('name') or '').lower())
+    return render_template('coa/chat_inbox.html', rows=rows, workers=workers)
+
+
+@bp.route('/chat/<wid>')
+def chat_thread(wid):
+    gate = _require_admin()
+    if gate:
+        return gate
+    w = find('workers', wid)
+    if not w:
+        abort(404)
+    msgs = _thread(wid)
+    changed = False
+    for m in msgs:
+        if m['sender'] == 'worker' and not m.get('read_by_admin'):
+            m['read_by_admin'] = True
+            changed = True
+    if changed:
+        save_db()
+    t = open_timecard(wid)
+    return render_template('coa/chat_thread.html', w=w,
+                           messages=[_msg_json(m) for m in msgs],
+                           on_shift=t is not None,
+                           shift_site=site_name(t['site_id']) if t else '',
+                           has_device=bool(w.get('device_tokens')))
+
+
+@bp.route('/chat/<wid>/poll')
+def chat_poll(wid):
+    if not _admin_authed():
+        return jsonify({'ok': False}), 401
+    if not find('workers', wid):
+        abort(404)
+    try:
+        after = int(request.args.get('after', 0))
+    except (TypeError, ValueError):
+        after = 0
+    rows = _thread(wid, after)
+    changed = False
+    for m in rows:
+        if m['sender'] == 'worker' and not m.get('read_by_admin'):
+            m['read_by_admin'] = True
+            changed = True
+    if changed:
+        save_db()
+    return jsonify({'ok': True, 'messages': [_msg_json(m) for m in rows],
+                    'unread_total': _admin_unread_total()})
+
+
+@bp.route('/chat/<wid>/send', methods=['POST'])
+def chat_send(wid):
+    if not _admin_authed():
+        return jsonify({'ok': False, 'error': 'Password required.'}), 401
+    if not find('workers', wid):
+        abort(404)
+    d = request.get_json(force=True, silent=True) or {}
+    m = _add_message(wid, 'admin', d.get('text'))
+    if not m:
+        return jsonify({'ok': False, 'error': 'Type a message.'}), 400
+    return jsonify({'ok': True, 'message': _msg_json(m)})
+
+
+@bp.route('/chat/unread')
+def chat_unread_admin():
+    if not _admin_authed():
+        return jsonify({'ok': False}), 401
+    return jsonify({'ok': True, 'unread': _admin_unread_total()})
