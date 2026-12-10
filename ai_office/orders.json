@@ -128,6 +128,22 @@
         "test_coa_timecard_times.py"
       ],
       "data_steps": "None. Existing times are not rewritten — the CEO fixes the few wrong ones in the list."
+    },
+    {
+      "commit": "8d150d7",
+      "title": "COA timecards — worker day list with entry, full-width admin",
+      "pushed_at": "2026-12-10T03:40:00-07:00",
+      "by": "builder",
+      "summary": "Pick a worker + dates: every day is listed; edit existing days, type into empty days to add a timecard, '+ shift' for split days, live total. COA admin is full width.",
+      "files": [
+        "coa_bp.py",
+        "templates/coa/timecards_worker.html",
+        "templates/coa/_worker_picker.html",
+        "templates/coa/timecards.html",
+        "templates/coa/base.html",
+        "test_coa_timecard_times.py"
+      ],
+      "data_steps": ""
     }
   ]
 }
