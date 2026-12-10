@@ -265,6 +265,20 @@
         "apps_registry.json"
       ],
       "data_steps": "CEO suspends the Render services in the Render dashboard."
+    },
+    {
+      "commit": "41ad217",
+      "title": "EyePatrol installable phone app",
+      "pushed_at": "2026-12-10T05:33:00-07:00",
+      "by": "builder",
+      "summary": "EyePatrol installs to the home screen: manifest, icons, service worker, Android INSTALL button and iPhone steps on the clock page.",
+      "files": [
+        "eyepatrol_bp.py",
+        "templates/eyepatrol/clock.html",
+        "static/eyepatrol/*",
+        "test_eyepatrol_backup.py"
+      ],
+      "data_steps": ""
     }
   ]
 }
