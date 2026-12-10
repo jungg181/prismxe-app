@@ -122,7 +122,22 @@ try:
 
     # ---- office view ----
     t = c.get("/ai-office/office").get_data(as_text=True)
-    check("office renders 4 desks", t.count('class="desk ') == 4, t.count('class="desk '))
+    check("3D office page loads three.js locally", "ai_office/vendor/three/three.module.min.js" in t and "importmap" in t)
+    check("3D office embeds payload", 'id="office-data"' in t and "Waiting order" in t)
+    check("vendored three.js files exist", all(os.path.exists(os.path.join(TMP, "static", "ai_office", "vendor", "three", f))
+                                                for f in ("three.module.min.js", "OrbitControls.js", "LICENSE")))
+    r = c.get("/static/ai_office/vendor/three/three.module.min.js")
+    check("three.js served", r.status_code == 200 and len(r.data) > 500000)
+    r.close()
+    d = c.get("/ai-office/api/office").get_json()
+    check("api/office: 4 staff with state + items", len(d["staff"]) == 4 and all("state" in p and "items" in p for p in d["staff"]))
+    xe = next(p for p in d["staff"] if p["id"] == "xe")
+    check("api/office: XE holds the waiting order", [i["title"] for i in xe["items"]] == ["Waiting order"], xe["items"])
+    anon = appmod.app.test_client()
+    check("api/office needs password", anon.get("/ai-office/api/office").status_code == 401)
+    check("3D office needs password", anon.get("/ai-office/office").status_code == 302)
+    t = c.get("/ai-office/office/simple").get_data(as_text=True)
+    check("simple office renders 4 desks", t.count('class="desk ') == 4, t.count('class="desk '))
     check("XE desk holds the waiting order", "Waiting order" in t)
     check("office shows state labels", "busy" in t and "working" in t)
 

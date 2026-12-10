@@ -105,7 +105,7 @@ try:
 
     # ---- not connected ----
     t = c.get("/ai-office/").get_data(as_text=True)
-    check("board asks to connect GitHub first", "connect GitHub once" in t and "Send directive" not in t)
+    check("board asks to connect GitHub first", "connect GitHub once" in t and 'name="assignee"' not in t)
     t = c.get("/ai-office/settings").get_data(as_text=True)
     check("settings shows setup steps", "Fine-grained tokens" in t and "Issues: Read and write" in t)
 
@@ -157,8 +157,12 @@ try:
     check("needs-answer badge", "Needs your answer" in t)
     t = c.get("/ai-office/").get_data(as_text=True)
     check("CEO staff line: question waiting", "1 question waiting for you" in t)
-    t = c.get("/ai-office/office").get_data(as_text=True)
+    t = c.get("/ai-office/office/simple").get_data(as_text=True)
     check("office: pink note on CEO desk", t.count("dirnote") >= 1 and "Make the COA worker app" in t)
+    d = c.get("/ai-office/api/office").get_json()
+    ceo = next(p for p in d["staff"] if p["id"] == "ceo")
+    check("3D office data: question on CEO desk",
+          [i["kind"] for i in ceo["items"]] == ["directive"] and ceo["items"][0]["sub"] == "Needs your answer", ceo["items"])
 
     # ---- CEO replies -> back to new ----
     c.post("/ai-office/d/1/reply", data={"text": "맞아, all tabs"})

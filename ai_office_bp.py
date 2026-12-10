@@ -220,12 +220,61 @@ def board():
     return render_template('ai_office/board.html', view='board', **_common())
 
 
+def office_payload(ctx):
+    """What the 3D office shows: each staff member, their state line and
+    the items on their desk (orders they hold + CEO directives)."""
+    rows, dirs = ctx['rows'], ctx.get('dirs') or []
+    held = {'xe': [r for r in rows if r['stage'] == 'pushed'],
+            'checker': [r for r in rows if r['stage'] == 'deployed']}
+    staff = []
+    for p in ctx['staff']:
+        st = ctx['status'].get(p['id'], {})
+        items = []
+        for d in dirs:
+            if d['status'] not in ('new', 'in-progress', 'needs-ceo'):
+                continue
+            mine = (p['id'] == 'ceo' and d['status'] == 'needs-ceo') or \
+                   (p['id'] == d['assignee'] and d['status'] != 'needs-ceo')
+            if mine:
+                items.append({'kind': 'directive', 'title': d['title'],
+                              'sub': {'new': 'Sent', 'in-progress': 'In progress',
+                                      'needs-ceo': 'Needs your answer'}[d['status']],
+                              'url': url_for('ai_office.directive', number=d['number'])})
+        for o in held.get(p['id'], []):
+            items.append({'kind': 'order', 'title': o['title'],
+                          'sub': ('To deploy · ' if o['stage'] == 'pushed' else 'To verify · ') + o['commit'],
+                          'url': url_for('ai_office.board')})
+        staff.append({'id': p['id'], 'name': p['name'], 'title': p['title'],
+                      'kind': p.get('kind', 'ai'), 'color': p.get('color', '#0fa37f'),
+                      'desc': p.get('desc', ''), 'state': st.get('state', 'idle'),
+                      'line': st.get('line', ''), 'items': items})
+    return {'staff': staff, 'counts': ctx['counts'],
+            'head': (ctx['head'] or '')[:7] or None}
+
+
 @bp.route('/office')
 def office():
     gate = _gate()
     if gate:
         return gate
+    ctx = _common()
+    return render_template('ai_office/office3d.html', view='office',
+                           payload=office_payload(ctx), **ctx)
+
+
+@bp.route('/office/simple')
+def office_simple():
+    gate = _gate()
+    if gate:
+        return gate
     return render_template('ai_office/office.html', view='office', **_common())
+
+
+@bp.route('/api/office')
+def api_office():
+    if not _authed():
+        return jsonify({'error': 'Password required.'}), 401
+    return jsonify(office_payload(_common()))
 
 
 @bp.route('/verify/<commit>', methods=['POST'])
