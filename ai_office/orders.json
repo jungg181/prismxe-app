@@ -160,6 +160,19 @@
         "test_ai_office*.py"
       ],
       "data_steps": ""
+    },
+    {
+      "commit": "5038a3a",
+      "title": "COA Contacts redesign",
+      "pushed_at": "2026-12-10T04:15:00-07:00",
+      "by": "builder",
+      "summary": "Bright full-width contact cards with search, team filters, formatted numbers and big Call / Text buttons.",
+      "files": [
+        "coa_bp.py",
+        "templates/coa/contacts.html",
+        "test_coa_timecard_times.py"
+      ],
+      "data_steps": ""
     }
   ]
 }
