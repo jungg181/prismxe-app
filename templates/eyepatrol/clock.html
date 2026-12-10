@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>EyePatrol — Clock In / Out</title>
+<meta name="theme-color" content="#070d1f">
+<link rel="manifest" href="/static/eyepatrol/manifest.json">
+<link rel="icon" type="image/png" href="/static/eyepatrol/icon-192.png">
+<link rel="apple-touch-icon" href="/static/eyepatrol/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="EyePatrol">
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
   :root{
@@ -88,6 +96,16 @@
   .who a{color:var(--cyan);text-decoration:none;font-weight:600}
   .foot{text-align:center;margin-top:22px}
   .foot a{color:var(--muted);font-size:.8rem;text-decoration:none;letter-spacing:.08em}
+  /* ---------- install as app ---------- */
+  .install{display:flex;gap:12px;align-items:center;margin-top:14px;padding:14px;border-radius:16px;
+    border:1px solid rgba(56,225,255,.4);background:rgba(56,225,255,.08)}
+  .install img{width:46px;height:46px;border-radius:12px;flex:none}
+  .install .tx{flex:1;font-size:.88rem;color:var(--muted);line-height:1.4}
+  .install .tx b{color:var(--txt);font-size:.95rem}
+  .install ol{margin:6px 0 0 18px}
+  .install .go{border:none;border-radius:12px;padding:11px 16px;font-weight:800;color:#fff;cursor:pointer;
+    background:linear-gradient(135deg,#2563eb,#0ea5e9);letter-spacing:.04em}
+  .install .x{background:none;border:none;color:var(--muted);font-size:1.2rem;cursor:pointer;align-self:flex-start}
   /* ---------- backup (SOS) ---------- */
   .sos-btn{width:100%;margin-top:14px;padding:16px;border-radius:16px;border:2px solid rgba(244,63,94,.7);cursor:pointer;
     background:rgba(244,63,94,.12);color:#fecdd3;font-weight:800;font-size:1.05rem;letter-spacing:.1em}
@@ -142,6 +160,19 @@
   </div>
 
   <div id="flash"></div>
+  <!-- install as phone app -->
+  <div id="install-android" class="install hidden">
+    <img src="/static/eyepatrol/icon-192.png" alt="">
+    <div class="tx"><b>Install EyePatrol</b><br>Put the app on your home screen.</div>
+    <button class="go" id="install-btn">INSTALL</button>
+    <button class="x" onclick="hideInstall()" aria-label="Close">×</button>
+  </div>
+  <div id="install-ios" class="install hidden">
+    <img src="/static/eyepatrol/icon-180.png" alt="">
+    <div class="tx"><b>Install EyePatrol</b>
+      <ol><li>Open this page in <b>Safari</b></li><li>Tap <b>Share</b> ⬆︎</li><li>Tap <b>Add to Home Screen</b></li></ol></div>
+    <button class="x" onclick="hideInstall()" aria-label="Close">×</button>
+  </div>
   <!-- backup calls from other guards -->
   <div id="sos-incoming"></div>
 
@@ -472,6 +503,32 @@ async function pollAlerts(){
 }
 function startSosPoll(){ if (!sosPoll && ident()) { pollAlerts(); sosPoll = setInterval(() => { if (!document.hidden) pollAlerts(); }, 15000); } }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) pollAlerts(); });
+
+/* ================= install as phone app ================= */
+function standalone(){ return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; }
+function hideInstall(){
+  document.getElementById('install-android').classList.add('hidden');
+  document.getElementById('install-ios').classList.add('hidden');
+  try { localStorage.setItem('eyepatrol_hide_install', String(Date.now())); } catch(e){}
+}
+function installHidden(){
+  try { const t = +localStorage.getItem('eyepatrol_hide_install'); return t && (Date.now() - t) < 3 * 86400000; } catch(e){ return false; }
+}
+var deferredInstall = null;
+window.addEventListener('beforeinstallprompt', function(e){
+  e.preventDefault(); deferredInstall = e;
+  if (!standalone() && !installHidden()) document.getElementById('install-android').classList.remove('hidden');
+});
+document.getElementById('install-btn').onclick = async function(){
+  if (!deferredInstall) return;
+  deferredInstall.prompt();
+  try { await deferredInstall.userChoice; } catch(e){}
+  deferredInstall = null; document.getElementById('install-android').classList.add('hidden');
+};
+window.addEventListener('appinstalled', function(){ document.getElementById('install-android').classList.add('hidden'); });
+if (/iPad|iPhone|iPod/.test(navigator.userAgent) && !standalone() && !installHidden())
+  document.getElementById('install-ios').classList.remove('hidden');
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/eyepatrol/sw.js', {scope: '/eyepatrol/'}).catch(function(){});
 
 showMain();
 startSosPoll();

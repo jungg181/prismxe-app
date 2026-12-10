@@ -567,6 +567,16 @@ def clock():
     return render_template('eyepatrol/clock.html', alert_reasons=ALERT_REASONS)
 
 
+@bp.route('/sw.js')
+def service_worker():
+    """Service worker served from /eyepatrol/ so the installed phone app's
+    scope is the whole EyePatrol site."""
+    resp = send_file(os.path.join(BASE_DIR, 'static', 'eyepatrol', 'sw.js'),
+                     mimetype='application/javascript')
+    resp.headers['Cache-Control'] = 'no-cache'
+    return resp
+
+
 @bp.route('/api/status')
 def api_status():
     email = request.args.get('email', '')

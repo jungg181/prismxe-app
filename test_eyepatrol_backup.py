@@ -31,6 +31,19 @@ try:
     h = c.get("/eyepatrol/").data.decode()
     check("clock has backup button", "CALL BACKUP" in h and "Need help" in h and "Intruder" in h)
 
+    # ---- installable phone app (PWA) ----
+    check("manifest linked", 'rel="manifest" href="/static/eyepatrol/manifest.json"' in h and "apple-touch-icon" in h)
+    m = c.get("/static/eyepatrol/manifest.json")
+    mj = json.loads(m.data)
+    check("manifest valid", mj["start_url"] == "/eyepatrol/" and mj["scope"] == "/eyepatrol/" and mj["display"] == "standalone"
+          and {i["sizes"] for i in mj["icons"]} == {"192x192", "512x512"})
+    for ic in ("icon-192.png", "icon-512.png", "icon-180.png"):
+        r = c.get("/static/eyepatrol/" + ic)
+        check("icon " + ic, r.status_code == 200 and r.data[:4] == b"\x89PNG")
+    r = c.get("/eyepatrol/sw.js")
+    check("service worker in scope", r.status_code == 200 and "javascript" in r.mimetype and b"eyepatrol-v" in r.data)
+    check("install card + sw register", "install-btn" in h and "Add to Home Screen" in h and "/eyepatrol/sw.js" in h)
+
     r = c.post("/eyepatrol/api/alert", json={"email": "nobody@x.com"})
     check("unknown w/o name refused", r.status_code == 400)
     r = c.post("/eyepatrol/api/alert", json={"email": "ana@x.com", "reason": "Intruder", "note": "Man at north fence",
