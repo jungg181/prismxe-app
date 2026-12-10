@@ -87,6 +87,20 @@
         "test_ai_office.py"
       ],
       "data_steps": "None. The server must run from its git checkout with git installed (otherwise deploy status shows 'unknown')."
+    },
+    {
+      "commit": "f4821d9",
+      "title": "AI Office — CEO directives via GitHub issues",
+      "pushed_at": "2026-12-10T02:48:00-07:00",
+      "by": "builder",
+      "summary": "Send directives to Builder or XE from the board; each becomes a GitHub issue with a reply thread. Settings tab to connect GitHub with a fine-grained token.",
+      "files": [
+        "ai_office_bp.py",
+        "templates/ai_office/*",
+        "AGENTS.md",
+        "test_ai_office_directives.py"
+      ],
+      "data_steps": "None. After deploy, the CEO connects GitHub once on /ai-office/settings (token stays on the server in secret_ai_office.json — keep it out of git and backups)."
     }
   ]
 }
