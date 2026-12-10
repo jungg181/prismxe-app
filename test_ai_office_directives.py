@@ -198,6 +198,17 @@ try:
     check("GitHub down: board still renders", "Could not reach GitHub" in t)
     ab.gh = fake
 
+    # ---- deploy request becomes an XE directive when GitHub is connected ----
+    ab.order_rows = lambda: [{"commit": "aaa1111", "title": "Old", "pushed_at": "2026-12-10T01:00:00-07:00", "stage": "pushed",
+                              "data_steps": "", "deploy_request": None},
+                             {"commit": "bbb2222", "title": "New", "pushed_at": "2026-12-10T02:00:00-07:00", "stage": "pushed",
+                              "data_steps": "Run X", "deploy_request": None}]
+    r = c.post("/ai-office/deploy/bbb2222", json={}, headers={"X-Requested-With": "fetch"})
+    d = r.get_json()
+    n = d.get("issue")
+    check("deploy request opens a to-xe issue", n in fake.issues and {"to-xe", "status:new"} <= {l["name"] for l in fake.issues[n]["labels"]}, d)
+    check("deploy up to here covers the older order", d["covers"] == ["aaa1111", "bbb2222"] and "aaa1111 Old" in d["text"])
+
     # ---- disconnect ----
     c.post("/ai-office/settings", data={"disconnect": "1"})
     check("disconnect removes token", not os.path.exists(ab.SECRET_PATH) and ab.get_token() == "")

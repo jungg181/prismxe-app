@@ -813,7 +813,38 @@ def workers():
     rows = [w for w in DB['workers']
             if not q or q in f"{w['name']} {w.get('email','')} {w.get('phone','')}".lower()]
     rows.sort(key=lambda w: w['name'].lower())
-    return render_template('coa/workers.html', rows=rows, q=request.args.get('q', ''))
+    # Per-worker snapshot for the cards: on shift now, hours this week,
+    # last clock-in, unread chat.
+    monday = _week_monday_coa(None).isoformat()
+    info = {}
+    for t in DB['timecards']:
+        wid = t.get('worker_id')
+        i = info.setdefault(wid, {'week': 0.0, 'last': '', 'open': None, 'cards': 0})
+        i['cards'] += 1
+        ci = t.get('clock_in') or ''
+        if ci > i['last']:
+            i['last'] = ci
+        if t.get('status') == 'clocked_in':
+            i['open'] = t
+        if ci[:10] >= monday and t.get('clock_out'):
+            i['week'] += t.get('hours') or compute_hours(t.get('clock_in'), t.get('clock_out'))
+    unread = {}
+    for m in DB['messages']:
+        if m.get('sender') == 'worker' and not m.get('read_by_admin'):
+            unread[m['worker_id']] = unread.get(m['worker_id'], 0) + 1
+    cards = []
+    for w in rows:
+        i = info.get(w['id'], {})
+        o = i.get('open')
+        cards.append({'w': w, 'on_shift': bool(o),
+                      'since': fmt_dt(o['clock_in']) if o else '',
+                      'site': site_name(o['site_id'] if o else w.get('site_id')) if (o or w.get('site_id')) else '',
+                      'week': round(i.get('week', 0.0), 2),
+                      'last': fmt_dt(i['last']) if i.get('last') else '',
+                      'cards': i.get('cards', 0), 'unread': unread.get(w['id'], 0),
+                      'app': bool(w.get('device_tokens')), 'google': bool(w.get('google_sub'))})
+    return render_template('coa/workers.html', rows=rows, cards=cards, q=request.args.get('q', ''),
+                           n_on=sum(1 for c in cards if c['on_shift']))
 
 
 @bp.route('/workers/<wid>/edit', methods=['GET', 'POST'])

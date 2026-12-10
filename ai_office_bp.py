@@ -66,6 +66,7 @@ def load_state():
     st = _read_json(STATE_PATH, {})
     st.setdefault('verified', {})
     st.setdefault('notes', [])
+    st.setdefault('deploy_requests', {})
     return st
 
 
@@ -129,7 +130,8 @@ def order_rows():
             stage = 'pushed'
         else:
             stage = 'unknown'
-        rows.append(dict(o, stage=stage, verified=v))
+        req = st['deploy_requests'].get(c) if stage == 'pushed' else None
+        rows.append(dict(o, stage=stage, verified=v, deploy_request=req))
     return rows
 
 
@@ -142,8 +144,10 @@ def staff_status(rows):
     out['builder'] = ({'state': 'working', 'line': 'Last push: ' + last['title'],
                        'since': last.get('pushed_at')}
                       if last else {'state': 'idle', 'line': 'No orders yet'})
+    nreq = sum(1 for r in to_deploy if r.get('deploy_request'))
     out['xe'] = ({'state': 'busy', 'line': f"{len(to_deploy)} order"
-                  f"{'s' if len(to_deploy) != 1 else ''} to deploy"}
+                  f"{'s' if len(to_deploy) != 1 else ''} to deploy"
+                  + (f" · {nreq} requested by the CEO" if nreq else '')}
                  if to_deploy else {'state': 'idle', 'line': 'All orders deployed'})
     out['checker'] = ({'state': 'busy', 'line': f"{len(to_verify)} deploy"
                        f"{'s' if len(to_verify) != 1 else ''} to verify"}
@@ -206,7 +210,11 @@ def _common():
             status['xe'] = {'state': 'busy', 'line': f"{len(open_x)} directive{'s' if len(open_x) != 1 else ''} from the CEO"}
         if need:
             status['ceo'] = {'state': 'waiting', 'line': f"{len(need)} question{'s' if len(need) != 1 else ''} waiting for you"}
-    return {'rows': rows, 'staff': load_roster(), 'status': status,
+    waiting = sorted([r for r in rows if r['stage'] == 'pushed'], key=lambda r: r.get('pushed_at') or '')
+    for i, r in enumerate(waiting):
+        r['deploy_text'] = _deploy_text(r, waiting[:i])
+        r['covers_older'] = i
+    return {'rows': rows, 'waiting': waiting, 'staff': load_roster(), 'status': status,
             'head': head, 'counts': counts, 'dirs': dirs,
             'connected': bool(get_token()),
             'notes': list(reversed(load_state()['notes']))[:20]}
@@ -241,9 +249,10 @@ def office_payload(ctx):
                                       'needs-ceo': 'Needs your answer'}[d['status']],
                               'url': url_for('ai_office.directive', number=d['number'])})
         for o in held.get(p['id'], []):
-            items.append({'kind': 'order', 'title': o['title'],
-                          'sub': ('To deploy · ' if o['stage'] == 'pushed' else 'To verify · ') + o['commit'],
-                          'url': url_for('ai_office.board')})
+            items.append({'kind': 'order', 'title': o['title'], 'commit': o['commit'],
+                          'stage': o['stage'], 'requested': bool(o.get('deploy_request')),
+                          'sub': ('Deploy requested · ' if o.get('deploy_request') else ('To deploy · ' if o['stage'] == 'pushed' else 'To verify · ')) + o['commit'],
+                          'url': url_for('ai_office.board') + '#deploy'})
         staff.append({'id': p['id'], 'name': p['name'], 'title': p['title'],
                       'kind': p.get('kind', 'ai'), 'color': p.get('color', '#0fa37f'),
                       'desc': p.get('desc', ''), 'state': st.get('state', 'idle'),
@@ -294,6 +303,75 @@ def verify(commit):
                                   'note': note}
     save_state(st)
     return redirect(request.form.get('back') or url_for('ai_office.board'))
+
+
+# ---------- deploy queue: the CEO approves deploys one by one ----------
+# A request is recorded here and handed to XE (who does the deploy over
+# SSH): as a GitHub "to-xe" directive when GitHub is connected — the
+# Builder forwards it to info@ by email — and as ready-to-paste text for
+# XE's chat. Deploying a commit also deploys every older waiting commit
+# (git merge --ff-only <commit>), so the queue lists oldest first.
+
+def _deploy_text(o, older):
+    lines = [f"XE, please deploy {o['commit']} now ({o['title']}).",
+             'Steps: back up the data files, then on the server: git fetch origin && '
+             f"git merge --ff-only {o['commit']}, restart the app, check the live pages."]
+    if older:
+        lines.append('This also brings the older waiting orders: ' + ', '.join(f"{x['commit']} {x['title']}" for x in older) + '.')
+    steps = [f"{x['commit']}: {x['data_steps']}" for x in older + [o] if x.get('data_steps')]
+    if steps:
+        lines.append('Data steps: ' + ' | '.join(steps))
+    lines.append('Reply with the result when done.')
+    return '\n'.join(lines)
+
+
+def request_deploy(commit, who='CEO'):
+    rows = [r for r in order_rows() if r['stage'] == 'pushed']
+    rows.sort(key=lambda r: r.get('pushed_at') or '')
+    idx = next((i for i, r in enumerate(rows) if r['commit'] == commit), None)
+    if idx is None:
+        return None, 'That order is not waiting for a deploy.'
+    o, older = rows[idx], rows[:idx]
+    text = _deploy_text(o, older)
+    issue = None
+    if get_token():
+        st_, i = gh('POST', f'/repos/{REPO}/issues', {
+            'title': f"Deploy {o['commit']} — {o['title']}"[:120],
+            'body': text + '\n\n---\nFrom: **CEO** via AI Office (deploy queue) · Assigned to: **XE**',
+            'labels': [LABEL_ROOT, ASSIGNEES['xe'], 'status:new']})
+        if st_ == 201:
+            issue = i.get('number')
+            _dir_cache['at'] = 0
+    st = load_state()
+    at = datetime.now().isoformat(timespec='seconds')
+    for r in older + [o]:
+        st['deploy_requests'].setdefault(r['commit'], {'by': who, 'at': at, 'issue': issue, 'via': o['commit']})
+    save_state(st)
+    return {'commit': o['commit'], 'issue': issue, 'text': text,
+            'covers': [r['commit'] for r in older + [o]]}, None
+
+
+@bp.route('/deploy/<commit>', methods=['POST'])
+def deploy(commit):
+    gate = _gate()
+    if gate:
+        return (jsonify({'ok': False, 'error': 'Password required.'}), 401) if request.is_json else gate
+    res, err = request_deploy(commit)
+    if request.is_json or request.headers.get('X-Requested-With') == 'fetch':
+        return (jsonify({'ok': True, **res}) if res else (jsonify({'ok': False, 'error': err}), 400))
+    return redirect(url_for('ai_office.board') + '#deploy')
+
+
+@bp.route('/deploy/<commit>/cancel', methods=['POST'])
+def deploy_cancel(commit):
+    gate = _gate()
+    if gate:
+        return gate
+    st = load_state()
+    via = (st['deploy_requests'].get(commit) or {}).get('via', commit)
+    st['deploy_requests'] = {c: r for c, r in st['deploy_requests'].items() if r.get('via') != via}
+    save_state(st)
+    return redirect(url_for('ai_office.board') + '#deploy')
 
 
 @bp.route('/note', methods=['POST'])

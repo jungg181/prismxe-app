@@ -141,6 +141,33 @@ try:
     check("XE desk holds the waiting order", "Waiting order" in t)
     check("office shows state labels", "busy" in t and "working" in t)
 
+    # ---- deploy queue ----
+    t = c.get("/ai-office/").get_data(as_text=True)
+    check("deploy queue lists the waiting order", 'id="deploy"' in t and "Copy for XE" in t and "Waiting order" in t)
+    r = c.post("/ai-office/deploy/" + c_dep, json={}, headers={"X-Requested-With": "fetch"})
+    check("deploy of an already-deployed order refused", r.status_code == 400, r.get_json())
+    r = c.post("/ai-office/deploy/" + c_ahead, json={}, headers={"X-Requested-With": "fetch"})
+    d = r.get_json()
+    check("deploy request ok", r.status_code == 200 and d["ok"] and d["covers"] == [c_ahead], d)
+    check("deploy text has the commit and the data step",
+          c_ahead in d["text"] and "git merge --ff-only " + c_ahead in d["text"] and "Run the cleanup script" in d["text"], d["text"])
+    check("no GitHub -> no issue", d["issue"] is None)
+    st = json.load(open(os.path.join(TMP, "data_ai_office.json")))
+    check("request persisted", c_ahead in st["deploy_requests"])
+    row = next(r for r in ab.order_rows() if r["commit"] == c_ahead)
+    check("order still pushed but requested", row["stage"] == "pushed" and row["deploy_request"]["by"] == "CEO")
+    t = c.get("/ai-office/").get_data(as_text=True)
+    check("board shows Requested", "Requested" in t and "1 requested by the CEO" in t)
+    xe = next(p for p in c.get("/ai-office/api/office").get_json()["staff"] if p["id"] == "xe")
+    check("3D data: XE item marked requested", xe["items"][0]["requested"] is True and xe["items"][0]["commit"] == c_ahead)
+    c.post("/ai-office/deploy/" + c_ahead + "/cancel")
+    st = json.load(open(os.path.join(TMP, "data_ai_office.json")))
+    check("cancel removes request", c_ahead not in st["deploy_requests"])
+    r = c.post("/ai-office/deploy/" + c_ahead)
+    check("form deploy redirects to the queue", r.status_code == 302 and r.headers["Location"].endswith("#deploy"))
+    r = appmod.app.test_client().post("/ai-office/deploy/" + c_ahead, json={}, headers={"X-Requested-With": "fetch"})
+    check("deploy needs password", r.status_code == 401)
+
     # ---- no git -> unknown, never crashes ----
     ab._git_cache.update(at=0.0, head=None, anc={})
     real = ab._git

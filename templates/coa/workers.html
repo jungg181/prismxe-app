@@ -1,19 +1,80 @@
 {% extends "coa/base.html" %}
 {% block title %}Workers{% endblock %}
+{% block head %}
+<style>
+.wk-top{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+.wk-top h1{margin:0}
+.wk-top .sub{color:var(--muted);margin-top:4px}
+.wk-top form{display:flex;gap:8px}
+.wk-top input[type=search]{width:280px}
+.wk-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.wk{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 16px 12px;box-shadow:var(--shadow-sm);display:flex;flex-direction:column;gap:12px;transition:border-color .15s, box-shadow .15s}
+.wk:hover{border-color:#cfd6df;box-shadow:0 6px 18px rgba(16,24,40,.07)}
+.wk.on{border-color:#a7e3d2}
+.wk-h{display:flex;gap:12px;align-items:center}
+.wk-av{flex:none;width:46px;height:46px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;color:#fff}
+.wk-n{font-weight:700;font-size:15px;line-height:1.25}
+.wk-p{color:var(--muted);font-size:12.5px}
+.wk-st{margin-left:auto;font-size:11.5px;font-weight:700;border-radius:999px;padding:4px 10px;white-space:nowrap}
+.wk-st.on{background:var(--brand-soft);color:var(--brand-strong)}
+.wk-st.on:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--brand);margin-right:6px;vertical-align:1px;animation:pl 1.8s infinite}
+@keyframes pl{50%{opacity:.35}}
+.wk-st.off{background:var(--card-2);color:var(--muted)}
+.wk-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.wk-stat{background:var(--card-2);border-radius:10px;padding:8px 10px}
+.wk-stat b{display:block;font-size:15px;font-variant-numeric:tabular-nums}
+.wk-stat span{color:var(--muted);font-size:11.5px}
+.wk-c{font-size:13px;color:var(--ink-2);display:grid;gap:3px}
+.wk-c a{color:inherit;text-decoration:none}
+.wk-c a:hover{color:var(--brand-strong)}
+.wk-c .k{color:var(--muted);display:inline-block;width:52px}
+.wk-tags{display:flex;gap:6px;flex-wrap:wrap}
+.wk-tag{font-size:11px;font-weight:600;border-radius:999px;padding:3px 8px;background:var(--card-2);color:var(--muted)}
+.wk-tag.g{background:var(--brand-soft);color:var(--brand-strong)}
+.wk-a{display:flex;gap:6px;border-top:1px solid var(--line-soft);padding-top:10px;margin-top:auto;flex-wrap:wrap}
+.wk-a .btn{font-size:12.5px;padding:6px 11px}
+.wk-a form{margin:0 0 0 auto}
+.wk-a .nb{display:inline-block;background:var(--red);color:#fff;border-radius:999px;font-size:10.5px;font-weight:700;padding:0 6px;margin-left:4px}
+.wk-empty{color:var(--muted);padding:30px;text-align:center;background:var(--card);border:1px dashed var(--line);border-radius:16px}
+</style>
+{% endblock %}
 {% block content %}
-<h1>Workers</h1>
-<p class="muted">COA workers registered by email on the clock page.</p>
-<form class="filters" method="get">
-  <input type="search" name="q" placeholder="Search name, email, phone..." value="{{ q }}">
-</form>
-<div class="table-wrap"><table class="tbl" style="table-layout:fixed">
-<colgroup><col style="width:180px"><col style="width:140px"><col><col style="width:140px"><col style="width:120px"><col style="width:160px"></colgroup>
-<tr><th>Name</th><th>Position</th><th>Email</th><th>Phone</th><th>Registered</th><th></th></tr>
-{% for w in rows %}
-<tr><td><b>{{ w.name }}</b></td><td>{{ w.position or '<span class="muted">—</span>' }}</td><td>{{ w.email }}</td><td>{{ w.phone }}</td><td class="muted small">{{ w.created_at[:10] if w.created_at }}</td><td><a class="btn small" href="{{ url_for('coa.worker_edit', wid=w.id) }}">Edit</a>
-<form method="post" action="{{ url_for('coa.worker_delete', wid=w.id) }}" style="display:inline" onsubmit="return confirm('Delete {{ w.name }}? Their timecards will stay.')"><button class="btn small" type="submit">Delete</button></form></td></tr>
+<div class="wk-top">
+  <div><h1>Workers</h1><div class="sub">{{ cards|length }} registered · {{ n_on }} on shift now</div></div>
+  <form method="get"><input type="search" name="q" placeholder="Search name, email, phone…" value="{{ q }}"><button class="btn">Search</button></form>
+</div>
+{% set palette = ['#0fa37f','#2563eb','#7c3aed','#db2777','#ea580c','#0891b2','#65a30d','#9333ea'] %}
+<div class="wk-grid">
+{% for c in cards %}{% set w = c.w %}
+  <div class="wk{{ ' on' if c.on_shift }}">
+    <div class="wk-h">
+      <div class="wk-av" style="background:{{ palette[(w.name|length) % palette|length] }}">{{ (w.name or '?')[:1]|upper }}</div>
+      <div style="min-width:0"><div class="wk-n">{{ w.name }}</div><div class="wk-p">{{ w.position or 'No position' }}{% if c.site %} · {{ c.site }}{% endif %}</div></div>
+      {% if c.on_shift %}<span class="wk-st on" title="Since {{ c.since }}">On shift</span>{% else %}<span class="wk-st off">Off</span>{% endif %}
+    </div>
+    <div class="wk-stats">
+      <div class="wk-stat"><b>{{ c.week }}</b><span>hrs this week</span></div>
+      <div class="wk-stat"><b>{{ c.cards }}</b><span>timecards</span></div>
+      <div class="wk-stat"><b style="font-size:12.5px;line-height:1.55">{{ c.last or '—' }}</b><span>last clock-in</span></div>
+    </div>
+    <div class="wk-c">
+      <div><span class="k">Email</span>{% if w.email %}<a href="mailto:{{ w.email }}">{{ w.email }}</a>{% else %}—{% endif %}</div>
+      <div><span class="k">Phone</span>{% if w.phone %}<a href="tel:{{ w.phone }}">{{ w.phone }}</a>{% else %}—{% endif %}</div>
+    </div>
+    <div class="wk-tags">
+      {% if c.app %}<span class="wk-tag g">App on phone</span>{% else %}<span class="wk-tag">No app yet</span>{% endif %}
+      {% if c.google %}<span class="wk-tag g">Google</span>{% endif %}
+      <span class="wk-tag">Since {{ (w.created_at or '')[:10] or '—' }}</span>
+    </div>
+    <div class="wk-a">
+      <a class="btn primary" href="{{ url_for('coa.timecards', worker=w.id) }}">Timecards</a>
+      <a class="btn" href="{{ url_for('coa.chat_thread', wid=w.id) }}">Chat{% if c.unread %}<span class="nb">{{ c.unread }}</span>{% endif %}</a>
+      <a class="btn" href="{{ url_for('coa.worker_edit', wid=w.id) }}">Edit</a>
+      <form method="post" action="{{ url_for('coa.worker_delete', wid=w.id) }}" onsubmit="return confirm('Delete {{ w.name }}? Their timecards will stay.')"><button class="btn danger" type="submit">Delete</button></form>
+    </div>
+  </div>
 {% else %}
-<tr><td colspan="6" class="muted">No workers registered yet.</td></tr>
+  <div class="wk-empty">No workers {{ 'match "' ~ q ~ '"' if q else 'registered yet' }}.</div>
 {% endfor %}
-</table></div>
+</div>
 {% endblock %}

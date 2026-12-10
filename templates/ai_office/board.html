@@ -1,5 +1,12 @@
 {% extends "ai_office/base.html" %}
-{% block title %}Board{% endblock %}
+{% block title %}Board<script>
+document.querySelectorAll('.copy').forEach(b => b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(b.dataset.text); b.textContent = 'Copied ✓'; }
+  catch (e) { window.prompt('Copy this for XE:', b.dataset.text); }
+  setTimeout(() => b.textContent = 'Copy for XE', 1800);
+}));
+</script>
+{% endblock %}
 {% block head %}
 <style>
 .kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
@@ -45,15 +52,70 @@
 .drow2:hover{background:#fafbfd}
 .drow2 .dt{flex:1;min-width:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .drow2 .dm{color:var(--muted);font-size:12px;white-space:nowrap}
+.dq{padding:6px 18px 12px}
+.dq-head{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:12px 0;color:var(--ink-2);font-size:13px;border-bottom:1px solid var(--line-soft);flex-wrap:wrap}
+.dq-row{display:flex;gap:14px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line-soft)}
+.dq-row.req{background:linear-gradient(90deg,#fff7e6,transparent 60%)}
+.dq-n{flex:none;width:28px;height:28px;border-radius:50%;background:var(--card-2);color:var(--muted);font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center}
+.dq-main{flex:1;min-width:0}
+.dq-t{font-weight:700}
+.dq-t code{font:12px ui-monospace,Menlo,monospace;background:var(--card-2);border-radius:6px;padding:2px 6px;color:var(--ink-2);font-weight:500;margin-left:4px}
+.dq-s{color:var(--muted);font-size:12.5px;margin-top:2px}
+.dq-data{color:#92400e}
+.dq-act{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.dq-act form{margin:0}
+.dq-foot{color:var(--muted);font-size:12.5px;padding-top:10px}
+.dq-empty{padding:16px 0;color:var(--brand-strong);font-weight:600}
 @media(max-width:900px){.staff{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:560px){.kpis{grid-template-columns:1fr}.staff{grid-template-columns:1fr}}
 </style>
+<script>
+document.querySelectorAll('.copy').forEach(b => b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(b.dataset.text); b.textContent = 'Copied ✓'; }
+  catch (e) { window.prompt('Copy this for XE:', b.dataset.text); }
+  setTimeout(() => b.textContent = 'Copy for XE', 1800);
+}));
+</script>
 {% endblock %}
 {% block content %}
 <h1>AI team board</h1>
 <p class="sub">Every order the Builder sends, and where it stands: pushed → deployed (read from the server itself) → verified.</p>
 
-<div class="sec" style="margin-top:4px">Directives from the CEO</div>
+<div class="sec" id="deploy" style="margin-top:4px">Deploy queue — waiting for XE</div>
+<div class="card dq">
+  {% if waiting %}
+  <div class="dq-head">
+    <span>{{ waiting|length }} order{{ '' if waiting|length == 1 else 's' }} pushed but not on the live site yet. Press <b>Deploy</b> to send XE the go-ahead. Deploying one also brings the older ones above it.</span>
+    {% set last = waiting[-1] %}
+    {% if not last.deploy_request %}<form method="post" action="{{ url_for('ai_office.deploy', commit=last.commit) }}"><button class="btn primary">Deploy all {{ waiting|length }}</button></form>{% endif %}
+  </div>
+  {% for o in waiting %}
+  <div class="dq-row{{ ' req' if o.deploy_request }}">
+    <div class="dq-n">{{ loop.index }}</div>
+    <div class="dq-main">
+      <div class="dq-t">{{ o.title }} <code>{{ o.commit }}</code></div>
+      <div class="dq-s">pushed {{ o.pushed_at|ago }}{% if o.covers_older %} · also deploys the {{ o.covers_older }} above{% endif %}{% if o.data_steps %} · <span class="dq-data">data step: {{ o.data_steps }}</span>{% endif %}</div>
+    </div>
+    <div class="dq-act">
+      {% if o.deploy_request %}
+        <span class="pill p-in-progress">Requested {{ o.deploy_request.at|ago }}</span>
+        {% if o.deploy_request.issue %}<a class="btn ghost" href="{{ url_for('ai_office.directive', number=o.deploy_request.issue) }}">Thread</a>{% endif %}
+        <button type="button" class="btn ghost copy" data-text="{{ o.deploy_text }}">Copy for XE</button>
+        <form method="post" action="{{ url_for('ai_office.deploy_cancel', commit=o.commit) }}"><button class="btn ghost">Cancel</button></form>
+      {% else %}
+        <button type="button" class="btn ghost copy" data-text="{{ o.deploy_text }}">Copy for XE</button>
+        <form method="post" action="{{ url_for('ai_office.deploy', commit=o.commit) }}"><button class="btn primary">Deploy{{ ' up to here' if o.covers_older }}</button></form>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+  <div class="dq-foot">{% if connected %}XE gets each request as a directive (forwarded to info@ by the Builder within the hour).{% else %}Connect GitHub on Settings so requests reach XE automatically.{% endif %} For an instant deploy, press <b>Copy for XE</b> and paste it in XE's chat.</div>
+  {% else %}
+  <div class="dq-empty">✓ Nothing waiting — the live site has every pushed order.</div>
+  {% endif %}
+</div>
+
+<div class="sec">Directives from the CEO</div>
 <div class="card dir">
   {% if connected %}
   <form method="post" action="{{ url_for('ai_office.new_directive') }}" class="dform">
@@ -142,4 +204,11 @@
   {% for n in notes %}<div class="note"><b>{{ n.by }}</b>{{ n.text }}<time>{{ n.at|ago }}</time></div>
   {% else %}<div class="note" style="color:var(--muted)">No notes yet.</div>{% endfor %}
 </div>
+<script>
+document.querySelectorAll('.copy').forEach(b => b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(b.dataset.text); b.textContent = 'Copied ✓'; }
+  catch (e) { window.prompt('Copy this for XE:', b.dataset.text); }
+  setTimeout(() => b.textContent = 'Copy for XE', 1800);
+}));
+</script>
 {% endblock %}
