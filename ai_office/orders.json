@@ -227,6 +227,19 @@
         "test_eyepatrol_admin_edit.py"
       ],
       "data_steps": "None. Edits happen only when the CEO changes a time or a guard in the admin."
+    },
+    {
+      "commit": "5ed7d7b",
+      "title": "EyePatrol: Switch user removed",
+      "pushed_at": "2026-12-10T05:20:00-07:00",
+      "by": "builder",
+      "summary": "'Switch user' link removed from the clock page and 'Not you?' from checkpoint scan pages; the guard's name still shows.",
+      "files": [
+        "templates/eyepatrol/clock.html",
+        "templates/eyepatrol/checkpoint.html",
+        "test_eyepatrol_checkpoints.py"
+      ],
+      "data_steps": ""
     }
   ]
 }
