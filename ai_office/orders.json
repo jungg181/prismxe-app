@@ -197,6 +197,21 @@
         "app.py"
       ],
       "data_steps": "None. A custom 'Patrol COA' link in portal_config.json (live data) is left for the CEO to rename or remove on /manage."
+    },
+    {
+      "commit": "8b5144e",
+      "title": "EyePatrol sign-up: name + phone + email; admin link removed",
+      "pushed_at": "2026-12-10T05:08:00-07:00",
+      "by": "builder",
+      "summary": "First-time registration asks name, phone and email and saves the guard right away; phone shown on admin Guards list; ADMIN / PAYROLL link removed from the clock page.",
+      "files": [
+        "eyepatrol_bp.py",
+        "templates/eyepatrol/clock.html",
+        "templates/eyepatrol/checkpoint.html",
+        "templates/eyepatrol/admin.html",
+        "test_eyepatrol_checkpoints.py"
+      ],
+      "data_steps": "None. Guards already registered keep working; phone is filled when they register again or are added by admin."
     }
   ]
 }
