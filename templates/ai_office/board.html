@@ -33,6 +33,18 @@
 .notes textarea{flex:1;max-width:none;min-width:220px;height:40px;resize:vertical}
 .note{border-top:1px solid var(--line-soft);padding:8px 0;font-size:13px}
 .note b{margin-right:6px}.note time{color:var(--muted);font-size:12px;margin-left:6px}
+.dir{padding:16px 18px}
+.dform textarea{width:100%;max-width:none;height:72px;resize:vertical}
+.drow{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}
+.drow label{font-size:13px;font-weight:600;color:var(--ink-2)}
+.drow .btn{margin-left:auto}
+.dsetup{color:var(--muted);font-size:13px}
+.dsetup a{color:var(--brand-strong);font-weight:600}
+.dlist{margin-top:14px;border-top:1px solid var(--line-soft)}
+.drow2{display:flex;align-items:center;gap:10px;padding:10px 2px;border-bottom:1px solid var(--line-soft);text-decoration:none}
+.drow2:hover{background:#fafbfd}
+.drow2 .dt{flex:1;min-width:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.drow2 .dm{color:var(--muted);font-size:12px;white-space:nowrap}
 @media(max-width:900px){.staff{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:560px){.kpis{grid-template-columns:1fr}.staff{grid-template-columns:1fr}}
 </style>
@@ -41,7 +53,37 @@
 <h1>AI team board</h1>
 <p class="sub">Every order the Builder sends, and where it stands: pushed → deployed (read from the server itself) → verified.</p>
 
-<div class="kpis">
+<div class="sec" style="margin-top:4px">Directives from the CEO</div>
+<div class="card dir">
+  {% if connected %}
+  <form method="post" action="{{ url_for('ai_office.new_directive') }}" class="dform">
+    <textarea name="text" placeholder="What should the team do? e.g. Make the COA worker app bright too" maxlength="4000" required></textarea>
+    <div class="drow">
+      <label for="asg">Assign to</label>
+      <select id="asg" name="assignee"><option value="builder">Builder — build / change the app</option><option value="xe">XE — deploy / server</option></select>
+      <button class="btn primary">Send directive</button>
+    </div>
+  </form>
+  {% else %}
+  <div class="dsetup">To send directives from here, connect GitHub once on the <a href="{{ url_for('ai_office.settings') }}">Settings</a> tab.</div>
+  {% endif %}
+  {% if dirs %}
+  <div class="dlist">
+    {% for d in dirs[:12] %}
+    <a class="drow2" href="{{ url_for('ai_office.directive', number=d.number) }}">
+      <span class="pill p-{{ d.status }}">{{ {'new':'Sent','needs-ceo':'Needs your answer','in-progress':'In progress','done':'Done'}[d.status] }}</span>
+      <span class="dt">{{ d.title }}</span>
+      <span class="pill p-{{ d.assignee }}">{{ 'Builder' if d.assignee == 'builder' else 'XE' }}</span>
+      <span class="dm">{% if d.comments %}💬 {{ d.comments }} · {% endif %}{{ d.updated_at|ago }}</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% elif connected and dirs is none %}
+  <div class="dsetup">Could not reach GitHub right now — try again in a minute.</div>
+  {% endif %}
+</div>
+
+<div class="kpis" style="margin-top:22px">
   <div class="card kpi k1"><b>{{ counts.pushed }}</b><span>waiting for XE to deploy</span></div>
   <div class="card kpi k2"><b>{{ counts.deployed }}</b><span>deployed — waiting to be verified</span></div>
   <div class="card kpi k3"><b>{{ counts.verified }}</b><span>verified live</span></div>

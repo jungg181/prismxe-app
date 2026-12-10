@@ -40,6 +40,7 @@
 .sticky{background:#fef3c7;border:1px solid #fde68a;color:#78350f;border-radius:4px;padding:5px 8px;font-size:11.5px;max-width:200px;
   box-shadow:0 2px 3px rgba(120,53,15,.12);transform:rotate(-1.5deg);text-decoration:none}
 .sticky:nth-child(2n){transform:rotate(1.5deg);background:#e0f2fe;border-color:#bae6fd;color:#0c4a6e}
+.sticky.dirnote{background:#fce7f3;border-color:#fbcfe8;color:#9d174d;transform:rotate(1deg)}
 .sticky code{font:10.5px ui-monospace,Menlo,monospace;opacity:.75}
 .legend{display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:12.5px;margin-top:14px}
 .flow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:18px;font-size:13px;color:var(--ink-2)}
@@ -88,6 +89,9 @@
       <div class="table"><div class="mon"><i></i><i></i><i></i></div></div>
       <div class="nameplate"><b>{{ p.name }}</b><span>{{ p.title }}</span><br><span class="state">{{ st }}</span></div>
       <div class="notes">
+        {% for d in (dirs or []) if d.status in ['new','in-progress','needs-ceo'] and ((p.id == 'ceo' and d.status == 'needs-ceo') or (p.id == d.assignee and d.status != 'needs-ceo')) %}
+        {% if loop.index <= 3 %}<a class="sticky dirnote" href="{{ url_for('ai_office.directive', number=d.number) }}" title="{{ d.text }}">📌 {{ d.title[:36] }}{% if d.title|length > 36 %}…{% endif %}</a>{% endif %}
+        {% endfor %}
         {% set held = by_stage['pushed'] if p.id == 'xe' else (by_stage['deployed'] if p.id == 'checker' else []) %}
         {% for o in held[:4] %}<a class="sticky" href="{{ url_for('ai_office.board') }}" title="{{ o.summary }}">{{ o.title[:38] }}{% if o.title|length > 38 %}…{% endif %} <code>{{ o.commit }}</code></a>{% endfor %}
         {% if held|length > 4 %}<span class="sticky">+{{ held|length - 4 }} more</span>{% endif %}
@@ -100,6 +104,6 @@
 <div class="flow">
   <span class="f">CEO gives the work</span>→<span class="f">Builder builds + sends the order</span>→<span class="f">XE deploys</span>→<span class="f">Checker verifies live</span>→<span class="f">Done</span>
 </div>
-<div class="legend"><span>● green = working</span><span>● amber = has work waiting</span><span>● grey = idle</span><span>Updates every minute.</span></div>
+<div class="legend"><span>● green = working</span><span>● amber = has work waiting</span><span>● grey = idle</span><span>📌 pink note = directive from the CEO</span><span>Updates every minute.</span></div>
 <script>setTimeout(() => location.reload(), 60000);</script>
 {% endblock %}

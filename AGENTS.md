@@ -53,6 +53,31 @@ This repo is a live production app (app.prismxe.com). Two AI agents work on it:
   board shows deploy status as "unknown". `/ai-office/api/status` returns
   only the running commit, for the scheduled Checker.
 
+## 4a. CEO directives (AI Office → GitHub issues)
+
+- The CEO sends directives from /ai-office/. Each one is a GitHub issue in
+  this repo labelled `ceo-directive`, `to-builder` or `to-xe`, and one
+  `status:*` label: `status:new` → `status:in-progress` →
+  (`status:needs-ceo` while waiting for an answer) → `status:done` (closed).
+- Agents answer in the issue comments, starting with their name in bold:
+  `**Builder**: …`, `**XE**: …`, `**Checker**: …`. The board shows the thread;
+  the CEO replies there (`**CEO** (via AI Office): …`), which moves a
+  `status:needs-ceo` directive back to `status:new`.
+- Builder (scheduled, hourly): take `to-builder` + `status:new` directives.
+  Clear one-line instructions → build directly. Anything ambiguous → comment
+  the restated shape, set `status:needs-ceo`, and wait for "맞아". Never run
+  destructive data changes from a directive without an explicit CEO yes.
+  When pushed: comment the commit + what changed, send the [AI 팀 발주]
+  email, log the order, set `status:done` and close.
+- `to-xe` directives: the Builder forwards them to info@prismxe.com as
+  "[CEO 지시 → XE] #<n> <title>", comments that it was forwarded, and sets
+  `status:in-progress`. When XE's reply arrives, the Builder copies it into
+  the issue as `**XE**: …` and closes it.
+- The server's GitHub token (fine-grained, this repo only, Issues
+  read/write) is entered by the CEO on /ai-office/settings and stored only
+  in `secret_ai_office.json` on the server. Never put it in code, git,
+  chat, or email.
+
 ## 5. Data safety
 
 - All app data must persist and never be deleted. Back up live data before

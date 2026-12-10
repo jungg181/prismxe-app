@@ -42,6 +42,11 @@ h1{font-size:22px;margin:0 0 4px;letter-spacing:-.01em}
 .s-working .dot{background:var(--brand)}
 .s-busy .dot,.s-waiting .dot{background:#f59e0b}
 .s-unknown .dot{background:var(--red)}
+.pill{display:inline-block;font-size:11.5px;font-weight:700;border-radius:999px;padding:3px 9px;white-space:nowrap}
+.p-new{background:#eef1f5;color:#374151}.p-needs-ceo{background:#fee2e2;color:#b91c1c}
+.p-in-progress{background:#fff7e6;color:#b45309}.p-done{background:var(--brand-soft);color:var(--brand-strong)}
+.p-builder{background:var(--brand-soft);color:var(--brand-strong)}.p-xe{background:var(--blue-soft);color:var(--blue)}
+select{font:inherit;color:var(--ink);background:#fff;border:1px solid #d5dbe4;border-radius:8px;padding:9px 11px;max-width:280px}
 input,textarea{font:inherit;color:var(--ink);background:#fff;border:1px solid #d5dbe4;border-radius:8px;padding:9px 11px;max-width:280px}
 input::placeholder,textarea::placeholder{color:rgba(17,24,39,.32)}
 input:focus,textarea:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px rgba(15,163,127,.2)}
@@ -55,6 +60,7 @@ input:focus,textarea:focus{outline:none;border-color:var(--brand);box-shadow:0 0
   <nav class="tabs">
     <a href="{{ url_for('ai_office.board') }}" class="{{ 'on' if view=='board' }}">Board</a>
     <a href="{{ url_for('ai_office.office') }}" class="{{ 'on' if view=='office' }}">Office</a>
+    <a href="{{ url_for('ai_office.settings') }}" class="{{ 'on' if view=='settings' }}">Settings</a>
   </nav>
   <span class="head-chip" title="Commit the server is running">Server running <b>{{ head[:7] if head else 'unknown' }}</b></span>
   <a class="portal" href="/">Portal ↗</a>

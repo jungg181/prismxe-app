@@ -1,0 +1,39 @@
+{% extends "ai_office/base.html" %}
+{% block title %}Settings{% endblock %}
+{% block head %}
+<style>
+.set{padding:20px 22px;max-width:720px}
+.set ol{padding-left:20px;margin:8px 0 16px}.set li{margin:5px 0}
+.set code{background:var(--card-2);border-radius:5px;padding:1px 6px;font-size:12.5px}
+.ok{background:var(--brand-soft);color:var(--brand-strong);border:1px solid #a7e3d2;border-radius:10px;padding:10px 12px;margin-bottom:14px}
+.bad{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;border-radius:10px;padding:10px 12px;margin-bottom:14px}
+.tok{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tok input{width:280px}
+</style>
+{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+<p class="sub">Connect GitHub so directives you send here reach the AI team.</p>
+<div class="card set">
+  {% if msg %}<div class="{{ 'ok' if ok else 'bad' }}">{{ msg }}</div>{% endif %}
+  {% if connected %}
+    <p><b>GitHub: connected</b> to <code>{{ repo }}</code>. Directives become issues there; the Builder answers in them.</p>
+    <form method="post"><input type="hidden" name="disconnect" value="1"><button class="btn">Disconnect</button></form>
+  {% else %}
+    <p><b>GitHub: not connected.</b> One-time setup (about 2 minutes):</p>
+    <ol>
+      <li>On github.com (signed in as <b>jungg181</b>): <b>Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token</b>.</li>
+      <li>Name: <code>AI Office</code>. Expiration: your choice (e.g. 1 year).</li>
+      <li>Repository access: <b>Only select repositories → {{ repo.split('/')[1] }}</b>.</li>
+      <li>Permissions → Repository permissions → <b>Issues: Read and write</b>. Nothing else.</li>
+      <li>Generate, copy the token, paste it below and press Connect.</li>
+    </ol>
+    <form method="post" class="tok">
+      <label for="tk" style="font-weight:600;font-size:13px">Token</label>
+      <input id="tk" type="password" name="token" placeholder="github_pat_…" autocomplete="off" required>
+      <button class="btn primary">Connect</button>
+    </form>
+    <p class="sub" style="margin:12px 0 0;font-size:12.5px">The token is stored only on this server, never shown again, and not included in Drive backups. Don't paste it into chat or email.</p>
+  {% endif %}
+</div>
+{% endblock %}

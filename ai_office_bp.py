@@ -194,8 +194,21 @@ def _common():
     head = running_head()
     counts = {k: sum(1 for r in rows if r['stage'] == k)
               for k in ('pushed', 'deployed', 'verified', 'unknown')}
-    return {'rows': rows, 'staff': load_roster(), 'status': staff_status(rows),
-            'head': head, 'counts': counts,
+    dirs = directives()
+    status = staff_status(rows)
+    if dirs:
+        open_b = [d for d in dirs if d['assignee'] == 'builder' and d['status'] in ('new', 'in-progress')]
+        open_x = [d for d in dirs if d['assignee'] == 'xe' and d['status'] in ('new', 'in-progress')]
+        need = [d for d in dirs if d['status'] == 'needs-ceo']
+        if open_b:
+            status['builder'] = {'state': 'working', 'line': f"{len(open_b)} directive{'s' if len(open_b) != 1 else ''} from the CEO"}
+        if open_x and status['xe']['state'] == 'idle':
+            status['xe'] = {'state': 'busy', 'line': f"{len(open_x)} directive{'s' if len(open_x) != 1 else ''} from the CEO"}
+        if need:
+            status['ceo'] = {'state': 'waiting', 'line': f"{len(need)} question{'s' if len(need) != 1 else ''} waiting for you"}
+    return {'rows': rows, 'staff': load_roster(), 'status': status,
+            'head': head, 'counts': counts, 'dirs': dirs,
+            'connected': bool(get_token()),
             'notes': list(reversed(load_state()['notes']))[:20]}
 
 
@@ -255,6 +268,225 @@ def api_status():
     scheduled Checker to confirm a deploy without the portal password."""
     head = running_head()
     return jsonify({'head': head, 'head_short': head[:7] if head else None})
+
+
+# ================= CEO DIRECTIVES (GitHub Issues as the channel) =========
+# The CEO writes a directive on the board; the server opens a GitHub issue
+# in the app repo (labels: ceo-directive, to-builder|to-xe, status:*). The
+# Builder's scheduled run reads those issues, works, and answers in the
+# issue comments, which the board shows as a thread. The GitHub token
+# (fine-grained, this repo, Issues read/write) is typed by the CEO into
+# /ai-office/settings and kept ONLY in secret_ai_office.json on the server
+# (not in git, not in the Drive backups, never shown again).
+
+import urllib.request
+import urllib.error
+
+SECRET_PATH = os.path.join(BASE_DIR, 'secret_ai_office.json')
+REPO = os.environ.get('AI_OFFICE_REPO', 'jungg181/prismxe-app')
+LABEL_ROOT = 'ceo-directive'
+ASSIGNEES = {'builder': 'to-builder', 'xe': 'to-xe'}
+STATUSES = ['status:new', 'status:needs-ceo', 'status:in-progress', 'status:done']
+LABEL_COLORS = {'ceo-directive': 'f59e0b', 'to-builder': '0fa37f', 'to-xe': '2563eb',
+                'status:new': 'e5e7eb', 'status:needs-ceo': 'fca5a5',
+                'status:in-progress': 'fde68a', 'status:done': 'a7f3d0'}
+_dir_cache = {'at': 0.0, 'rows': None}
+DIR_TTL = 20
+
+
+def get_token():
+    return (_read_json(SECRET_PATH, {}).get('github_token') or '').strip()
+
+
+def _save_token(tok):
+    tmp = SECRET_PATH + '.tmp'
+    with open(tmp, 'w') as f:
+        json.dump({'github_token': tok, 'saved_at': datetime.now().isoformat(timespec='seconds')}, f)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, SECRET_PATH)
+
+
+def gh(method, path, body=None, token=None):
+    """Tiny GitHub REST client. Returns (status, json-or-None)."""
+    tok = token or get_token()
+    if not tok:
+        return 0, None
+    req = urllib.request.Request(
+        'https://api.github.com' + path, method=method,
+        data=json.dumps(body).encode('utf-8') if body is not None else None,
+        headers={'Authorization': 'Bearer ' + tok,
+                 'Accept': 'application/vnd.github+json',
+                 'X-GitHub-Api-Version': '2022-11-28',
+                 'User-Agent': 'prismxe-ai-office',
+                 'Content-Type': 'application/json'})
+    try:
+        with urllib.request.urlopen(req, timeout=12) as r:
+            raw = r.read().decode('utf-8')
+            return r.status, (json.loads(raw) if raw else None)
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read().decode('utf-8') or 'null')
+        except Exception:  # noqa: BLE001
+            return e.code, None
+    except Exception:  # noqa: BLE001
+        return -1, None
+
+
+def _ensure_labels(token=None):
+    for name, color in LABEL_COLORS.items():
+        gh('POST', f'/repos/{REPO}/labels', {'name': name, 'color': color}, token=token)
+
+
+def _issue_to_row(i):
+    names = [l.get('name') for l in (i.get('labels') or [])]
+    assignee = next((k for k, v in ASSIGNEES.items() if v in names), 'builder')
+    if i.get('state') == 'closed':
+        status = 'done'
+    else:
+        status = next((n.split(':', 1)[1] for n in names if n in STATUSES), 'new')
+    body = i.get('body') or ''
+    text = body.split('\n---', 1)[0].strip()
+    return {'number': i.get('number'), 'title': i.get('title') or '',
+            'text': text, 'assignee': assignee, 'status': status,
+            'created_at': (i.get('created_at') or '').replace('Z', '+00:00'),
+            'updated_at': (i.get('updated_at') or '').replace('Z', '+00:00'),
+            'comments': i.get('comments') or 0, 'url': i.get('html_url')}
+
+
+def directives(force=False):
+    """Recent directives, newest first. None when GitHub isn't connected
+    or can't be reached."""
+    if not get_token():
+        return None
+    with _lock:
+        if not force and _dir_cache['rows'] is not None and time.time() - _dir_cache['at'] < DIR_TTL:
+            return _dir_cache['rows']
+    st, data = gh('GET', f'/repos/{REPO}/issues?labels={LABEL_ROOT}&state=all&per_page=40&sort=created&direction=desc')
+    rows = [_issue_to_row(i) for i in data] if st == 200 and isinstance(data, list) else None
+    with _lock:
+        _dir_cache.update(at=time.time(), rows=rows)
+    return rows
+
+
+def _set_status(number, status):
+    st, i = gh('GET', f'/repos/{REPO}/issues/{number}')
+    if st != 200:
+        return False
+    names = [l.get('name') for l in (i.get('labels') or []) if l.get('name') not in STATUSES]
+    names.append('status:' + status)
+    st, _ = gh('PUT', f'/repos/{REPO}/issues/{number}/labels', {'labels': names})
+    return st == 200
+
+
+@bp.route('/directive', methods=['POST'])
+def new_directive():
+    gate = _gate()
+    if gate:
+        return gate
+    text = (request.form.get('text') or '').strip()[:4000]
+    who = request.form.get('assignee') if request.form.get('assignee') in ASSIGNEES else 'builder'
+    if not text:
+        return redirect(url_for('ai_office.board'))
+    title = (request.form.get('title') or '').strip()[:90] or (text.splitlines()[0][:80])
+    body = (text + '\n\n---\nFrom: **CEO** via AI Office · Assigned to: **'
+            + ('Builder' if who == 'builder' else 'XE') + '**\n'
+            + 'Agents: reply in comments starting with your name (e.g. "**Builder**: ..."). '
+            'Follow AGENTS.md. Ask before anything ambiguous or destructive.')
+    st, i = gh('POST', f'/repos/{REPO}/issues',
+               {'title': title, 'body': body,
+                'labels': [LABEL_ROOT, ASSIGNEES[who], 'status:new']})
+    if st != 201:
+        return render_template('ai_office/error.html', view='board', head=running_head(),
+                               msg=f'GitHub did not accept the directive (HTTP {st}). '
+                                   'Check the token on the Settings tab.'), 502
+    _dir_cache['at'] = 0
+    return redirect(url_for('ai_office.directive', number=i['number']))
+
+
+@bp.route('/d/<int:number>')
+def directive(number):
+    gate = _gate()
+    if gate:
+        return gate
+    st, i = gh('GET', f'/repos/{REPO}/issues/{number}')
+    if st != 200 or not i or LABEL_ROOT not in [l.get('name') for l in i.get('labels') or []]:
+        abort(404)
+    st, comments = gh('GET', f'/repos/{REPO}/issues/{number}/comments?per_page=100')
+    thread = []
+    for c in (comments if st == 200 and isinstance(comments, list) else []):
+        body = (c.get('body') or '').strip()
+        who = 'Builder' if body.startswith('**Builder**') else (
+            'XE' if body.startswith('**XE**') else (
+                'Checker' if body.startswith('**Checker**') else (
+                    'CEO' if body.startswith('**CEO**') else (c.get('user') or {}).get('login', '?'))))
+        text = body.split(':', 1)[1].strip() if body.startswith('**') and ':' in body[:40] else body
+        thread.append({'who': who, 'text': text,
+                       'at': (c.get('created_at') or '').replace('Z', '+00:00')})
+    return render_template('ai_office/directive.html', view='board', head=running_head(),
+                           d=_issue_to_row(i), thread=thread)
+
+
+@bp.route('/d/<int:number>/reply', methods=['POST'])
+def directive_reply(number):
+    gate = _gate()
+    if gate:
+        return gate
+    text = (request.form.get('text') or '').strip()[:4000]
+    if text:
+        gh('POST', f'/repos/{REPO}/issues/{number}/comments',
+           {'body': '**CEO** (via AI Office): ' + text})
+        # An answer hands the directive back to the agent.
+        cur = next((r for r in (directives(force=True) or []) if r['number'] == number), None)
+        if cur and cur['status'] == 'needs-ceo':
+            _set_status(number, 'new')
+        _dir_cache['at'] = 0
+    return redirect(url_for('ai_office.directive', number=number))
+
+
+@bp.route('/d/<int:number>/close', methods=['POST'])
+def directive_close(number):
+    gate = _gate()
+    if gate:
+        return gate
+    reopen = request.form.get('reopen') == '1'
+    _set_status(number, 'new' if reopen else 'done')
+    gh('PATCH', f'/repos/{REPO}/issues/{number}', {'state': 'open' if reopen else 'closed'})
+    _dir_cache['at'] = 0
+    return redirect(url_for('ai_office.directive', number=number))
+
+
+@bp.route('/settings', methods=['GET', 'POST'])
+def settings():
+    gate = _gate()
+    if gate:
+        return gate
+    msg, ok = None, None
+    if request.method == 'POST':
+        if request.form.get('disconnect') == '1':
+            try:
+                os.remove(SECRET_PATH)
+            except FileNotFoundError:
+                pass
+            msg, ok = 'GitHub disconnected.', True
+        else:
+            tok = (request.form.get('token') or '').strip()
+            st, repo = gh('GET', f'/repos/{REPO}', token=tok) if tok else (0, None)
+            if st != 200:
+                msg, ok = (f'That token could not open {REPO} (HTTP {st}). '
+                           'Check it is for this repository with Issues: Read and write.'), False
+            else:
+                # Probe write access the safe way: creating labels needs Issues write.
+                _ensure_labels(token=tok)
+                lst, _l = gh('GET', f'/repos/{REPO}/labels/{LABEL_ROOT}', token=tok)
+                if lst != 200:
+                    msg, ok = ('The token can read the repository but cannot create labels. '
+                               'Give it Issues: Read and write.'), False
+                else:
+                    _save_token(tok)
+                    _dir_cache['at'] = 0
+                    msg, ok = 'Connected. Directives now go to GitHub issues.', True
+    return render_template('ai_office/settings.html', view='settings', head=running_head(),
+                           connected=bool(get_token()), repo=REPO, msg=msg, ok=ok)
 
 
 @bp.app_template_filter('ago')
