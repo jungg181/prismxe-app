@@ -115,6 +115,19 @@
         "test_ai_office*.py"
       ],
       "data_steps": ""
+    },
+    {
+      "commit": "e98d718",
+      "title": "COA timecards — Arizona time + quick inline time edits",
+      "pushed_at": "2026-12-10T03:25:00-07:00",
+      "by": "builder",
+      "summary": "Punches stored in Arizona time (were 7h ahead, server UTC). Date / In / Out editable right in the Timecards list with autosave, night shifts, re-approval and edit history.",
+      "files": [
+        "coa_bp.py",
+        "templates/coa/timecards.html",
+        "test_coa_timecard_times.py"
+      ],
+      "data_steps": "None. Existing times are not rewritten — the CEO fixes the few wrong ones in the list."
     }
   ]
 }
