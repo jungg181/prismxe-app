@@ -78,7 +78,7 @@
       </div>
       <div id="clockwarn" class="warn hidden">You are not clocked in. <a href="{{ url_for('eyepatrol.clock') }}">Open the clock →</a></div>
     </div>
-    <div class="foot"><span id="who"></span> · <a href="#" onclick="switchUser();return false">Not you?</a></div>
+    <div class="foot"><span id="who"></span></div>
   {% endif %}
 </div>
 {% if cp %}
@@ -133,7 +133,6 @@ function register(){
   localStorage.setItem(LS_KEY, JSON.stringify({name:n, phone:p, email:e}));
   record();
 }
-function switchUser(){ localStorage.removeItem(LS_KEY); location.reload(); }
 if(ident()) record(); else { $('reg').classList.remove('hidden'); $('who').textContent = 'Not registered'; }
 </script>
 {% endif %}

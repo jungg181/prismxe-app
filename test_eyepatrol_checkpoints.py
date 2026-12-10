@@ -188,6 +188,7 @@ try:
           and sum(1 for w in D["workers"] if w["email"].lower() == "old@x.com") == 1)
     html = c.get("/eyepatrol/").data
     check("clock has phone field", b'id="reg-phone"' in html and b'id="reg-email"' in html and b'id="reg-name"' in html)
+    check("no switch user", b"Switch user" not in html and b"switch-link" not in html)
     check("clock has no admin/payroll link", b"ADMIN / PAYROLL" not in html and b"/eyepatrol/admin" not in html)
     r = c.get("/eyepatrol/admin")
     check("admin shows phone", b"(480) 555-0123" in r.data and b"tel:4805550123" in r.data)

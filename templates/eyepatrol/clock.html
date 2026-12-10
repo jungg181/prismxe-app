@@ -132,7 +132,7 @@
 
   <!-- main -->
   <div id="main-app" class="hidden">
-    <div class="who">👤 <b id="head-name"></b> · <a href="#" id="switch-link">Switch user</a></div>
+    <div class="who">👤 <b id="head-name"></b></div>
 
     <div class="card">
       <div class="status">
@@ -328,13 +328,6 @@ function showMain(){
   refreshStatus();
 }
 
-document.getElementById('switch-link').addEventListener('click', function(e){
-  e.preventDefault();
-  if (confirm('Switch user on this phone?')) {
-    localStorage.removeItem(LS_KEY);
-    location.reload();
-  }
-});
 
 showMain();
 </script>
