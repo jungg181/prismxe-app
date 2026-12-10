@@ -254,6 +254,17 @@
         "test_eyepatrol_backup.py"
       ],
       "data_steps": "None. New 'alerts' list added to data_eyepatrol.json on first save."
+    },
+    {
+      "commit": "b257ab0",
+      "title": "Portal: Render links removed",
+      "pushed_at": "2026-12-10T05:26:00-07:00",
+      "by": "builder",
+      "summary": "Removed the two onrender.com standalone links (Construction Manager, Patrol Timetable) from the portal.",
+      "files": [
+        "apps_registry.json"
+      ],
+      "data_steps": "CEO suspends the Render services in the Render dashboard."
     }
   ]
 }
