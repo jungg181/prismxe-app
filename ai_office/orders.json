@@ -240,6 +240,20 @@
         "test_eyepatrol_checkpoints.py"
       ],
       "data_steps": ""
+    },
+    {
+      "commit": "3814509",
+      "title": "EyePatrol CALL BACKUP alerts",
+      "pushed_at": "2026-12-10T05:23:00-07:00",
+      "by": "builder",
+      "summary": "Guard taps CALL BACKUP: alert with reason, note and GPS shows on other guards' pages (I'm coming, map, call) and on admin pages; group text + 911 shortcuts.",
+      "files": [
+        "eyepatrol_bp.py",
+        "templates/eyepatrol/clock.html",
+        "templates/eyepatrol/_admin_nav.html",
+        "test_eyepatrol_backup.py"
+      ],
+      "data_steps": "None. New 'alerts' list added to data_eyepatrol.json on first save."
     }
   ]
 }
