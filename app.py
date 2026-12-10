@@ -81,14 +81,14 @@ BLUEPRINT_APPS = {
     "coa": {"name": "COA Dashboard", "icon": "📊",
             "desc": "Cleaners of America · timecards, workers, sites, chat",
             "company": "COA", "company_icon": "🧹"},
-    "patrol_coa": {"name": "Patrol COA", "icon": "📋",
-                   "desc": "COA patrol board",
-                   "company": "COA", "company_icon": "🧹"},
+    # /patrol-coa/ pages redirect to EyePatrol since 2026-12-10 (merged);
+    # the blueprint stays registered for its data, API and Android app.
+    "patrol_coa": {"skip": True},
     "bible": {"name": "Bible", "icon": "📖",
               "desc": "Bible reading (성경일독)",
               "company": "Tools", "company_icon": "🔧"},
     "eyepatrol": {"name": "EyePatrol", "icon": "👁️",
-                  "desc": "LGES site security patrol — clock in / out, live locations, weekly payroll",
+                  "desc": "LGES site security — QR checkpoint rounds, clock in / out, live locations, payroll",
                   "company": "EyePatrol", "company_icon": "👁️"},
     "ai_office": {"name": "AI Office", "icon": "🤖",
                   "desc": "AI team board — orders pushed / deployed / verified, virtual office",
@@ -282,6 +282,15 @@ def qr_codes():
         bp = inst.get("bp")
         prefix = (bp.url_prefix if bp is not None else "") or ""
         name = inst.get("company_display_name") or inst.get("company_id")
+        if inst.get("company_id") == "coa":
+            # COA patrol is merged into EyePatrol (2026-12-10).
+            codes.append({
+                "title": "EyePatrol — Clock",
+                "url": base + "/eyepatrol/",
+                "img": "/eyepatrol/qr.png",
+                "note": "EyePatrol guards clock in / out. Checkpoint "
+                        "stickers print from EyePatrol admin → Checkpoints."})
+            continue
         codes.append({
             "title": name + " Patrol — Clock",
             "url": base + prefix + "/patrol-clock",
