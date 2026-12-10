@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070d1f">
+<title>EyePatrol — {{ cp.name if cp else 'Checkpoint' }}</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  :root{--line:rgba(148,184,255,.16);--txt:#eef3ff;--muted:#93a5c9;--cyan:#38e1ff;--green:#22c55e;--red:#f43f5e}
+  body{font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;color:var(--txt);min-height:100vh;
+    background:radial-gradient(900px 500px at 85% -10%, rgba(56,225,255,.16), transparent 60%),
+    linear-gradient(160deg,#0a1330 0%,#070d1f 55%,#05080f 100%);background-attachment:fixed}
+  .wrap{max-width:480px;margin:0 auto;padding:26px 18px 34px;text-align:center}
+  .top{font-size:.78rem;letter-spacing:.24em;color:var(--muted);font-weight:700}
+  .top b{color:var(--cyan)}
+  .no{font-size:4.2rem;font-weight:900;line-height:1;margin-top:18px;font-variant-numeric:tabular-nums;letter-spacing:.02em}
+  .nm{font-size:1.3rem;font-weight:700;margin-top:6px}
+  .card{background:rgba(255,255,255,.055);border:1px solid var(--line);border-radius:18px;padding:18px;margin-top:18px;text-align:left}
+  label{display:block;margin:10px 0;font-size:.9rem;color:var(--muted)}
+  input{width:100%;margin-top:6px;padding:13px 14px;font-size:1rem;border-radius:12px;border:1px solid var(--line);
+    background:rgba(3,8,20,.65);color:var(--txt);outline:none}
+  input::placeholder{color:var(--txt);opacity:.32}
+  input:focus{border-color:var(--cyan)}
+  .btn{width:100%;border:none;cursor:pointer;color:#fff;font-weight:800;font-size:1.05rem;letter-spacing:.06em;
+    padding:16px;border-radius:14px;margin-top:12px;background:linear-gradient(135deg,#2563eb,#0ea5e9)}
+  .stamp{width:120px;height:120px;border-radius:50%;margin:22px auto 0;display:flex;align-items:center;justify-content:center;
+    font-size:3.4rem;border:3px solid var(--cyan);color:var(--cyan);animation:pop .35s ease-out}
+  .stamp.ok{border-color:var(--green);color:var(--green);box-shadow:0 0 40px rgba(34,197,94,.35)}
+  .stamp.err{border-color:var(--red);color:var(--red)}
+  .stamp.wait{animation:spin 1.1s linear infinite;border-style:dashed}
+  @keyframes pop{0%{transform:scale(.6);opacity:0}100%{transform:scale(1);opacity:1}}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .result{font-size:1.25rem;font-weight:800;margin-top:14px}
+  .sub{color:var(--muted);font-size:.92rem;margin-top:6px;line-height:1.45}
+  .prog{height:10px;border-radius:999px;background:rgba(148,184,255,.15);overflow:hidden;margin-top:12px}
+  .prog i{display:block;height:100%;background:var(--cyan);width:0;transition:width .6s}
+  .prog.full i{background:var(--green)}
+  .rem{margin-top:12px;display:flex;flex-wrap:wrap;gap:6px}
+  .rem span{font-size:.78rem;padding:4px 9px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+  .warn{margin-top:14px;padding:11px 13px;border-radius:12px;background:rgba(244,63,94,.1);border:1px solid rgba(244,63,94,.35);color:#fecdd3;font-size:.88rem;text-align:left}
+  .warn a{color:#fff}
+  .hidden{display:none!important}
+  .foot{margin-top:18px;font-size:.8rem;color:var(--muted)}
+  .foot a{color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><b>EYE</b>PATROL · CHECKPOINT</div>
+  {% if not cp %}
+    <div class="stamp err">✕</div>
+    <div class="result">Sticker not active</div>
+    <div class="sub">This QR code is not a working checkpoint. Tell your supervisor.</div>
+  {% else %}
+    <div class="no">#{{ '%02d' % (cp.no or 0) }}</div>
+    <div class="nm">{{ cp.name }}</div>
+
+    <div id="reg" class="card hidden">
+      <div style="font-weight:700">First time on this phone</div>
+      <div class="sub">Enter your name and email once. The phone remembers you for all checkpoints and the clock.</div>
+      <label>Name<input id="nm" type="text" autocomplete="name" placeholder="John Smith"></label>
+      <label>Email<input id="em" type="email" autocomplete="email" placeholder="john@gmail.com"></label>
+      <button class="btn" onclick="register()">Save & record this checkpoint</button>
+    </div>
+
+    <div id="res" class="hidden">
+      <div id="stamp" class="stamp wait">◎</div>
+      <div id="rtitle" class="result">Recording…</div>
+      <div id="rsub" class="sub">Getting your location</div>
+      <div id="progbox" class="card hidden">
+        <div style="display:flex;justify-content:space-between;font-size:.88rem">
+          <span class="muted">Round <span id="win"></span></span><b id="cnt"></b>
+        </div>
+        <div class="prog" id="prog"><i></i></div>
+        <div id="remwrap" class="hidden"><div class="sub" style="margin-top:12px">Still to scan this round:</div><div class="rem" id="rem"></div></div>
+      </div>
+      <div id="clockwarn" class="warn hidden">You are not clocked in. <a href="{{ url_for('eyepatrol.clock') }}">Open the clock →</a></div>
+    </div>
+    <div class="foot"><span id="who"></span> · <a href="#" onclick="switchUser();return false">Not you?</a></div>
+  {% endif %}
+</div>
+{% if cp %}
+<script>
+const LS_KEY = 'eyepatrol_identity';
+const CODE = {{ code|tojson }};
+function ident(){ try { return JSON.parse(localStorage.getItem(LS_KEY) || 'null'); } catch(e){ return null; } }
+function $(id){ return document.getElementById(id); }
+function getPos(){
+  if(!navigator.geolocation) return Promise.resolve(null);
+  return new Promise(function(res){
+    var done=false; var t=setTimeout(function(){ if(!done){done=true;res(null);} }, 8000);
+    navigator.geolocation.getCurrentPosition(
+      function(p){ if(!done){done=true;clearTimeout(t);res({lat:p.coords.latitude,lng:p.coords.longitude});} },
+      function(){ if(!done){done=true;clearTimeout(t);res(null);} },
+      {enableHighAccuracy:true, timeout:7500, maximumAge:30000});
+  });
+}
+function esc(s){ return String(s||'').replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+async function record(){
+  const id = ident();
+  $('reg').classList.add('hidden'); $('res').classList.remove('hidden');
+  $('who').textContent = id.name;
+  const pos = await getPos();
+  $('rsub').textContent = 'Saving…';
+  let d;
+  try {
+    const r = await fetch("{{ url_for('eyepatrol.api_scan') }}", {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({code: CODE, name: id.name, email: id.email, lat: pos && pos.lat, lng: pos && pos.lng})});
+    d = await r.json();
+  } catch(e){ d = {ok:false, error:'No connection — try scanning again.'}; }
+  const st = $('stamp'); st.classList.remove('wait');
+  if(!d.ok && d.error === 'register'){ localStorage.removeItem(LS_KEY); $('res').classList.add('hidden'); $('reg').classList.remove('hidden'); return; }
+  if(!d.ok){ st.classList.add('err'); st.textContent = '✕'; $('rtitle').textContent = 'Not recorded'; $('rsub').textContent = d.error || 'Error'; return; }
+  st.classList.add('ok'); st.textContent = '✓';
+  $('rtitle').textContent = d.duplicate ? 'Already recorded' : 'Checkpoint recorded';
+  $('rsub').innerHTML = esc(d.time) + (pos ? ' · location saved' : ' · <span style="color:#fda4af">no location (allow GPS)</span>');
+  $('progbox').classList.remove('hidden');
+  $('win').textContent = d.window; $('cnt').textContent = d.done + ' / ' + d.total;
+  $('prog').querySelector('i').style.width = (d.total ? 100*d.done/d.total : 0) + '%';
+  if(d.total && d.done >= d.total){ $('prog').classList.add('full'); $('cnt').textContent += ' ✓ round complete'; }
+  else if(d.remaining && d.remaining.length){
+    $('remwrap').classList.remove('hidden');
+    $('rem').innerHTML = d.remaining.map(function(r){ return '<span>#'+String(r.no).padStart(2,'0')+' '+esc(r.name)+'</span>'; }).join('');
+  }
+  if(!d.clocked_in) $('clockwarn').classList.remove('hidden');
+  if(navigator.vibrate) navigator.vibrate(120);
+}
+function register(){
+  const n = $('nm').value.trim(), e = $('em').value.trim();
+  if(!n || e.indexOf('@') < 1){ alert('Enter your name and email.'); return; }
+  localStorage.setItem(LS_KEY, JSON.stringify({name:n, email:e}));
+  record();
+}
+function switchUser(){ localStorage.removeItem(LS_KEY); location.reload(); }
+if(ident()) record(); else { $('reg').classList.remove('hidden'); $('who').textContent = 'Not registered'; }
+</script>
+{% endif %}
+</body>
+</html>

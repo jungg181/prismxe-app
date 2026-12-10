@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EyePatrol — Checkpoints</title>
+{% include 'eyepatrol/_admin_style.html' %}
+<style>
+  .setup{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+  .setup .card{margin-top:16px}
+  .setup p{color:var(--muted);font-size:.86rem;margin-bottom:12px;line-height:1.45}
+  .rowform input[type=text]{width:240px}
+  .rowform input[type=number]{width:90px}
+  ::placeholder{color:var(--txt);opacity:.32}
+  .list .row{display:grid;grid-template-columns:62px minmax(160px,280px) minmax(120px,1fr) 150px auto;gap:10px;
+    align-items:center;padding:9px 4px;border-bottom:1px solid var(--line)}
+  .list .row.head{color:var(--muted);font-size:.74rem;letter-spacing:.08em;text-transform:uppercase;font-weight:700}
+  .list .row.off{opacity:.45}
+  .list input.no{width:58px;text-align:center}
+  .list input.nm{width:100%;max-width:280px}
+  .list input.loc{width:100%;max-width:280px}
+  .acts{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+  .saved{color:#86efac;font-size:.78rem;margin-left:6px}
+  @media (max-width:820px){ .list .row{grid-template-columns:50px 1fr;}
+    .list .row .hide-m{display:none} .acts{grid-column:1/-1;justify-content:flex-start} }
+</style>
+</head>
+<body>
+<div class="wrap wide">
+  {% set tab = 'checkpoints' %}{% include 'eyepatrol/_admin_nav.html' %}
+  {% if msg %}<div class="flashmsg">{{ msg }}</div>{% endif %}
+
+  <div class="setup">
+    {% if not cps %}
+    <div class="card">
+      <h2>Quick start</h2>
+      <p>Create all checkpoints at once (named Checkpoint 1, 2, 3 …). Rename them after, then print the QR stickers.</p>
+      <form method="post" action="{{ url_for('eyepatrol.checkpoint_add') }}" class="rowform">
+        <input type="number" name="count" min="1" max="60" value="30">
+        <button class="btn primary">Create checkpoints</button>
+      </form>
+    </div>
+    {% endif %}
+    <div class="card">
+      <h2>Add a checkpoint</h2>
+      <p>One QR sticker per checkpoint. Guards scan every checkpoint once per round, in any order.</p>
+      <form method="post" action="{{ url_for('eyepatrol.checkpoint_add') }}" class="rowform">
+        <input type="text" name="name" placeholder="e.g. Gate 3 — North fence" maxlength="60" required>
+        <button class="btn primary">Add</button>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Round length</h2>
+      <p>The day is split into rounds of this length (from midnight). A round is complete when every active checkpoint is scanned.</p>
+      <form method="post" action="{{ url_for('eyepatrol.eyepatrol_settings') }}" class="rowform">
+        <input type="number" name="round_hours" min="0.5" max="12" step="0.5" value="{{ round_h|string|replace('.0','') }}"> <span class="muted">hours</span>
+        <button class="btn">Save</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Checkpoints <span class="cnt">({{ cps|selectattr('active')|list|length }} active)</span>
+      {% if cps %}<a class="btn small" style="float:right" target="_blank" href="{{ url_for('eyepatrol.checkpoints_print') }}">🖨 Print QR stickers</a>{% endif %}</h2>
+    {% if cps %}
+    <div class="list">
+      <div class="row head"><div>No.</div><div>Name</div><div class="hide-m">Where (note)</div><div class="hide-m">Last scan</div><div></div></div>
+      {% for c in cps %}
+      {% set ls = last.get(c.id) %}
+      <div class="row {{ '' if c.active else 'off' }}" data-id="{{ c.id }}">
+        <div><input class="no" type="number" min="1" value="{{ c.no }}" data-f="no"></div>
+        <div><input class="nm" type="text" value="{{ c.name }}" maxlength="60" data-f="name"></div>
+        <div class="hide-m"><input class="loc" type="text" value="{{ c.location or '' }}" maxlength="120" placeholder="e.g. behind building B" data-f="location"></div>
+        <div class="hide-m small muted">{% if ls %}{{ parse_ts(ls.ts).strftime('%b %-d, %-I:%M %p') }} · {{ ls.name }}{% else %}never{% endif %}</div>
+        <div class="acts">
+          <a class="btn small" target="_blank" href="{{ url_for('eyepatrol.checkpoint_qr', code=c.code) }}">QR</a>
+          <button class="btn small" type="button" onclick="toggleActive(this)" data-active="{{ 1 if c.active else 0 }}">{{ 'Turn off' if c.active else 'Turn on' }}</button>
+          <form class="inline" method="post" action="{{ url_for('eyepatrol.checkpoint_new_code', cid=c.id) }}"
+                onsubmit="return confirm('Make a new QR for this checkpoint? The old sticker will stop working.')">
+            <button class="btn small" title="Lost or damaged sticker">New QR</button></form>
+          <form class="inline" method="post" action="{{ url_for('eyepatrol.checkpoint_delete', cid=c.id) }}"
+                onsubmit="return confirm('Delete this checkpoint? If it has scans it will be turned off instead.')">
+            <button class="btn small danger">Delete</button></form>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="muted">No checkpoints yet.</p>
+    {% endif %}
+  </div>
+</div>
+<script>
+async function save(row, body){
+  const r = await fetch('{{ url_for("eyepatrol.checkpoints") }}/' + row.dataset.id + '/edit', {
+    method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+  return r.ok ? r.json() : null;
+}
+document.querySelectorAll('.list input[data-f]').forEach(function(inp){
+  inp.addEventListener('change', async function(){
+    const row = inp.closest('.row'); const b = {}; b[inp.dataset.f] = inp.value;
+    const res = await save(row, b);
+    if(res && res.ok){ inp.style.borderColor = '#22c55e'; setTimeout(function(){ inp.style.borderColor=''; }, 1200); }
+    else { inp.style.borderColor = '#f43f5e'; }
+  });
+});
+async function toggleActive(btn){
+  const row = btn.closest('.row'); const on = btn.dataset.active !== '1';
+  const res = await save(row, {active: on});
+  if(res && res.ok){ btn.dataset.active = on ? '1' : '0'; btn.textContent = on ? 'Turn off' : 'Turn on'; row.classList.toggle('off', !on); }
+}
+</script>
+</body>
+</html>

@@ -49,18 +49,14 @@
   .qrbox{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
   .qrbox img{background:#fff;border-radius:12px;padding:8px;width:168px;height:168px}
   details summary{cursor:pointer;color:var(--muted);font-size:.88rem}
+  .tabs{display:flex;gap:6px;margin-top:16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .tabs a{padding:10px 16px;color:var(--muted);text-decoration:none;font-weight:700;font-size:.9rem;border-bottom:2px solid transparent;margin-bottom:-1px}
+  .tabs a.on{color:var(--txt);border-bottom-color:var(--cyan)}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <header>
-    <h1><span>EYE</span>PATROL <span style="color:var(--muted);font-size:.85rem;letter-spacing:.05em">ADMIN</span></h1>
-    <div class="nav">
-      <a class="btn" href="{{ url_for('eyepatrol.clock') }}">Clock page</a>
-      <a class="btn primary" href="{{ url_for('eyepatrol.payroll') }}">💲 Payroll</a>
-      <a class="btn" href="{{ url_for('eyepatrol.logout') }}">Log out</a>
-    </div>
-  </header>
+  {% set tab = 'clock' %}{% include 'eyepatrol/_admin_nav.html' %}
 
   <!-- ON DUTY -->
   <div class="card">

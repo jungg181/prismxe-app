@@ -25,6 +25,7 @@ import csv
 import json
 import uuid
 import hashlib
+import secrets
 import threading
 import urllib.request
 from functools import wraps
@@ -93,23 +94,28 @@ def sync_data_to_sheets():
 # ================= DB =================
 
 def seed():
-    return {"workers": [], "punches": []}
+    return {"workers": [], "punches": [], "checkpoints": [], "scans": [],
+            "settings": {"round_hours": 2}}
+
+
+def _defaults(d):
+    for k in ('workers', 'punches', 'checkpoints', 'scans'):
+        d.setdefault(k, [])
+    d.setdefault('settings', {}).setdefault('round_hours', 2)
+    return d
 
 
 def load_db():
     try:
         with open(DB_PATH) as f:
             d = json.load(f)
-        d.setdefault('workers', [])
-        d.setdefault('punches', [])
-        return d
+        return _defaults(d)
     except Exception:
         pass
     # Local file missing (fresh deploy / wiped disk): restore from Sheets.
     d = sheets_get_data()
     if isinstance(d, dict) and ('workers' in d or 'punches' in d):
-        d.setdefault('workers', [])
-        d.setdefault('punches', [])
+        _defaults(d)
         try:
             with open(DB_PATH, 'w') as f:
                 json.dump(d, f, ensure_ascii=False, indent=1)
@@ -763,3 +769,300 @@ def payroll_xlsx():
 @bp.route('/data/backup')
 def data_backup():
     return jsonify(DB)
+
+
+
+# ================= CHECKPOINT PATROL (guard tour) =================
+# ~30 checkpoints around the site, each with a QR sticker. A guard scans
+# the sticker with the phone camera -> /eyepatrol/cp/<code> records the
+# visit (time, GPS, guard). Rounds are fixed windows of round_hours
+# (default 2h) from local midnight; a round is complete when every active
+# checkpoint has been visited in that window, in any order, by any guard.
+
+def round_hours():
+    try:
+        h = float(DB.get('settings', {}).get('round_hours', 2))
+    except (TypeError, ValueError):
+        h = 2
+    return min(max(h, 0.5), 12)
+
+
+def window_for(dt):
+    """(start, end) of the round window containing dt (aware, Arizona)."""
+    h = round_hours()
+    day = dt.replace(hour=0, minute=0, second=0, microsecond=0)
+    idx = int(((dt - day).total_seconds() / 3600) // h)
+    start = day + timedelta(hours=idx * h)
+    return start, min(start + timedelta(hours=h), day + timedelta(days=1))
+
+
+def active_checkpoints():
+    return sorted([c for c in DB.get('checkpoints', []) if c.get('active', True)],
+                  key=lambda c: (c.get('no') or 0, c.get('name') or ''))
+
+
+def checkpoint_by_code(code):
+    return next((c for c in DB.get('checkpoints', []) if c.get('code') == code), None)
+
+
+def _parse_ts(ts):
+    try:
+        dt = datetime.fromisoformat(ts)
+    except (TypeError, ValueError):
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=TZ)
+
+
+def round_status(start, end):
+    """Per active checkpoint: first visit in [start, end) or None."""
+    visits = {}
+    for sc in DB.get('scans', []):
+        t = _parse_ts(sc.get('ts'))
+        if t is None or not (start <= t < end):
+            continue
+        cur = visits.get(sc['checkpoint_id'])
+        if cur is None or sc['ts'] < cur['ts']:
+            visits[sc['checkpoint_id']] = sc
+    rows = []
+    for c in active_checkpoints():
+        v = visits.get(c['id'])
+        rows.append({'cp': c, 'visit': v,
+                     'time': _parse_ts(v['ts']).strftime('%-I:%M %p') if v else '',
+                     'by': (v.get('name') or v.get('email')) if v else ''})
+    done = sum(1 for r in rows if r['visit'])
+    return rows, done
+
+
+def _fmt_window(start, end):
+    return f"{start.strftime('%-I:%M %p')} – {end.strftime('%-I:%M %p')}"
+
+
+@bp.route('/cp/<code>')
+def checkpoint_scan_page(code):
+    """Landing page of a checkpoint QR sticker (public, like the clock)."""
+    cp = checkpoint_by_code(code)
+    if cp is None or not cp.get('active', True):
+        return render_template('eyepatrol/checkpoint.html', cp=None, code=code), 404
+    return render_template('eyepatrol/checkpoint.html', cp=cp, code=code,
+                           total=len(active_checkpoints()))
+
+
+@bp.route('/api/scan', methods=['POST'])
+def api_scan():
+    d = request.get_json(force=True, silent=True) or {}
+    cp = checkpoint_by_code((d.get('code') or '').strip())
+    if cp is None or not cp.get('active', True):
+        return jsonify({'ok': False, 'error': 'Unknown checkpoint — this sticker is not active.'}), 404
+    email = (d.get('email') or '').strip()
+    name = (d.get('name') or '').strip()
+    if '@' not in email or not name:
+        return jsonify({'ok': False, 'error': 'register'}), 400
+    w = worker_by_email(email)
+    if w is None:
+        w = {"id": new_id(), "name": name, "email": email}
+        DB['workers'].append(w)
+    try:
+        lat = float(d['lat']) if d.get('lat') is not None else None
+        lng = float(d['lng']) if d.get('lng') is not None else None
+        if lat is not None and not (-90 <= lat <= 90 and -180 <= lng <= 180):
+            lat = lng = None
+    except (TypeError, ValueError, KeyError):
+        lat = lng = None
+    now = local_now()
+    # Same guard, same point within 2 minutes = one visit (double scans).
+    recent = next((sc for sc in reversed(DB['scans'])
+                   if sc['checkpoint_id'] == cp['id']
+                   and (sc.get('email') or '').lower() == email.lower()
+                   and (now - _parse_ts(sc['ts'])).total_seconds() < 120), None)
+    dup = recent is not None
+    if not dup:
+        on_duty, _ = punch_status(email)
+        DB['scans'].append({'id': new_id(), 'checkpoint_id': cp['id'], 'email': email,
+                            'name': w.get('name') or name, 'ts': now_iso(),
+                            'lat': lat, 'lng': lng, 'on_duty': on_duty})
+        if lat is not None:
+            w['last_lat'], w['last_lng'], w['last_loc_ts'] = lat, lng, now_iso()
+        save_db()
+    start, end = window_for(now)
+    rows, done = round_status(start, end)
+    clocked_in, _ = punch_status(email)
+    return jsonify({'ok': True, 'duplicate': dup, 'checkpoint': {'no': cp.get('no'), 'name': cp.get('name')},
+                    'time': now.strftime('%-I:%M %p'), 'window': _fmt_window(start, end),
+                    'done': done, 'total': len(rows), 'clocked_in': clocked_in,
+                    'remaining': [{'no': r['cp'].get('no'), 'name': r['cp'].get('name')}
+                                  for r in rows if not r['visit']][:40]})
+
+
+@bp.route('/cp/<code>/qr.png')
+def checkpoint_qr(code):
+    cp = checkpoint_by_code(code)
+    if cp is None:
+        abort(404)
+    try:
+        import qrcode
+    except ImportError:
+        abort(501)
+    img = qrcode.make(BASE_URL.rstrip('/') + '/eyepatrol/cp/' + code, box_size=10, border=2)
+    buf = io.BytesIO()
+    img.save(buf, format='PNG')
+    buf.seek(0)
+    return send_file(buf, mimetype='image/png')
+
+
+@bp.route('/admin/rounds')
+@login_required
+def rounds():
+    now = local_now()
+    try:
+        day = datetime.strptime(request.args.get('day') or '', '%Y-%m-%d').replace(tzinfo=TZ)
+    except ValueError:
+        day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    h = round_hours()
+    windows = []
+    t = day
+    while t < day + timedelta(days=1):
+        s_, e_ = t, min(t + timedelta(hours=h), day + timedelta(days=1))
+        rows, done = round_status(s_, e_)
+        windows.append({'start': s_, 'end': e_, 'label': _fmt_window(s_, e_), 'done': done,
+                        'total': len(rows), 'rows': rows,
+                        'state': 'future' if s_ > now else ('now' if e_ > now else 'past')})
+        t = e_
+    try:
+        sel = int(request.args.get('w'))
+    except (TypeError, ValueError):
+        sel = next((i for i, w in enumerate(windows) if w['state'] == 'now'), len(windows) - 1)
+    sel = max(0, min(sel, len(windows) - 1))
+    return render_template('eyepatrol/rounds.html', windows=windows, sel=sel, cur=windows[sel],
+                           day=day, now=now, round_h=h, on_duty=on_duty_now(),
+                           prev_day=(day - timedelta(days=1)).strftime('%Y-%m-%d'),
+                           next_day=(day + timedelta(days=1)).strftime('%Y-%m-%d'),
+                           is_today=day.date() == now.date(),
+                           n_cp=len(active_checkpoints()))
+
+
+@bp.route('/admin/checkpoints', methods=['GET'])
+@login_required
+def checkpoints():
+    cps = sorted(DB.get('checkpoints', []), key=lambda c: (c.get('no') or 0, c.get('name') or ''))
+    last = {}
+    for sc in DB.get('scans', []):
+        if sc['checkpoint_id'] not in last or sc['ts'] > last[sc['checkpoint_id']]['ts']:
+            last[sc['checkpoint_id']] = sc
+    return render_template('eyepatrol/checkpoints.html', cps=cps, last=last, round_h=round_hours(),
+                           msg=request.args.get('msg', ''), parse_ts=_parse_ts)
+
+
+def _next_no():
+    return max([c.get('no') or 0 for c in DB.get('checkpoints', [])] or [0]) + 1
+
+
+def _new_checkpoint(name):
+    cp = {'id': new_id(), 'no': _next_no(), 'name': name[:60] or f'Checkpoint {_next_no()}',
+          'code': secrets.token_urlsafe(9), 'active': True, 'created': now_iso()}
+    DB['checkpoints'].append(cp)
+    return cp
+
+
+@bp.route('/admin/checkpoints/add', methods=['POST'])
+@login_required
+def checkpoint_add():
+    try:
+        count = max(0, min(int(request.form.get('count') or 0), 60))
+    except ValueError:
+        count = 0
+    name = (request.form.get('name') or '').strip()
+    if count:
+        for _ in range(count):
+            _new_checkpoint(f'Checkpoint {_next_no()}')
+        msg = f'Created {count} checkpoints — rename them below, then print the QR stickers.'
+    elif name:
+        _new_checkpoint(name)
+        msg = f'Added "{name}".'
+    else:
+        return redirect(url_for('eyepatrol.checkpoints'))
+    save_db()
+    return redirect(url_for('eyepatrol.checkpoints', msg=msg))
+
+
+@bp.route('/admin/checkpoints/<cid>/edit', methods=['POST'])
+@login_required
+def checkpoint_edit(cid):
+    cp = find('checkpoints', cid)
+    if cp is None:
+        abort(404)
+    d = request.get_json(force=True, silent=True) if request.is_json else request.form
+    if 'name' in d:
+        cp['name'] = (d.get('name') or '').strip()[:60] or cp['name']
+    if 'no' in d:
+        try:
+            cp['no'] = max(1, int(d.get('no')))
+        except (TypeError, ValueError):
+            pass
+    if 'active' in d:
+        cp['active'] = str(d.get('active')).lower() in ('1', 'true', 'on', 'yes')
+    if 'location' in d:
+        cp['location'] = (d.get('location') or '').strip()[:120]
+    save_db()
+    if request.is_json:
+        return jsonify({'ok': True, 'checkpoint': {k: cp.get(k) for k in ('id', 'no', 'name', 'active', 'location')}})
+    return redirect(url_for('eyepatrol.checkpoints'))
+
+
+@bp.route('/admin/checkpoints/<cid>/delete', methods=['POST'])
+@login_required
+def checkpoint_delete(cid):
+    cp = find('checkpoints', cid)
+    if cp is None:
+        abort(404)
+    if any(sc['checkpoint_id'] == cid for sc in DB.get('scans', [])):
+        cp['active'] = False   # keep history: scanned checkpoints are only retired
+        msg = f'"{cp["name"]}" has scan history, so it was turned off instead of deleted.'
+    else:
+        DB['checkpoints'] = [c for c in DB['checkpoints'] if c['id'] != cid]
+        msg = f'Deleted "{cp["name"]}".'
+    save_db()
+    return redirect(url_for('eyepatrol.checkpoints', msg=msg))
+
+
+@bp.route('/admin/checkpoints/<cid>/new-code', methods=['POST'])
+@login_required
+def checkpoint_new_code(cid):
+    """Replace a lost / damaged sticker: the old QR stops working."""
+    cp = find('checkpoints', cid)
+    if cp is None:
+        abort(404)
+    cp['code'] = secrets.token_urlsafe(9)
+    save_db()
+    return redirect(url_for('eyepatrol.checkpoints', msg=f'New QR for "{cp["name"]}" — print and replace the sticker.'))
+
+
+@bp.route('/admin/settings', methods=['POST'])
+@login_required
+def eyepatrol_settings():
+    try:
+        h = float(request.form.get('round_hours') or 2)
+    except ValueError:
+        h = 2
+    DB.setdefault('settings', {})['round_hours'] = min(max(h, 0.5), 12)
+    save_db()
+    return redirect(url_for('eyepatrol.checkpoints', msg=f'Round length set to {round_hours():g} hours.'))
+
+
+@bp.route('/admin/checkpoints/print')
+@login_required
+def checkpoints_print():
+    return render_template('eyepatrol/checkpoints_print.html', cps=active_checkpoints())
+
+
+# ---------- /patrol-coa/ is now EyePatrol ----------
+# The COA patrol board is merged into EyePatrol (CEO, 2026-12-10). Its pages
+# redirect here; the patrol_coa blueprint and data_patrol_coa.json stay as
+# they are (nothing deleted), so POST/API calls still work.
+@bp.before_app_request
+def _patrol_coa_to_eyepatrol():
+    pth = request.path
+    if request.method == 'GET' and (pth == '/patrol-coa' or pth.startswith('/patrol-coa/')) \
+            and not pth.startswith(('/patrol-coa/api/', '/patrol-coa/static/')) \
+            and not pth.endswith(('.png', '.js', '.json', '.webmanifest')):
+        target = '/eyepatrol/' if ('clock' in pth) else '/eyepatrol/admin/rounds'
+        return redirect(target, code=302)
