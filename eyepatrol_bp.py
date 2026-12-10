@@ -177,6 +177,51 @@ def punch_status(email):
     return False, last
 
 
+def clean_phone(raw):
+    """Digits only; US 10-digit (a leading 1 is dropped). '' if not valid."""
+    digits = ''.join(ch for ch in str(raw or '') if ch.isdigit())
+    if len(digits) == 11 and digits.startswith('1'):
+        digits = digits[1:]
+    return digits if 10 <= len(digits) <= 15 else ''
+
+
+def fmt_phone(p):
+    p = p or ''
+    return f'({p[:3]}) {p[3:6]}-{p[6:]}' if len(p) == 10 else p
+
+
+def upsert_worker(name, email, phone=None):
+    """Find the guard by email or add them; fill name/phone when missing.
+    A phone sent by the phone app replaces an older one."""
+    w = worker_by_email(email)
+    if w is None:
+        w = {"id": new_id(), "name": name, "email": email}
+        DB['workers'].append(w)
+    elif not w.get('name'):
+        w['name'] = name
+    ph = clean_phone(phone)
+    if ph:
+        w['phone'] = ph
+    return w
+
+
+@bp.route('/api/register', methods=['POST'])
+def api_register():
+    """First-time sign-up from the phone: name + phone + email."""
+    d = request.get_json(force=True, silent=True) or {}
+    name = (d.get('name') or '').strip()[:80]
+    email = (d.get('email') or '').strip()[:120]
+    if not name:
+        return jsonify({'ok': False, 'error': 'Enter your full name.'}), 400
+    if not clean_phone(d.get('phone')):
+        return jsonify({'ok': False, 'error': 'Enter a valid phone number.'}), 400
+    if '@' not in email or '.' not in email.split('@')[-1]:
+        return jsonify({'ok': False, 'error': 'Enter a valid email address.'}), 400
+    w = upsert_worker(name, email, d.get('phone'))
+    save_db()
+    return jsonify({'ok': True, 'name': w.get('name') or name, 'phone': w.get('phone', '')})
+
+
 def on_duty_now():
     seen = {}
     for p in DB.get('punches', []):
@@ -561,12 +606,7 @@ def api_punch():
                           "action": action, "ts": now_iso(),
                           "source": "qr"})
     # auto-register worker by email
-    worker = worker_by_email(email)
-    if worker is None:
-        worker = {"id": new_id(), "name": name, "email": email}
-        DB['workers'].append(worker)
-    elif not worker.get('name'):
-        worker['name'] = name
+    worker = upsert_worker(name, email, d.get('phone'))
     # optional GPS from the phone — shown on the admin page
     try:
         lat = float(d.get('lat')) if d.get('lat') is not None else None
@@ -664,8 +704,7 @@ def worker_add():
     name = (request.form.get('name') or '').strip()
     email = (request.form.get('email') or '').strip()
     if name and email and worker_by_email(email) is None:
-        DB['workers'].append({"id": new_id(), "name": name,
-                              "email": email})
+        upsert_worker(name, email, request.form.get('phone'))
         save_db()
     return redirect(url_for('eyepatrol.admin'))
 
@@ -857,10 +896,7 @@ def api_scan():
     name = (d.get('name') or '').strip()
     if '@' not in email or not name:
         return jsonify({'ok': False, 'error': 'register'}), 400
-    w = worker_by_email(email)
-    if w is None:
-        w = {"id": new_id(), "name": name, "email": email}
-        DB['workers'].append(w)
+    w = upsert_worker(name, email, d.get('phone'))
     try:
         lat = float(d['lat']) if d.get('lat') is not None else None
         lng = float(d['lng']) if d.get('lng') is not None else None
@@ -1052,6 +1088,9 @@ def eyepatrol_settings():
 @login_required
 def checkpoints_print():
     return render_template('eyepatrol/checkpoints_print.html', cps=active_checkpoints())
+
+
+bp.add_app_template_filter(fmt_phone, 'ep_phone')
 
 
 # ---------- /patrol-coa/ is now EyePatrol ----------

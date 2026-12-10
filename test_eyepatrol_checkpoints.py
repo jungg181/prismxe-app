@@ -174,6 +174,24 @@ try:
     check("11 blueprints", all(b in bps for b in ["ai_office", "bible", "burner", "checklist", "cm", "coa",
                                                   "eyepatrol", "gauge", "patrol", "patrol_coa", "payroll"]), bps)
 
+    # ---- sign-up: name + phone + email; no admin link on the clock ----
+    r = c.post("/eyepatrol/api/register", json={"name": "Cara", "phone": "480-555-0123", "email": "cara@x.com"})
+    check("register ok", r.get_json()["ok"] and ep.worker_by_email("cara@x.com")["phone"] == "4805550123")
+    r = c.post("/eyepatrol/api/register", json={"name": "Cara", "phone": "12", "email": "c2@x.com"})
+    check("register bad phone", r.status_code == 400 and ep.worker_by_email("c2@x.com") is None)
+    r = c.post("/eyepatrol/api/register", json={"name": "", "phone": "4805550123", "email": "c3@x.com"})
+    check("register no name", r.status_code == 400)
+    r = c.post("/eyepatrol/api/register", json={"name": "Cara", "phone": "4805550123", "email": "nope"})
+    check("register bad email", r.status_code == 400)
+    r = c.post("/eyepatrol/api/register", json={"name": "Old Guard", "phone": "+1 (602) 555-7788", "email": "OLD@x.com"})
+    check("existing guard gets phone, no dup", ep.worker_by_email("old@x.com")["phone"] == "6025557788"
+          and sum(1 for w in D["workers"] if w["email"].lower() == "old@x.com") == 1)
+    html = c.get("/eyepatrol/").data
+    check("clock has phone field", b'id="reg-phone"' in html and b'id="reg-email"' in html and b'id="reg-name"' in html)
+    check("clock has no admin/payroll link", b"ADMIN / PAYROLL" not in html and b"/eyepatrol/admin" not in html)
+    r = c.get("/eyepatrol/admin")
+    check("admin shows phone", b"(480) 555-0123" in r.data and b"tel:4805550123" in r.data)
+
     # existing pages still render with tabs
     r = c.get("/eyepatrol/admin")
     check("clock records page + tabs", r.status_code == 200 and b"Rounds" in r.data and b"Checkpoints" in r.data)

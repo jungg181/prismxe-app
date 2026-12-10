@@ -42,7 +42,7 @@
   .card h3{font-size:.95rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:10px;font-weight:700}
   label{display:block;margin:12px 0;font-size:.9rem;color:var(--muted)}
   label b{color:var(--txt)}
-  input[type=text],input[type=email]{width:100%;margin-top:6px;padding:13px 14px;font-size:1rem;
+  input[type=text],input[type=email],input[type=tel]{width:100%;margin-top:6px;padding:13px 14px;font-size:1rem;
     border-radius:12px;border:1px solid var(--line);background:rgba(3,8,20,.65);color:var(--txt);outline:none}
   input:focus{border-color:var(--cyan)}
   .small{font-size:.8rem;color:var(--muted)}
@@ -120,6 +120,9 @@
     <label><b>Full name</b>
       <input type="text" id="reg-name" placeholder="e.g. Alex Rivera" autocomplete="name">
     </label>
+    <label><b>Phone</b>
+      <input type="tel" id="reg-phone" placeholder="e.g. (480) 555-0123" autocomplete="tel" inputmode="tel">
+    </label>
     <label><b>Email</b> <span class="small">(links your clock-ins for payroll)</span>
       <input type="email" id="reg-email" placeholder="you@example.com" autocomplete="email">
     </label>
@@ -161,7 +164,6 @@
     </div>
   </div>
 
-  <div class="foot"><a href="{{ url_for('eyepatrol.admin') }}">ADMIN / PAYROLL →</a></div>
 </div>
 
 <script>
@@ -276,7 +278,7 @@ async function doPunch(){
   try {
     const r = await fetch("{{ url_for('eyepatrol.api_punch') }}", {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({email:id.email, name:id.name, action:action,
+      body: JSON.stringify({email:id.email, name:id.name, phone:id.phone || '', action:action,
                             lat: pos ? pos.lat : null, lng: pos ? pos.lng : null})
     });
     const s = await r.json();
@@ -292,15 +294,23 @@ async function doPunch(){
   refreshStatus();
 }
 
-function doRegister(){
+async function doRegister(){
   const name = document.getElementById('reg-name').value.trim();
+  const phone = document.getElementById('reg-phone').value.trim();
   const email = document.getElementById('reg-email').value.trim();
   const msg = document.getElementById('reg-msg');
   if (!name) { msg.innerHTML = '<div class="msg err">Enter your full name.</div>'; return; }
+  if (phone.replace(/\D/g, '').length < 10) { msg.innerHTML = '<div class="msg err">Enter a valid phone number.</div>'; return; }
   if (email.indexOf('@') < 0 || email.split('@').pop().indexOf('.') < 0) {
     msg.innerHTML = '<div class="msg err">Enter a valid email address.</div>'; return;
   }
-  setIdent({name:name, email:email});
+  try {
+    const r = await fetch("{{ url_for('eyepatrol.api_register') }}", {method:'POST',
+      headers:{'Content-Type':'application/json'}, body: JSON.stringify({name:name, phone:phone, email:email})});
+    const s = await r.json();
+    if (!s.ok) { msg.innerHTML = '<div class="msg err">' + (s.error || 'Could not register.') + '</div>'; return; }
+  } catch(e) { msg.innerHTML = '<div class="msg err">Network error — please try again.</div>'; return; }
+  setIdent({name:name, phone:phone, email:email});
   showMain();
 }
 

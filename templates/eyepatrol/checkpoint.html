@@ -58,8 +58,9 @@
 
     <div id="reg" class="card hidden">
       <div style="font-weight:700">First time on this phone</div>
-      <div class="sub">Enter your name and email once. The phone remembers you for all checkpoints and the clock.</div>
+      <div class="sub">Enter your name, phone and email once. The phone remembers you for all checkpoints and the clock.</div>
       <label>Name<input id="nm" type="text" autocomplete="name" placeholder="John Smith"></label>
+      <label>Phone<input id="ph" type="tel" autocomplete="tel" inputmode="tel" placeholder="(480) 555-0123"></label>
       <label>Email<input id="em" type="email" autocomplete="email" placeholder="john@gmail.com"></label>
       <button class="btn" onclick="register()">Save & record this checkpoint</button>
     </div>
@@ -106,7 +107,7 @@ async function record(){
   let d;
   try {
     const r = await fetch("{{ url_for('eyepatrol.api_scan') }}", {method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({code: CODE, name: id.name, email: id.email, lat: pos && pos.lat, lng: pos && pos.lng})});
+      body: JSON.stringify({code: CODE, name: id.name, email: id.email, phone: id.phone || '', lat: pos && pos.lat, lng: pos && pos.lng})});
     d = await r.json();
   } catch(e){ d = {ok:false, error:'No connection — try scanning again.'}; }
   const st = $('stamp'); st.classList.remove('wait');
@@ -127,9 +128,9 @@ async function record(){
   if(navigator.vibrate) navigator.vibrate(120);
 }
 function register(){
-  const n = $('nm').value.trim(), e = $('em').value.trim();
-  if(!n || e.indexOf('@') < 1){ alert('Enter your name and email.'); return; }
-  localStorage.setItem(LS_KEY, JSON.stringify({name:n, email:e}));
+  const n = $('nm').value.trim(), p = $('ph').value.trim(), e = $('em').value.trim();
+  if(!n || p.replace(/\D/g,'').length < 10 || e.indexOf('@') < 1){ alert('Enter your name, phone and email.'); return; }
+  localStorage.setItem(LS_KEY, JSON.stringify({name:n, phone:p, email:e}));
   record();
 }
 function switchUser(){ localStorage.removeItem(LS_KEY); location.reload(); }
