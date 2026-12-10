@@ -173,6 +173,19 @@
         "test_coa_timecard_times.py"
       ],
       "data_steps": ""
+    },
+    {
+      "commit": "1da5114",
+      "title": "EyePatrol checkpoints + rounds; /patrol-coa/ -> EyePatrol",
+      "pushed_at": "2026-12-10T03:52:00-07:00",
+      "by": "builder",
+      "summary": "QR sticker per checkpoint (~30), guard scan page records time + GPS, rounds board (2h default, all points any order), /patrol-coa/ pages redirect to EyePatrol.",
+      "files": [
+        "eyepatrol_bp.py",
+        "templates/eyepatrol/*",
+        "test_eyepatrol_checkpoints.py"
+      ],
+      "data_steps": "None. New keys (checkpoints, scans, settings) are added to data_eyepatrol.json on first save; CEO creates checkpoints in the admin."
     }
   ]
 }
