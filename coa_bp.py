@@ -64,7 +64,9 @@ try:
     from zoneinfo import ZoneInfo
     COA_TZ = ZoneInfo(os.environ.get('COA_TZ', 'America/Phoenix'))
 except Exception:  # noqa: BLE001
-    COA_TZ = None
+    # No tz database on the server: Arizona has no DST, so UTC-7 is exact.
+    from datetime import timezone as _tz
+    COA_TZ = _tz(timedelta(hours=-7), 'MST')
 
 
 def local_now():
