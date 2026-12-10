@@ -1,0 +1,23 @@
+<form class="wpick card" method="get" action="{{ url_for('coa.timecards') }}">
+  <div class="wp-row">
+    <label for="wp-w">Worker</label>
+    <select id="wp-w" name="worker" required>
+      <option value="">— Choose a worker —</option>
+      {% for x in workers %}<option value="{{ x.id }}" {% if w and w.id == x.id %}selected{% endif %}>{{ x.name }}{% if x.position %} · {{ x.position }}{% endif %}</option>{% endfor %}
+    </select>
+    <label for="wp-f">From</label><input id="wp-f" type="date" name="from" value="{{ dfrom or '' }}">
+    <label for="wp-t">To</label><input id="wp-t" type="date" name="to" value="{{ dto or '' }}">
+    <button class="btn primary" type="submit">Show days</button>
+    {% if w %}<a class="btn" href="{{ url_for('coa.timecards') }}">All timecards</a>{% endif %}
+  </div>
+  {% if presets %}<div class="wp-presets">{% for label, a, b in presets %}<a class="chip {% if dfrom == a.isoformat() and dto == b.isoformat() %}on{% endif %}" href="{{ url_for('coa.timecards', worker=w.id, **{'from': a.isoformat(), 'to': b.isoformat()}) }}">{{ label }}</a>{% endfor %}</div>{% endif %}
+</form>
+<style>
+.wpick{padding:14px 16px;margin:0 0 14px}
+.wp-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.wp-row label{font-size:.8rem;font-weight:600;color:var(--ink-2)}
+.wp-row select{width:260px}
+.wp-row input[type=date]{width:160px}
+.wp-presets{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+.wp-presets .chip{text-decoration:none}
+</style>

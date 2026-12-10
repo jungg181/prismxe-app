@@ -843,8 +843,56 @@ def worker_delete(wid):
     return redirect(url_for('coa.workers'))
 
 
+def _worker_days(worker_id, dfrom, dto):
+    """Every date from dfrom to dto (max 62) with that worker's timecards
+    (one row per card; a blank row for a day with none)."""
+    by_day = {}
+    for t in DB['timecards']:
+        if t.get('worker_id') == worker_id:
+            by_day.setdefault((t.get('clock_in') or '')[:10], []).append(t)
+    rows, total = [], 0.0
+    d = dfrom
+    while d <= dto and len(rows) < 400:
+        key = d.isoformat()
+        cards = sorted(by_day.get(key, []), key=lambda t: t.get('clock_in') or '')
+        for t in cards or [None]:
+            hrs = (t.get('hours') or compute_hours(t.get('clock_in'), t.get('clock_out'))) if t else 0
+            total += hrs or 0
+            rows.append({'date': key, 'label': d.strftime('%a %m/%d'), 'weekend': d.weekday() >= 5,
+                         'today': key == local_now().date().isoformat(), 't': t, 'hours': hrs})
+        d += timedelta(days=1)
+    return rows, round(total, 2)
+
+
 @bp.route('/timecards')
 def timecards():
+    fworker = request.args.get('worker') or ''
+    if fworker and find('workers', fworker):
+        monday = _week_monday_coa(None)
+        try:
+            dfrom = datetime.strptime(request.args.get('from') or '', '%Y-%m-%d').date()
+        except ValueError:
+            dfrom = monday
+        try:
+            dto = datetime.strptime(request.args.get('to') or '', '%Y-%m-%d').date()
+        except ValueError:
+            dto = dfrom + timedelta(days=6)
+        if dto < dfrom:
+            dfrom, dto = dto, dfrom
+        if (dto - dfrom).days > 61:
+            dto = dfrom + timedelta(days=61)
+        w = find('workers', fworker)
+        day_rows, total_hours = _worker_days(fworker, dfrom, dto)
+        this_mon = monday
+        return render_template('coa/timecards_worker.html', w=w,
+                               workers=sorted(DB['workers'], key=lambda x: (x.get('name') or '').lower()),
+                               sites=[x for x in DB['sites'] if x.get('status') == 'active'] or DB['sites'],
+                               day_rows=day_rows, total_hours=total_hours,
+                               dfrom=dfrom.isoformat(), dto=dto.isoformat(),
+                               presets=[('This week', this_mon, this_mon + timedelta(days=6)),
+                                        ('Last week', this_mon - timedelta(days=7), this_mon - timedelta(days=1)),
+                                        ('This month', local_now().date().replace(day=1), local_now().date())],
+                               site_name=site_name, fmt_coords=fmt_coords, gmaps_link=gmaps_link)
     fsite = request.args.get('site') or 'all'
     fstatus = request.args.get('status') or 'all'
     sort = request.args.get('sort') or 'newest'
@@ -864,7 +912,8 @@ def timecards():
                            clock_in_distance_km=clock_in_distance_km,
                            clock_out_distance_km=clock_out_distance_km,
                            fmt_coords=fmt_coords,
-                           worker_name=worker_name)
+                           worker_name=worker_name,
+                           workers=sorted(DB['workers'], key=lambda x: (x.get('name') or '').lower()))
 
 
 def _week_monday_coa(arg):
@@ -1198,6 +1247,66 @@ def timecard_edit(tid):
 _HHMM = __import__('re').compile(r'^([01]?\d|2[0-3]):([0-5]\d)$')
 
 
+def _parse_shift(day, ci, co):
+    """(clock_in dt, clock_out dt or None, error). HH:MM Arizona times; a
+    clock-out at/before the clock-in is the next day; >20h is refused."""
+    try:
+        base = datetime.strptime((day or '').strip(), '%Y-%m-%d')
+    except ValueError:
+        return None, None, 'Enter a valid date.'
+    ci, co = (ci or '').strip(), (co or '').strip()
+    if not _HHMM.match(ci):
+        return None, None, 'Enter the clock-in time (e.g. 07:00).'
+    if co and not _HHMM.match(co):
+        return None, None, 'Enter the clock-out time (e.g. 15:30) or leave it blank.'
+    h, m = map(int, ci.split(':'))
+    new_in = base.replace(hour=h, minute=m)
+    new_out = None
+    if co:
+        h2, m2 = map(int, co.split(':'))
+        new_out = base.replace(hour=h2, minute=m2)
+        if new_out <= new_in:
+            new_out += timedelta(days=1)
+        if new_out - new_in > timedelta(hours=20):
+            return None, None, 'That shift would be over 20 hours — check the times.'
+    return new_in, new_out, None
+
+
+@bp.route('/timecards/add-times', methods=['POST'])
+def timecard_add_times():
+    """Create a timecard from the worker day list (a day with no record):
+    worker + jobsite + date + in (+ out). Marked as added by admin."""
+    d = request.get_json(force=True, silent=True) or {}
+    w = find('workers', d.get('worker_id') or '')
+    if not w:
+        return jsonify({'ok': False, 'error': 'Choose a worker.'}), 400
+    site_id = d.get('site_id') or w.get('site_id') or ''
+    if not find('sites', site_id):
+        return jsonify({'ok': False, 'error': 'Choose a jobsite.'}), 400
+    new_in, new_out, err = _parse_shift(d.get('date'), d.get('clock_in'), d.get('clock_out'))
+    if err:
+        return jsonify({'ok': False, 'error': err}), 400
+    if not new_out and open_timecard(w['id']):
+        return jsonify({'ok': False, 'error': 'This worker already has an open shift — add a clock-out time.'}), 400
+    t = {'id': new_id(), 'worker_id': w['id'], 'site_id': site_id,
+         'clock_in': new_in.isoformat(timespec='seconds'), 'clock_in_lat': None, 'clock_in_lng': None,
+         'clock_out': new_out.isoformat(timespec='seconds') if new_out else None,
+         'clock_out_lat': None, 'clock_out_lng': None,
+         'hours': compute_hours(new_in.isoformat(), new_out.isoformat()) if new_out else 0.0,
+         'status': 'clocked_out' if new_out else 'clocked_in',
+         'notes': 'Added by admin', 'added_by_admin': True,
+         'edits': [{'at': now_iso(), 'by': 'admin', 'before': None,
+                    'after': {'clock_in': new_in.isoformat(timespec='seconds'),
+                              'clock_out': new_out.isoformat(timespec='seconds') if new_out else None}}]}
+    DB['timecards'].append(t)
+    save_db()
+    return jsonify({'ok': True, 'id': t['id'], 'hours': t['hours'], 'status': t['status'],
+                    'status_label': t['status'].replace('_', ' ').title(),
+                    'clock_out_next_day': bool(new_out and new_out.date() != new_in.date()),
+                    'more_url': url_for('coa.timecard_edit', tid=t['id']),
+                    'delete_url': url_for('coa.timecard_delete', tid=t['id'])})
+
+
 @bp.route('/timecards/<tid>/times', methods=['POST'])
 def timecard_times(tid):
     """Quick inline fix from the Timecards list: date + clock in + clock
@@ -1209,27 +1318,9 @@ def timecard_times(tid):
     if not t:
         return jsonify({'ok': False, 'error': 'Timecard not found.'}), 404
     d = request.get_json(force=True, silent=True) or {}
-    day = (d.get('date') or '').strip()
-    ci = (d.get('clock_in') or '').strip()
-    co = (d.get('clock_out') or '').strip()
-    try:
-        base = datetime.strptime(day, '%Y-%m-%d')
-    except ValueError:
-        return jsonify({'ok': False, 'error': 'Enter a valid date.'}), 400
-    if not _HHMM.match(ci):
-        return jsonify({'ok': False, 'error': 'Enter the clock-in time (e.g. 07:00).'}), 400
-    if co and not _HHMM.match(co):
-        return jsonify({'ok': False, 'error': 'Enter the clock-out time (e.g. 15:30) or leave it blank.'}), 400
-    h, m = map(int, ci.split(':'))
-    new_in = base.replace(hour=h, minute=m)
-    new_out = None
-    if co:
-        h2, m2 = map(int, co.split(':'))
-        new_out = base.replace(hour=h2, minute=m2)
-        if new_out <= new_in:
-            new_out += timedelta(days=1)
-    if new_out and new_out - new_in > timedelta(hours=20):
-        return jsonify({'ok': False, 'error': 'That shift would be over 20 hours — check the times.'}), 400
+    new_in, new_out, err = _parse_shift(d.get('date'), d.get('clock_in'), d.get('clock_out'))
+    if err:
+        return jsonify({'ok': False, 'error': err}), 400
     if not new_out and open_timecard(t['worker_id']) not in (None, t):
         return jsonify({'ok': False, 'error': 'This worker already has another open shift.'}), 400
     before = {'clock_in': t.get('clock_in'), 'clock_out': t.get('clock_out'),

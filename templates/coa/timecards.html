@@ -12,6 +12,7 @@
   <img src="{{ url_for('coa.qr_clock') }}" alt="Clock Page QR" style="width:72px;height:72px;border-radius:6px">
   <div><b>Clock Page QR</b><br><span class="muted small">New workers scan this to open the clock page and register. Print it and post it at the jobsite.</span></div>
 </div></div>
+{% with w=None, dfrom=None, dto=None, presets=None %}{% include "coa/_worker_picker.html" %}{% endwith %}
 <form class="filters" method="get">
   <div class="grid3">
     <select name="site" onchange="this.form.submit()">
