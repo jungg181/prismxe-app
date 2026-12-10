@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EyePatrol — Guards</title>
+{% include 'eyepatrol/_admin_style.html' %}
+<style>
+  ::placeholder{color:var(--txt);opacity:.32}
+  .bar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:18px}
+  .bar .stats{color:var(--muted);font-size:.9rem}
+  .bar .stats b{color:var(--txt)}
+  .bar form{display:flex;gap:8px;flex-wrap:wrap}
+  .bar input[type=search]{width:240px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px;margin-top:16px}
+  .g{background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px}
+  .g.on{border-color:rgba(34,197,94,.5);box-shadow:0 0 0 1px rgba(34,197,94,.2) inset}
+  .g .top{display:flex;gap:12px;align-items:center}
+  .av{width:44px;height:44px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;
+    font-weight:800;background:linear-gradient(135deg,#1e3a8a,#0e7490);color:#e0f7ff;letter-spacing:.02em}
+  .g .nm{font-weight:800;font-size:1.05rem;line-height:1.2}
+  .g .st{font-size:.78rem;margin-top:3px;color:var(--muted)}
+  .g.on .st{color:#86efac}
+  .g .st i{display:inline-block;width:8px;height:8px;border-radius:50%;background:#475569;margin-right:6px;vertical-align:1px}
+  .g.on .st i{background:var(--green)}
+  .g .info{display:grid;grid-template-columns:70px 1fr;gap:4px 8px;font-size:.86rem}
+  .g .info span{color:var(--muted)}
+  .g .info a{color:var(--cyan);text-decoration:none}
+  .g .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto}
+  .g form.edit{display:none;flex-direction:column;gap:8px}
+  .g.editing form.edit{display:flex}
+  .g.editing .info,.g.editing .acts{display:none}
+  .g form.edit input{width:100%}
+  .addcard{border-style:dashed}
+  .addcard input{width:100%}
+</style>
+</head>
+<body>
+<div class="wrap wide">
+  {% set tab = 'guards' %}{% include 'eyepatrol/_admin_nav.html' %}
+  {% if msg %}<div class="flashmsg">{{ msg }}</div>{% endif %}
+
+  <div class="bar">
+    <div class="stats"><b>{{ total }}</b> guards · <b style="color:#86efac">{{ n_on }}</b> on duty now</div>
+    <form method="get">
+      <input type="search" name="q" value="{{ q }}" placeholder="Search name, phone, email">
+      <button class="btn">Search</button>
+      {% if q %}<a class="btn" href="{{ url_for('eyepatrol.guards') }}">Clear</a>{% endif %}
+    </form>
+  </div>
+
+  <div class="grid">
+    {% for c in cards %}{% set w = c.w %}
+    <div class="g {{ 'on' if c.on }}">
+      <div class="top">
+        <div class="av">{{ (w.name or '?').split()|map('first')|join('')|upper|truncate(2, True, '') }}</div>
+        <div>
+          <div class="nm">{{ w.name }}</div>
+          <div class="st"><i></i>{% if c.on %}On duty since {{ c.on.ts[11:16] }}{% else %}Off duty{% endif %}</div>
+        </div>
+      </div>
+      <div class="info">
+        <span>Phone</span><div>{% if w.phone %}<a href="tel:{{ w.phone }}">{{ w.phone|ep_phone }}</a>{% else %}<span>—</span>{% endif %}</div>
+        <span>Email</span><div style="word-break:break-all">{{ w.email }}</div>
+        <span>This week</span><div><b>{{ c.week }}</b> h</div>
+        <span>Last scan</span><div>{{ c.last_scan or '—' }}</div>
+        {% if w.last_lat and w.last_lng %}<span>Location</span><div><a target="_blank" rel="noopener" href="https://www.google.com/maps?q={{ w.last_lat }},{{ w.last_lng }}">📍 Map</a></div>{% endif %}
+      </div>
+      <div class="acts">
+        <a class="btn small primary" href="{{ url_for('eyepatrol.timecards', guard=w.id) }}">Timecards</a>
+        <button class="btn small" type="button" onclick="this.closest('.g').classList.add('editing')">Edit</button>
+        {% if w.phone %}<a class="btn small" href="sms:{{ w.phone }}">Text</a>{% endif %}
+        <form class="inline" method="post" action="{{ url_for('eyepatrol.worker_delete', wid=w.id) }}"
+              onsubmit="return confirm('Remove {{ w.name }}? Their past punches stay in the records.')">
+          <input type="hidden" name="back" value="{{ url_for('eyepatrol.guards') }}">
+          <button class="btn small danger">Remove</button></form>
+      </div>
+      <form class="edit" method="post" action="{{ url_for('eyepatrol.guard_edit', wid=w.id) }}">
+        <input type="text" name="name" value="{{ w.name }}" placeholder="Full name" required maxlength="80">
+        <input type="tel" name="phone" value="{{ w.phone|ep_phone if w.phone else '' }}" placeholder="Phone">
+        <input type="email" name="email" value="{{ w.email }}" placeholder="Email" required>
+        <div style="display:flex;gap:6px">
+          <button class="btn small primary">Save</button>
+          <button class="btn small" type="button" onclick="this.closest('.g').classList.remove('editing')">Cancel</button>
+        </div>
+      </form>
+    </div>
+    {% endfor %}
+
+    <form class="g addcard" method="post" action="{{ url_for('eyepatrol.worker_add') }}">
+      <div class="nm">+ Add guard</div>
+      <input type="hidden" name="back" value="{{ url_for('eyepatrol.guards', msg='Guard added.') }}">
+      <input type="text" name="name" placeholder="Full name" required>
+      <input type="tel" name="phone" placeholder="Phone">
+      <input type="email" name="email" placeholder="Email" required>
+      <button class="btn small primary" style="align-self:flex-start">Add guard</button>
+    </form>
+  </div>
+</div>
+</body>
+</html>

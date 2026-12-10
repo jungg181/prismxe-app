@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EyePatrol — Timecards{% if w %} · {{ w.name }}{% endif %}</title>
+{% include 'eyepatrol/_admin_style.html' %}
+<style>
+  .pick{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .pick label{font-size:.8rem;color:var(--muted);font-weight:700}
+  .pick select{width:260px}
+  .pick input[type=date]{width:160px}
+  .chips{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+  .chip{padding:5px 12px;border-radius:999px;border:1px solid var(--line);color:var(--muted);text-decoration:none;font-size:.82rem;font-weight:600}
+  .chip.on{border-color:var(--cyan);color:var(--cyan)}
+  .lead{color:var(--muted);font-size:.86rem;margin-top:14px}
+  table.tc{table-layout:fixed;min-width:860px}
+  .tc td{padding:7px 9px}
+  .tc input[type=time]{width:100%;max-width:130px;color-scheme:dark;font-variant-numeric:tabular-nums}
+  .tc-in.dirty{border-color:#f59e0b}
+  .tc-in.saved{border-color:var(--green);background:rgba(34,197,94,.12)}
+  .tc-in.bad{border-color:var(--red);background:rgba(244,63,94,.12)}
+  .note{display:block;font-size:.72rem;min-height:1em;margin-top:3px;color:var(--muted)}
+  .note.err{color:#fda4af;font-weight:700}.note.ok{color:#86efac;font-weight:700}
+  tr.empty td{background:rgba(255,255,255,.015)}
+  tr.empty input[type=time]{border-style:dashed}
+  tr.wkend td.day{color:var(--muted)}
+  tr.today td.day b{color:var(--cyan)}
+  tr.same td.day b{visibility:hidden}
+  .hrs{font-weight:800;font-variant-numeric:tabular-nums}
+  .pill{font-size:.72rem;font-weight:800;padding:3px 9px;border-radius:999px;letter-spacing:.04em}
+  .pill.open{background:rgba(34,197,94,.16);color:#86efac}
+  .pill.done{background:rgba(56,225,255,.12);color:#a5f3fc}
+  .pill.none{color:#64748b}
+  .addshift{border:none;background:none;color:var(--cyan);font-size:.76rem;font-weight:700;cursor:pointer;padding:0}
+  tfoot td{font-weight:800;border-top:2px solid var(--line)}
+  .acts{white-space:nowrap}
+  .gname a{color:var(--txt);text-decoration:none;font-weight:700}
+  .gname a:hover{color:var(--cyan)}
+</style>
+</head>
+<body>
+<div class="wrap wide">
+  {% set tab = 'timecards' %}{% include 'eyepatrol/_admin_nav.html' %}
+
+  <form class="card pick" method="get">
+    <label for="g">Guard</label>
+    <select id="g" name="guard" onchange="this.form.submit()">
+      <option value="">— All guards —</option>
+      {% for x in workers %}<option value="{{ x.id }}" {% if w and w.id == x.id %}selected{% endif %}>{{ x.name }}</option>{% endfor %}
+    </select>
+    <label for="f">From</label><input id="f" type="date" name="from" value="{{ dfrom }}">
+    <label for="t">To</label><input id="t" type="date" name="to" value="{{ dto }}">
+    <button class="btn primary">Show</button>
+    {% if presets %}<div class="chips" style="width:100%">{% for label, a, b in presets %}
+      <a class="chip {{ 'on' if dfrom == a and dto == b }}" href="?guard={{ w.id }}&from={{ a }}&to={{ b }}">{{ label }}</a>{% endfor %}</div>{% endif %}
+  </form>
+
+  <p class="lead">
+    {% if w %}Every day from {{ dfrom.strftime('%b %-d') }} to {{ dto.strftime('%b %-d') }}. Type a time on any day — existing shifts update, empty days get a new shift.
+    {% else %}All shifts from {{ dfrom.strftime('%b %-d') }} to {{ dto.strftime('%b %-d') }}. Pick a guard to see every day and add missing shifts.{% endif %}
+    Saves by itself. Arizona time; Out earlier than In = next day. Clear Out to reopen a shift.
+  </p>
+
+  <div class="card scroll" style="padding:6px 10px">
+  <table class="tc" id="tc">
+    <colgroup>{% if not w %}<col style="width:190px">{% endif %}<col style="width:130px"><col style="width:150px"><col style="width:160px"><col style="width:120px"><col style="width:110px"><col style="width:120px"><col></colgroup>
+    <thead><tr>{% if not w %}<th>Guard</th>{% endif %}<th>Day</th><th>In</th><th>Out</th><th>Hours</th><th>Status</th><th>GPS</th><th></th></tr></thead>
+    <tbody>
+    {% macro row(r, date, label, cls='', first=True, wid='') %}
+      <tr class="{{ cls }}{{ '' if r else ' empty' }}{{ '' if first else ' same' }}" data-date="{{ date }}"
+          {% if r %}data-in="{{ r.in_id }}" data-out="{{ r.out_id or '' }}"{% endif %} data-wid="{{ wid }}">
+        {% if not w %}<td class="gname">{% if r.wid %}<a href="?guard={{ r.wid }}&from={{ dfrom }}&to={{ dto }}">{{ r.guard }}</a>{% else %}{{ r.guard }}{% endif %}</td>{% endif %}
+        <td class="day"><b>{{ label }}</b>{% if r and r.edits %}<span class="note">edited ×{{ r.edits }}</span>{% endif %}</td>
+        <td><input class="tc-in" type="time" name="clock_in" value="{{ r.in_hm if r else '' }}" aria-label="In {{ label }}"></td>
+        <td><input class="tc-in" type="time" name="clock_out" value="{{ r.out_hm if r else '' }}" aria-label="Out {{ label }}">
+            <span class="note nd">{{ 'next day' if r and r.next_day }}</span></td>
+        <td><span class="hrs">{{ r.hours if r and r.hours is not none else '' }}</span><span class="note msg"></span></td>
+        <td>{% if r %}{% if r.clock_out %}<span class="pill done st">Clocked out</span>{% else %}<span class="pill open st">On duty</span>{% endif %}{% else %}<span class="pill none st">No record</span>{% endif %}</td>
+        <td class="small gps">{% if r and r.lat %}<a style="color:var(--cyan)" target="_blank" rel="noopener" href="https://www.google.com/maps?q={{ r.lat }},{{ r.lng }}">📍 In</a>{% elif r and r.admin %}<span class="muted">Added by admin</span>{% elif r %}<span class="muted">—</span>{% endif %}</td>
+        <td class="acts">{% if r %}<form class="inline" method="post" action="{{ url_for('eyepatrol.timecard_delete') }}" onsubmit="return confirm('Delete this shift (in and out)?')">
+            <input type="hidden" name="in_id" value="{{ r.in_id }}"><input type="hidden" name="out_id" value="{{ r.out_id or '' }}"><input type="hidden" name="back" value="{{ back }}">
+            <button class="btn small danger">Delete</button></form>{% endif %}
+          {% if w %}<button type="button" class="addshift">+ shift</button>{% endif %}</td>
+      </tr>
+    {% endmacro %}
+    {% if w %}
+      {% for d in day_rows %}{{ row(d.r, d.date, d.label, ('wkend ' if d.weekend else '') ~ ('today' if d.today else ''), d.first, w.id) }}{% endfor %}
+    {% else %}
+      {% for r in records %}{{ row(r, r.date, r.label, '', True, r.wid) }}{% else %}
+      <tr><td colspan="8" class="muted" style="padding:20px">No shifts in this range.</td></tr>{% endfor %}
+    {% endif %}
+    </tbody>
+    <tfoot><tr><td colspan="{{ 3 if w else 4 }}">Total {{ dfrom.strftime('%b %-d') }} – {{ dto.strftime('%b %-d') }}</td><td id="total">{{ total }}</td><td colspan="3"></td></tr></tfoot>
+  </table>
+  </div>
+</div>
+<script>
+(function(){
+  const SAVE = {{ url_for('eyepatrol.timecard_save')|tojson }};
+  const DEL = {{ url_for('eyepatrol.timecard_delete')|tojson }};
+  const BACK = {{ back|tojson }};
+  const timers = new WeakMap();
+  const val = (tr, n) => tr.querySelector('[name="'+n+'"]').value;
+  function total(){ let s = 0; document.querySelectorAll('#tc .hrs').forEach(b => { const v = parseFloat(b.textContent); if(!isNaN(v)) s += v; });
+    document.getElementById('total').textContent = Math.round(s*100)/100; }
+  function note(tr, t, k){ const m = tr.querySelector('.msg'); m.textContent = t; m.className = 'note msg ' + (k||''); }
+  async function save(tr){
+    const ins = tr.querySelectorAll('.tc-in');
+    const body = {date: tr.dataset.date, clock_in: val(tr,'clock_in'), clock_out: val(tr,'clock_out'),
+                  in_id: tr.dataset.in || '', out_id: tr.dataset.out || '', worker_id: tr.dataset.wid || ''};
+    if(!body.clock_in){ if(body.in_id || body.clock_out) note(tr, 'Enter the In time', 'err'); return; }
+    try {
+      const r = await fetch(SAVE, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+      const d = await r.json();
+      if(!d.ok){ note(tr, d.error || 'Not saved', 'err'); ins.forEach(i => { i.classList.remove('dirty'); i.classList.add('bad'); }); return; }
+      const isNew = !tr.dataset.in;
+      tr.dataset.in = d.in_id; tr.dataset.out = d.out_id || ''; tr.classList.remove('empty');
+      if(isNew){
+        tr.querySelector('.gps').innerHTML = '<span class="muted">Added by admin</span>';
+        tr.querySelector('.acts').insertAdjacentHTML('afterbegin',
+          '<form class="inline" method="post" action="'+DEL+'" onsubmit="return confirm(\'Delete this shift (in and out)?\')">' +
+          '<input type="hidden" name="in_id" value="'+d.in_id+'"><input type="hidden" name="out_id" value="'+(d.out_id||'')+'">' +
+          '<input type="hidden" name="back" value="'+BACK.replace(/"/g,'&quot;')+'"><button class="btn small danger">Delete</button></form> ');
+      } else {
+        const oi = tr.querySelector('.acts input[name="out_id"]'); if(oi) oi.value = d.out_id || '';
+      }
+      tr.querySelector('.hrs').textContent = d.hours;
+      const st = tr.querySelector('.st'); st.textContent = d.open ? 'On duty' : 'Clocked out'; st.className = 'pill st ' + (d.open ? 'open' : 'done');
+      tr.querySelector('.nd').textContent = d.next_day ? 'next day' : '';
+      note(tr, 'Saved ✓', 'ok'); total();
+      ins.forEach(i => { i.classList.remove('dirty','bad'); i.classList.add('saved'); });
+      setTimeout(() => ins.forEach(i => i.classList.remove('saved')), 1500);
+    } catch(e){ note(tr, 'Network error — not saved', 'err'); }
+  }
+  function wire(tr){
+    tr.querySelectorAll('input.tc-in').forEach(inp => {
+      inp.addEventListener('input', () => { inp.classList.add('dirty'); note(tr, ''); });
+      inp.addEventListener('change', () => { clearTimeout(timers.get(tr)); timers.set(tr, setTimeout(() => save(tr), 600)); });
+      inp.addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); save(tr); } });
+    });
+    const add = tr.querySelector('.addshift');
+    add && add.addEventListener('click', () => {
+      const n = tr.cloneNode(true);
+      delete n.dataset.in; delete n.dataset.out;
+      n.className = 'empty same';
+      n.querySelectorAll('input.tc-in').forEach(i => { i.value = ''; i.className = 'tc-in'; });
+      n.querySelector('.hrs').textContent = ''; n.querySelector('.nd').textContent = ''; n.querySelector('.msg').textContent = '';
+      n.querySelector('.day').innerHTML = tr.querySelector('.day b').outerHTML;
+      const st = n.querySelector('.st'); st.textContent = 'No record'; st.className = 'pill none st';
+      n.querySelector('.gps').innerHTML = '';
+      n.querySelector('.acts').innerHTML = '<button type="button" class="addshift">+ shift</button>';
+      tr.after(n); wire(n); n.querySelector('input[name="clock_in"]').focus();
+    });
+  }
+  document.querySelectorAll('#tc tbody tr[data-date]').forEach(wire);
+})();
+</script>
+</body>
+</html>

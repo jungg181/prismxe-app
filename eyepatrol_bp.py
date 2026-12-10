@@ -706,7 +706,7 @@ def worker_add():
     if name and email and worker_by_email(email) is None:
         upsert_worker(name, email, request.form.get('phone'))
         save_db()
-    return redirect(url_for('eyepatrol.admin'))
+    return _back()
 
 
 @bp.route('/admin/workers/<wid>/delete', methods=['POST'])
@@ -714,7 +714,12 @@ def worker_add():
 def worker_delete(wid):
     DB['workers'] = [w for w in DB['workers'] if w.get('id') != wid]
     save_db()
-    return redirect(url_for('eyepatrol.admin'))
+    return _back()
+
+
+def _back():
+    b = request.form.get('back') or ''
+    return redirect(b if b.startswith('/eyepatrol/') else url_for('eyepatrol.admin'))
 
 
 @bp.route('/admin/punch/edit', methods=['POST'])
@@ -1088,6 +1093,264 @@ def eyepatrol_settings():
 @login_required
 def checkpoints_print():
     return render_template('eyepatrol/checkpoints_print.html', cps=active_checkpoints())
+
+
+# ================= GUARDS + TIMECARDS (same way as COA) =================
+# A "timecard" here is one shift = an 'in' punch + the next 'out' punch of
+# the same guard (paired_records). Admin edits rewrite those two punches
+# only, keep the old times in punch['edits'], and refuse overlaps so the
+# in/out pairing can never get mixed up.
+
+def _hm(v):
+    v = (v or '').strip()
+    try:
+        t = datetime.strptime(v, '%H:%M')
+        return t.hour, t.minute
+    except ValueError:
+        return None
+
+
+def _shift_times(date_s, cin_s, cout_s):
+    """(in_dt, out_dt or None, error). Out earlier than In = next day."""
+    try:
+        day = datetime.strptime(date_s or '', '%Y-%m-%d')
+    except ValueError:
+        return None, None, 'Bad date.'
+    hi = _hm(cin_s)
+    if hi is None:
+        return None, None, 'Enter the In time.'
+    din = day.replace(hour=hi[0], minute=hi[1], tzinfo=TZ)
+    if not (cout_s or '').strip():
+        return din, None, None
+    ho = _hm(cout_s)
+    if ho is None:
+        return None, None, 'Bad Out time.'
+    dout = day.replace(hour=ho[0], minute=ho[1], tzinfo=TZ)
+    if dout <= din:
+        dout += timedelta(days=1)
+    return din, dout, None
+
+
+def _overlaps(email, din, dout, skip_ids):
+    """True if the shift [din, dout] (dout None = still on duty) would not
+    sit cleanly between this guard's other punches: the punch just before
+    it must be an 'out' (or none) and nothing may fall inside it; an open
+    shift must be the guard's latest punch."""
+    em = (email or '').strip().lower()
+    others = []
+    for p in DB.get('punches', []):
+        if p.get('id') in skip_ids or (p.get('email') or '').strip().lower() != em:
+            continue
+        t = _parse_ts(p.get('ts'))
+        if t is not None:
+            others.append((t, p.get('action')))
+    others.sort(key=lambda x: x[0])
+    before = [a for t, a in others if t < din]
+    if before and before[-1] == 'in':
+        return True                       # inside / after an open shift
+    if dout is None:
+        return any(t >= din for t, _ in others)
+    return any(din <= t <= dout for t, _ in others)
+
+
+def _log_edit(p, before):
+    p.setdefault('edits', []).append({'at': now_iso(), 'by': 'admin', 'ts_before': before})
+
+
+def _shift_json(din, dout, in_id, out_id):
+    hours = round((dout - din).total_seconds() / 3600, 2) if dout else None
+    return {'ok': True, 'in_id': in_id, 'out_id': out_id, 'hours': hours if hours is not None else '',
+            'open': dout is None, 'next_day': bool(dout and dout.date() != din.date())}
+
+
+@bp.route('/admin/timecards/save', methods=['POST'])
+@login_required
+def timecard_save():
+    """Inline save from the Timecards page: edit a shift or add a new one."""
+    d = request.get_json(force=True, silent=True) or {}
+    pin = find('punches', d.get('in_id') or '') if d.get('in_id') else None
+    pout = find('punches', d.get('out_id') or '') if d.get('out_id') else None
+    if d.get('in_id') and pin is None:
+        return jsonify({'ok': False, 'error': 'This shift no longer exists — reload.'}), 404
+    if pin is not None:
+        email, name = pin.get('email'), pin.get('name')
+    else:
+        w = find('workers', d.get('worker_id') or '')
+        if w is None:
+            return jsonify({'ok': False, 'error': 'Pick a guard.'}), 400
+        email, name = w.get('email'), w.get('name')
+    din, dout, err = _shift_times(d.get('date'), d.get('clock_in'), d.get('clock_out'))
+    if err:
+        return jsonify({'ok': False, 'error': err}), 400
+    if dout and (dout - din) > timedelta(hours=24):
+        return jsonify({'ok': False, 'error': 'Shift longer than 24 h.'}), 400
+    skip = {x.get('id') for x in (pin, pout) if x}
+    if _overlaps(email, din, dout, skip):
+        return jsonify({'ok': False, 'error': 'Overlaps another shift of this guard.'}), 400
+    iso_in = din.isoformat(timespec='seconds')
+    if pin is None:
+        pin = {'id': new_id(), 'email': email, 'name': name, 'action': 'in',
+               'ts': iso_in, 'source': 'admin'}
+        DB['punches'].append(pin)
+    elif pin.get('ts') != iso_in:
+        _log_edit(pin, pin.get('ts'))
+        pin['ts'] = iso_in
+    if dout is not None:
+        iso_out = dout.isoformat(timespec='seconds')
+        if pout is None:
+            pout = {'id': new_id(), 'email': email, 'name': name, 'action': 'out',
+                    'ts': iso_out, 'source': 'admin'}
+            DB['punches'].append(pout)
+        elif pout.get('ts') != iso_out:
+            _log_edit(pout, pout.get('ts'))
+            pout['ts'] = iso_out
+    elif pout is not None:
+        # Out cleared -> shift is open again; the old out punch is kept
+        # as a removed record in the in punch's edit history.
+        _log_edit(pin, 'out removed: ' + (pout.get('ts') or ''))
+        DB['punches'] = [x for x in DB['punches'] if x.get('id') != pout.get('id')]
+        pout = None
+    save_db()
+    res = _shift_json(din, dout, pin['id'], pout['id'] if pout else None)
+    res['delete_url'] = url_for('eyepatrol.timecard_delete')
+    return jsonify(res)
+
+
+@bp.route('/admin/timecards/delete', methods=['POST'])
+@login_required
+def timecard_delete():
+    ids = {request.form.get('in_id') or '', request.form.get('out_id') or ''} - {''}
+    if ids:
+        DB['punches'] = [p for p in DB['punches'] if p.get('id') not in ids]
+        save_db()
+    back = request.form.get('back') or url_for('eyepatrol.timecards')
+    return redirect(back if back.startswith('/eyepatrol/') else url_for('eyepatrol.timecards'))
+
+
+@bp.route('/admin/timecards')
+@login_required
+def timecards():
+    now = local_now()
+    today = now.date()
+    workers = sorted(DB.get('workers', []), key=lambda w: (w.get('name') or '').lower())
+    w = find('workers', request.args.get('guard') or '') if request.args.get('guard') else None
+
+    def _d(arg, default):
+        try:
+            return datetime.strptime(request.args.get(arg) or '', '%Y-%m-%d').date()
+        except ValueError:
+            return default
+    monday = today - timedelta(days=today.weekday())
+    dfrom = _d('from', monday if w else today - timedelta(days=13))
+    dto = _d('to', monday + timedelta(days=6) if w else today)
+    if dto < dfrom:
+        dfrom, dto = dto, dfrom
+    if (dto - dfrom).days > 92:
+        dto = dfrom + timedelta(days=92)
+    records = [r for r in paired_records()
+               if r.get('clock_in') and dfrom.isoformat() <= r['clock_in'][:10] <= dto.isoformat()]
+    by_email = {(x.get('email') or '').strip().lower(): x for x in workers}
+    for r in records:
+        x = by_email.get(r['email'])
+        r['guard'] = (x.get('name') if x else None) or r.get('name') or r['email']
+        r['wid'] = x.get('id') if x else ''
+        ci, co = _parse_ts(r['clock_in']), _parse_ts(r['clock_out']) if r.get('clock_out') else None
+        r['date'] = ci.date().isoformat()
+        r['label'] = ci.strftime('%a %b %-d')
+        r['in_hm'] = ci.strftime('%H:%M')
+        r['out_hm'] = co.strftime('%H:%M') if co else ''
+        r['next_day'] = bool(co and co.date() != ci.date())
+        pin = find('punches', r['in_id'])
+        pout = find('punches', r['out_id']) if r.get('out_id') else None
+        r['edits'] = len((pin or {}).get('edits', [])) + len((pout or {}).get('edits', []))
+        r['admin'] = (pin or {}).get('source') == 'admin'
+        r['lat'], r['lng'] = (pin or {}).get('lat'), (pin or {}).get('lng')
+    day_rows, total = [], 0
+    if w:
+        em = (w.get('email') or '').strip().lower()
+        mine = sorted([r for r in records if r['email'] == em], key=lambda r: r['clock_in'])
+        dd = dfrom
+        while dd <= dto:
+            ds = dd.isoformat()
+            shifts = [r for r in mine if r['date'] == ds] or [None]
+            for i, r in enumerate(shifts):
+                day_rows.append({'date': ds, 'label': dd.strftime('%a %b %-d'), 'r': r, 'first': i == 0,
+                                 'weekend': dd.weekday() >= 5, 'today': dd == today})
+            dd += timedelta(days=1)
+        total = round(sum(r['hours'] or 0 for r in mine), 2)
+    else:
+        total = round(sum(r['hours'] or 0 for r in records), 2)
+    presets = None
+    if w:
+        lm = monday - timedelta(days=7)
+        presets = [('This week', monday, monday + timedelta(days=6)), ('Last week', lm, lm + timedelta(days=6)),
+                   ('Last 14 days', today - timedelta(days=13), today)]
+    return render_template('eyepatrol/timecards.html', workers=workers, w=w, records=records,
+                           day_rows=day_rows, total=total, dfrom=dfrom, dto=dto, presets=presets,
+                           today=today, now=now, back=request.full_path)
+
+
+@bp.route('/admin/guards')
+@login_required
+def guards():
+    now = local_now()
+    monday = (now - timedelta(days=now.weekday())).date().isoformat()
+    on = {(p.get('email') or '').strip().lower(): p for p in on_duty_now()}
+    week = {}
+    for r in paired_records():
+        if (r.get('clock_in') or '')[:10] >= monday and r.get('hours'):
+            week[r['email']] = week.get(r['email'], 0) + r['hours']
+    last_scan = {}
+    for sc in DB.get('scans', []):
+        k = (sc.get('email') or '').strip().lower()
+        if k not in last_scan or sc['ts'] > last_scan[k]['ts']:
+            last_scan[k] = sc
+    q = (request.args.get('q') or '').strip().lower()
+    cards = []
+    for w in sorted(DB.get('workers', []), key=lambda x: (x.get('name') or '').lower()):
+        k = (w.get('email') or '').strip().lower()
+        if q and q not in ' '.join([w.get('name') or '', w.get('email') or '', w.get('phone') or '']).lower():
+            continue
+        ls = last_scan.get(k)
+        cards.append({'w': w, 'on': on.get(k), 'week': round(week.get(k, 0), 2),
+                      'last_scan': _parse_ts(ls['ts']).strftime('%b %-d, %-I:%M %p') if ls else ''})
+    return render_template('eyepatrol/guards.html', cards=cards, q=q, n_on=len(on),
+                           total=len(DB.get('workers', [])), msg=request.args.get('msg', ''))
+
+
+@bp.route('/admin/guards/<wid>/edit', methods=['POST'])
+@login_required
+def guard_edit(wid):
+    w = find('workers', wid)
+    if w is None:
+        abort(404)
+    name = (request.form.get('name') or '').strip()[:80]
+    email = (request.form.get('email') or '').strip()[:120]
+    phone_raw = (request.form.get('phone') or '').strip()
+    if not name or '@' not in email:
+        return redirect(url_for('eyepatrol.guards', msg='Name and a valid email are required.'))
+    phone = clean_phone(phone_raw)
+    if phone_raw and not phone:
+        return redirect(url_for('eyepatrol.guards', msg='Phone number not valid — not saved.'))
+    old = (w.get('email') or '').strip().lower()
+    other = worker_by_email(email)
+    if email.lower() != old and other is not None and other is not w:
+        return redirect(url_for('eyepatrol.guards', msg=f'{email} already belongs to {other.get("name")}.'))
+    if email.lower() != old or name != w.get('name'):
+        # Punches and scans are linked by email: carry them to the new
+        # email / name so the guard's history and payroll stay together.
+        for coll in ('punches', 'scans'):
+            for p in DB.get(coll, []):
+                if (p.get('email') or '').strip().lower() == old:
+                    p['email'] = email
+                    p['name'] = name
+    w['name'], w['email'] = name, email
+    if phone:
+        w['phone'] = phone
+    elif not phone_raw:
+        w.pop('phone', None)
+    save_db()
+    return redirect(url_for('eyepatrol.guards', msg=f'Saved {name}.'))
 
 
 bp.add_app_template_filter(fmt_phone, 'ep_phone')

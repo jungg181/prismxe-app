@@ -9,5 +9,7 @@
 <nav class="tabs">
   <a href="{{ url_for('eyepatrol.rounds') }}" class="{{ 'on' if tab=='rounds' }}">◎ Rounds</a>
   <a href="{{ url_for('eyepatrol.checkpoints') }}" class="{{ 'on' if tab=='checkpoints' }}">⌖ Checkpoints</a>
-  <a href="{{ url_for('eyepatrol.admin') }}" class="{{ 'on' if tab=='clock' }}">⏱ Clock records</a>
+  <a href="{{ url_for('eyepatrol.guards') }}" class="{{ 'on' if tab=='guards' }}">👤 Guards</a>
+  <a href="{{ url_for('eyepatrol.timecards') }}" class="{{ 'on' if tab=='timecards' }}">🗓 Timecards</a>
+  <a href="{{ url_for('eyepatrol.admin') }}" class="{{ 'on' if tab=='clock' }}">⏱ On duty &amp; records</a>
 </nav>
