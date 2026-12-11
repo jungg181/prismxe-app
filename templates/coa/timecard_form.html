@@ -21,7 +21,7 @@
     <label>Clock in <input type="time" name="clock_in" value="{{ t.clock_in[11:16] if t.clock_in }}"></label>
     <label>Clock out <input type="time" name="clock_out" value="{{ t.clock_out[11:16] if t.clock_out }}"></label>
   </div>
-  <label>Worker-reported hours <span class="muted small">(optional)</span>
+  <label><span>Worker-reported hours <span class="muted small">(optional)</span></span>
     <input type="number" name="reported_hours" id="reported_hours" step="0.1" min="0" max="24" value="{{ t.reported_hours if t.reported_hours is not none }}">
   </label>
   <div class="card" style="margin:12px 0"><div class="card-body" id="hours-summary" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">

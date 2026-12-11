@@ -32,7 +32,8 @@
 </form>
 <div style="margin:10px 0"><a class="btn" href="{{ url_for('coa.payroll_xlsx') }}">Export Weekly Payroll (XLSX)</a></div>
 <style>
-.tc-in{display:block;width:100%;height:40px;margin:0;max-width:none!important;padding:0 10px!important}
+.tc-in{display:block;width:130px;height:40px;margin:0;max-width:none!important;padding:0 10px!important}
+input.tc-in[type=date]{width:150px}
 .tbl td{position:relative;padding-top:16px;padding-bottom:16px}
 td .tc-note.nd,td .tc-note.tmsg{position:absolute;left:14px;right:14px;top:calc(50% + 21px);bottom:auto;margin:0;font-size:.68rem;line-height:16px;min-height:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 td .tc-note.tmsg{top:auto;bottom:0}
@@ -47,7 +48,7 @@ td .tc-note.tmsg{top:auto;bottom:0}
 </style>
 <p class="muted small" style="margin:6px 0 8px">Fix a time right in the row — it saves by itself and the hours recalculate. All times are Arizona time. A clock-out earlier than the clock-in counts as the next day (night shift). Leave Out empty if the worker is still on shift.</p>
 <div class="table-wrap"><table class="tbl" style="table-layout:fixed">
-<colgroup><col style="width:130px"><col style="width:120px"><col style="width:170px"><col style="width:150px"><col style="width:150px"><col style="width:115px"><col style="width:125px"><col style="width:150px"><col style="width:220px"></colgroup>
+<colgroup><col style="width:130px"><col style="width:120px"><col style="width:178px"><col style="width:158px"><col style="width:158px"><col style="width:115px"><col style="width:125px"><col style="width:150px"><col style="width:220px"></colgroup>
 <tr><th>Worker</th><th>Jobsite</th><th>Date</th><th>In</th><th>Out</th><th>Hours</th><th>Status</th><th>GPS</th><th>Actions</th></tr>
 {% for t in rows %}
 {% set ci = t.clock_in or '' %}{% set co = t.clock_out or '' %}
