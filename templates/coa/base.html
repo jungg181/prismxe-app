@@ -67,10 +67,14 @@ h2{font-size:1rem}
 .btn.primary:hover{background:var(--brand-strong);border-color:var(--brand-strong)}
 .btn.danger{background:#fff;color:var(--red);border-color:#fecaca}
 .btn.danger:hover{background:var(--red-bg)}
-input[type=text],input[type=email],input[type=tel],input[type=number],input[type=search],input[type=date],
-input[type=datetime-local],input[type=time],input[type=password],select,textarea{
-  box-sizing:border-box;min-height:40px;background:var(--input-bg);color:var(--ink);border:1.5px solid #c3cad5;border-radius:8px;
+input:not([type]),input[type=text],input[type=email],input[type=tel],input[type=number],input[type=search],input[type=date],
+input[type=datetime-local],input[type=time],input[type=password],input[type=url],select,textarea{
+  box-sizing:border-box;background:var(--input-bg);color:var(--ink);border:1.5px solid #c3cad5;border-radius:8px;
   padding:8px 12px;font-size:.95rem;font-weight:600;font-variant-numeric:tabular-nums;max-width:280px}
+input:not([type]),input[type=text],input[type=email],input[type=tel],input[type=number],input[type=search],input[type=date],
+input[type=datetime-local],input[type=time],input[type=password],input[type=url],select{height:40px;padding-top:0;padding-bottom:0}
+textarea{min-height:80px}
+.form label{align-content:start}
 input::placeholder,textarea::placeholder{color:rgba(17,24,39,.32);opacity:1}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-ring)}
 .filters{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
@@ -79,7 +83,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand);b
 .chip-row{display:flex;gap:6px;flex-wrap:wrap}
 .chip{background:var(--card);border:1px solid var(--line);color:var(--muted);border-radius:999px;padding:6px 12px;font-size:.8rem;cursor:pointer}
 .chip.on{background:var(--brand-soft);border-color:#a7e3d2;color:var(--brand-strong)}
-.pill{border-radius:999px;font-weight:600}
+.pill{border-radius:999px;font-weight:600;white-space:nowrap}
 .pill-active,.pill-ok,.pill-approved,.pill-confirmed{background:var(--brand-soft);color:var(--brand-strong)}
 .pill-clocked_in{background:var(--brand-soft);color:var(--brand-strong)}
 .pill-clocked_out,.pill-idle{background:var(--blue-bg);color:#1d4ed8}

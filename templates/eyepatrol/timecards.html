@@ -15,8 +15,10 @@
   .chip.on{border-color:var(--cyan);color:var(--cyan)}
   .lead{color:var(--muted);font-size:.86rem;margin-top:14px}
   table.tc{table-layout:fixed;min-width:860px}
-  .tc td{padding:7px 9px}
-  .tc input[type=time]{width:100%;max-width:130px;color-scheme:dark;font-variant-numeric:tabular-nums}
+  .tc td{padding:14px 9px;position:relative}
+  .tc .note.nd,.tc .note.msg{position:absolute;left:9px;right:9px;top:calc(50% + 20px);bottom:auto;margin:0;min-height:0;line-height:14px;font-size:.68rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tc .note.msg{top:auto;bottom:0}
+  .tc input[type=time]{display:block;margin:0;box-sizing:border-box;height:38px;width:100%;max-width:130px;color-scheme:dark;font-variant-numeric:tabular-nums}
   .tc-in.dirty{border-color:#f59e0b}
   .tc-in.saved{border-color:var(--green);background:rgba(34,197,94,.12)}
   .tc-in.bad{border-color:var(--red);background:rgba(244,63,94,.12)}

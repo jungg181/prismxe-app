@@ -32,7 +32,10 @@
 </form>
 <div style="margin:10px 0"><a class="btn small" href="{{ url_for('coa.payroll_xlsx') }}">Export Weekly Payroll (XLSX)</a></div>
 <style>
-.tc-in{width:100%;max-width:none!important;padding:7px 8px!important;font-size:.85rem;font-variant-numeric:tabular-nums}
+.tc-in{display:block;width:100%;height:40px;margin:0;max-width:none!important;padding:0 10px!important}
+.tbl td{position:relative;padding-top:16px;padding-bottom:16px}
+td .tc-note.nd,td .tc-note.tmsg{position:absolute;left:14px;right:14px;top:calc(50% + 21px);bottom:auto;margin:0;font-size:.68rem;line-height:16px;min-height:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+td .tc-note.tmsg{top:auto;bottom:0}
 .tc-in.dirty{border-color:var(--amber)!important}
 .tc-in.saved{border-color:var(--brand)!important;background:var(--brand-soft)!important}
 .tc-in.bad{border-color:var(--red)!important;background:var(--red-bg)!important}
@@ -44,7 +47,7 @@
 </style>
 <p class="muted small" style="margin:6px 0 8px">Fix a time right in the row — it saves by itself and the hours recalculate. All times are Arizona time. A clock-out earlier than the clock-in counts as the next day (night shift). Leave Out empty if the worker is still on shift.</p>
 <div class="table-wrap"><table class="tbl" style="table-layout:fixed">
-<colgroup><col style="width:150px"><col style="width:120px"><col style="width:150px"><col style="width:120px"><col style="width:120px"><col style="width:100px"><col style="width:120px"><col style="width:150px"><col style="width:230px"></colgroup>
+<colgroup><col style="width:130px"><col style="width:120px"><col style="width:170px"><col style="width:150px"><col style="width:150px"><col style="width:115px"><col style="width:125px"><col style="width:150px"><col style="width:220px"></colgroup>
 <tr><th>Worker</th><th>Jobsite</th><th>Date</th><th>In</th><th>Out</th><th>Hours</th><th>Status</th><th>GPS</th><th>Actions</th></tr>
 {% for t in rows %}
 {% set ci = t.clock_in or '' %}{% set co = t.clock_out or '' %}
@@ -55,7 +58,7 @@
   <td><input class="tc-in" type="time" name="clock_in" value="{{ ci[11:16] }}" aria-label="Clock in"></td>
   <td><input class="tc-in" type="time" name="clock_out" value="{{ co[11:16] }}" aria-label="Clock out">
       <span class="tc-note nd">{% if co and co[:10] != ci[:10] %}next day{% endif %}</span></td>
-  <td><b class="hrs">{% set sys_h = t.hours or compute_hours(t.clock_in, t.clock_out) %}{{ sys_h }}</b>{% if t.reported_hours %}{% if (sys_h - t.reported_hours)|abs >= 0.5 %}<br><span class="pill pill-low small">{{ t.reported_hours }}h reported</span>{% else %}<br><span class="small muted">{{ t.reported_hours }}h reported</span>{% endif %}{% endif %}
+  <td><b class="hrs">{% set sys_h = t.hours or compute_hours(t.clock_in, t.clock_out) %}{{ sys_h }}</b>{% if t.reported_hours %}{% if (sys_h - t.reported_hours)|abs >= 0.5 %}<br><span class="pill pill-low small" style="white-space:nowrap">{{ t.reported_hours }}h reported</span>{% else %}<br><span class="small muted">{{ t.reported_hours }}h reported</span>{% endif %}{% endif %}
       <span class="tc-note tmsg"></span></td>
   <td><span class="pill pill-{{ t.status }} st">{{ t.status.replace('_',' ').title() }}</span>{% if t.offline %} <span class="pill pill-offline">Offline</span>{% endif %}</td>
   <td class="gps">{% set cc=fmt_coords(t.get('clock_in_lat'),t.get('clock_in_lng')) %}{% if cc %}<a target="_blank" href="{{ gmaps_link(t.get('clock_in_lat'),t.get('clock_in_lng')) }}">In: {{ cc }}</a>{% set dist=clock_in_distance_km(t) %}{% if dist is not none %}<br>{% if dist < 0.5 %}<span class="pill pill-active">On site</span>{% else %}<span class="pill pill-low">{{ '%.1f'|format(dist) }} km away</span>{% endif %}{% endif %}{% else %}<span class="muted small">—</span>{% endif %}

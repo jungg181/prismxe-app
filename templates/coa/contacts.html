@@ -38,8 +38,8 @@ main{max-width:none;margin:0 auto;padding:16px 20px calc(40px + env(safe-area-in
 .install button{margin-left:auto;border:none;background:var(--brand);color:#fff;border-radius:10px;padding:9px 14px;font-weight:700;cursor:pointer}
 .letter{font-size:12px;font-weight:800;color:var(--muted);letter-spacing:.08em;margin:18px 2px 8px}
 .letter:first-child{margin-top:2px}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
-.ct{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 12px 12px 14px;box-shadow:var(--shadow)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:10px}
+.ct{min-width:0;display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 12px 12px 14px;box-shadow:var(--shadow)}
 .av{flex:none;width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:16px}
 .av.coa{background:var(--brand-soft);color:var(--brand-strong)}
 .av.cm{background:var(--blue-soft);color:var(--blue)}

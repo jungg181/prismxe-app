@@ -5,7 +5,8 @@
 .wk-top{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px}
 .wk-top h1{margin:0}
 .wk-top .sub{color:var(--muted);margin-top:4px}
-.wk-top form{display:flex;gap:8px}
+.wk-top form{display:flex;gap:8px;flex-wrap:wrap}
+@media (max-width:640px){.wk-top form{width:100%}.wk-top input[type=search]{flex:1 1 100%;width:auto!important;max-width:none}}
 .wk-top input[type=search]{width:280px}
 .wk-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
 .wk{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 16px 12px;box-shadow:var(--shadow-sm);display:flex;flex-direction:column;gap:12px;transition:border-color .15s, box-shadow .15s}
