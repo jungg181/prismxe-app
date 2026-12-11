@@ -329,6 +329,27 @@
         "templates/eyepatrol/timecards.html"
       ],
       "data_steps": []
+    },
+    {
+      "commit": "d7399ea",
+      "title": "COA + EyePatrol — one size system (heights + widths), phone layouts",
+      "pushed_at": "2026-12-11T13:05:00-07:00",
+      "by": "builder",
+      "summary": "All admin fields/buttons 40px (small 32px), dates 170px, filter dropdowns 240px. Fixed broken EyePatrol tab menu CSS (stray <style>). Phone: pickers/filters stack, nothing past card edges.",
+      "files": [
+        "templates/coa/_worker_picker.html",
+        "templates/coa/base.html",
+        "templates/coa/chat_inbox.html",
+        "templates/coa/contacts.html",
+        "templates/coa/timecards.html",
+        "templates/coa/workers.html",
+        "templates/eyepatrol/_admin_style.html",
+        "templates/eyepatrol/admin.html",
+        "templates/eyepatrol/payroll.html",
+        "templates/eyepatrol/rounds.html",
+        "templates/eyepatrol/timecards.html"
+      ],
+      "data_steps": []
     }
   ]
 }
