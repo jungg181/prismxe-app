@@ -312,6 +312,23 @@
       "data_steps": [
         "None. data_coa.json gets a new 'positions' list only when an admin first adds/deletes a position."
       ]
+    },
+    {
+      "commit": "fc3041d",
+      "title": "COA + EyePatrol — boxes line up on every page, one field size",
+      "pushed_at": "2026-12-11T12:20:00-07:00",
+      "by": "builder",
+      "summary": "Audited 22 admin pages on desktop + iPhone. Timecards list and EyePatrol timecards In/Out aligned; AM/PM always visible; one 40px field size across COA; Jobsite form fields fixed; Workers and Contacts fit phone screens.",
+      "files": [
+        "templates/coa/base.html",
+        "templates/coa/chat_thread.html",
+        "templates/coa/contacts.html",
+        "templates/coa/timecards.html",
+        "templates/coa/timecards_worker.html",
+        "templates/coa/workers.html",
+        "templates/eyepatrol/timecards.html"
+      ],
+      "data_steps": []
     }
   ]
 }
