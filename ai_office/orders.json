@@ -290,6 +290,28 @@
         "templates/coa/timecards_worker.html"
       ],
       "data_steps": []
+    },
+    {
+      "commit": "f9e5527",
+      "title": "COA — preset positions (add/delete) + same field design everywhere",
+      "pushed_at": "2026-12-11T11:32:00-07:00",
+      "by": "builder",
+      "summary": "Workers → Positions page to add/delete preset positions; Edit Worker Position is a dropdown of that list; clock sign-up uses it too. One input/dropdown style on all COA admin pages; timecard In/Out wider so AM/PM shows.",
+      "files": [
+        "coa_bp.py",
+        "templates/coa/base.html",
+        "templates/coa/chat_thread.html",
+        "templates/coa/clock.html",
+        "templates/coa/contacts.html",
+        "templates/coa/timecards_worker.html",
+        "templates/coa/worker_form.html",
+        "templates/coa/workers.html",
+        "templates/coa/positions.html",
+        "test_coa_positions.py"
+      ],
+      "data_steps": [
+        "None. data_coa.json gets a new 'positions' list only when an admin first adds/deletes a position."
+      ]
     }
   ]
 }
