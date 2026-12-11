@@ -350,6 +350,26 @@
         "templates/eyepatrol/timecards.html"
       ],
       "data_steps": []
+    },
+    {
+      "commit": "6842b53",
+      "title": "COA + EyePatrol — fixed box widths on every screen size",
+      "pushed_at": "2026-12-11T13:40:00-07:00",
+      "by": "builder",
+      "summary": "Edit forms no longer spread on wide monitors (fixed 280px columns). Table time/date/dropdown boxes fixed width. Same widths on 2560px, 1440px and phone.",
+      "files": [
+        "templates/coa/base.html",
+        "templates/coa/positions.html",
+        "templates/coa/timecard_form.html",
+        "templates/coa/timecards.html",
+        "templates/coa/timecards_worker.html",
+        "templates/eyepatrol/_admin_style.html",
+        "templates/eyepatrol/admin.html",
+        "templates/eyepatrol/checkpoints.html",
+        "templates/eyepatrol/guards.html",
+        "templates/eyepatrol/timecards.html"
+      ],
+      "data_steps": []
     }
   ]
 }
