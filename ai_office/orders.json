@@ -279,6 +279,17 @@
         "test_eyepatrol_backup.py"
       ],
       "data_steps": ""
+    },
+    {
+      "commit": "f7ab01a",
+      "title": "COA timecards — In/Out boxes line up, clearer time fields",
+      "pushed_at": "2026-12-11T10:58:00-07:00",
+      "by": "builder",
+      "summary": "Worker timecard week view: the 'next day' note no longer pushes the Out box up, so In and Out sit on the same line. Time boxes taller, bolder text, darker solid borders.",
+      "files": [
+        "templates/coa/timecards_worker.html"
+      ],
+      "data_steps": []
     }
   ]
 }
