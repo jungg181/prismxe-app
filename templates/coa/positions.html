@@ -1,0 +1,41 @@
+{% extends "coa/base.html" %}
+{% block title %}Positions{% endblock %}
+{% block head %}
+<style>
+.pos-card{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-sm);max-width:560px}
+.pos-add{display:flex;gap:8px;padding:16px;border-bottom:1px solid var(--line-soft)}
+.pos-add input{flex:1;max-width:none}
+.pos-row{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line-soft)}
+.pos-row:last-child{border-bottom:none}
+.pos-row b{flex:1;font-weight:600}
+.pos-row .n{color:var(--muted);font-size:.8rem}
+.pos-row form{margin:0}
+.pos-empty{padding:20px 16px;color:var(--muted)}
+</style>
+{% endblock %}
+{% block content %}
+<h1>Positions</h1>
+<p class="muted">These are the choices in Edit Worker and on the worker sign-up card. Deleting a position only removes it from the list. Workers who already have it keep it.</p>
+{% if msg %}<div class="msg ok">{{ msg }}</div>{% endif %}
+{% if err %}<div class="msg err">{{ err }}</div>{% endif %}
+<div class="pos-card">
+  <form class="pos-add" method="post">
+    <input type="hidden" name="action" value="add">
+    <input type="text" name="name" maxlength="60" placeholder="New position, e.g. Painter" required aria-label="New position">
+    <button class="btn primary" type="submit">Add</button>
+  </form>
+  {% for p in positions %}
+  <div class="pos-row">
+    <b>{{ p }}</b>
+    <span class="n">{{ counts.get(p, 0) }} worker{{ '' if counts.get(p, 0) == 1 else 's' }}</span>
+    <form method="post" onsubmit='return confirm({{ ("Delete position " ~ p ~ "?")|tojson }})'>
+      <input type="hidden" name="action" value="delete"><input type="hidden" name="name" value="{{ p }}">
+      <button class="btn small danger" type="submit">Delete</button>
+    </form>
+  </div>
+  {% else %}
+  <div class="pos-empty">No positions yet. Add one above.</div>
+  {% endfor %}
+</div>
+<p style="margin-top:14px"><a class="btn" href="{{ url_for('coa.workers') }}">Back to Workers</a></p>
+{% endblock %}

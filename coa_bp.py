@@ -494,6 +494,7 @@ def clock_page():
     # and is recognised.
     return render_template('coa/clock.html', sites=sites,
                            fixed_site=fixed_site,
+                           positions=position_list(),
                            google_client_id=GOOGLE_CLIENT_ID)
 
 
@@ -847,9 +848,51 @@ def workers():
                            n_on=sum(1 for c in cards if c['on_shift']))
 
 
+def position_list():
+    """Positions the admin has set up (Workers → Positions). Until the admin
+    changes the list, the built-in POSITION_LIST is used."""
+    p = DB.get('positions')
+    return list(p) if isinstance(p, list) else list(POSITION_LIST)
+
+
+@bp.route('/workers/positions', methods=['GET', 'POST'])
+def positions():
+    """Add / delete the preset positions shown in Edit Worker and on the
+    clock registration card. Deleting a position does not change workers
+    who already have it."""
+    gate = _require_admin()
+    if gate:
+        return gate
+    plist = position_list()
+    msg = err = ''
+    if request.method == 'POST':
+        action = request.form.get('action')
+        name = ' '.join((request.form.get('name') or '').split())[:60]
+        if action == 'add':
+            if not name:
+                err = 'Type a position name.'
+            elif any(p.lower() == name.lower() for p in plist):
+                err = f'"{name}" is already in the list.'
+            else:
+                plist.append(name)
+                msg = f'Added "{name}".'
+        elif action == 'delete' and name in plist:
+            plist.remove(name)
+            msg = f'Deleted "{name}".'
+        if msg:
+            DB['positions'] = plist
+            save_db()
+    counts = {}
+    for w in DB['workers']:
+        if w.get('position'):
+            counts[w['position']] = counts.get(w['position'], 0) + 1
+    return render_template('coa/positions.html', positions=plist,
+                           counts=counts, msg=msg, err=err)
+
+
 @bp.route('/workers/<wid>/edit', methods=['GET', 'POST'])
 def worker_edit(wid):
-    """Edit a worker's name, email, or phone (e.g. fix a typo)."""
+    """Edit a worker's name, email, phone, or position."""
     w = find('workers', wid)
     if not w:
         abort(404)
@@ -861,7 +904,7 @@ def worker_edit(wid):
         save_db()
         return redirect(url_for('coa.workers'))
     return render_template('coa/worker_form.html', w=w,
-                           positions=POSITION_LIST)
+                           positions=position_list())
 
 
 @bp.route('/workers/<wid>/delete', methods=['POST'])

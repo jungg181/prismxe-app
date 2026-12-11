@@ -2,7 +2,7 @@
 {% block title %}Edit Worker{% endblock %}
 {% block content %}
 <h1>Edit Worker</h1>
-<p class="muted">Fix name, email, or phone. Timecards stay linked to this worker.</p>
+<p class="muted">Fix name, email, phone, or position. Timecards stay linked to this worker.</p>
 <form class="form" method="post">
   <label>Name
     <input type="text" name="name" required value="{{ w.name }}">
@@ -14,11 +14,13 @@
     <input type="tel" name="phone" value="{{ w.phone or '' }}" placeholder="e.g. 12135550101">
   </label>
   <label>Position
-    <input type="text" name="position" list="positions" value="{{ w.position or '' }}" placeholder="e.g. Cleaner">
-    <datalist id="positions">
-      {% for p in positions %}<option value="{{ p }}">{% endfor %}
-    </datalist>
+    <select name="position">
+      <option value="">— No position —</option>
+      {% for p in positions %}<option value="{{ p }}" {% if w.position == p %}selected{% endif %}>{{ p }}</option>{% endfor %}
+      {% if w.position and w.position not in positions %}<option value="{{ w.position }}" selected>{{ w.position }} (not in list)</option>{% endif %}
+    </select>
   </label>
+  <p class="small muted" style="margin:-4px 0 4px"><a href="{{ url_for('coa.positions') }}">Add or delete positions</a></p>
   <div class="row-actions">
     <button class="btn primary" type="submit">Save</button>
     <a class="btn" href="{{ url_for('coa.workers') }}">Cancel</a>

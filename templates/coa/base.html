@@ -69,7 +69,8 @@ h2{font-size:1rem}
 .btn.danger:hover{background:var(--red-bg)}
 input[type=text],input[type=email],input[type=tel],input[type=number],input[type=search],input[type=date],
 input[type=datetime-local],input[type=time],input[type=password],select,textarea{
-  background:var(--input-bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px 12px;max-width:280px}
+  box-sizing:border-box;min-height:40px;background:var(--input-bg);color:var(--ink);border:1.5px solid #c3cad5;border-radius:8px;
+  padding:8px 12px;font-size:.95rem;font-weight:600;font-variant-numeric:tabular-nums;max-width:280px}
 input::placeholder,textarea::placeholder{color:rgba(17,24,39,.32);opacity:1}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-ring)}
 .filters{display:flex;flex-wrap:wrap;gap:10px;align-items:center}

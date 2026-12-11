@@ -5,10 +5,9 @@
 <p class="muted">Every day from {{ dfrom }} to {{ dto }}. Type a time on any day — existing days update, empty days get a new timecard. Saves by itself. Arizona time; Out earlier than In = next day.</p>
 {% include "coa/_worker_picker.html" %}
 <style>
-.dl td{position:relative}
-.dl .tc-in{display:block;box-sizing:border-box;width:100%;height:40px;margin:0;max-width:none!important;padding:0 10px!important;font-size:.95rem;font-weight:600;color:var(--ink);background:#fff!important;border:1.5px solid #c3cad5!important;border-radius:8px;font-variant-numeric:tabular-nums}
-.dl .tc-in:focus{border-color:var(--brand)!important;box-shadow:0 0 0 3px var(--brand-ring);outline:none}
-.dl td .tc-note.nd,.dl td .tc-note.tmsg{position:absolute;left:14px;right:14px;bottom:2px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dl td{position:relative;padding-top:16px;padding-bottom:16px}
+.dl .tc-in{display:block;width:100%;height:40px;margin:0;max-width:none!important;padding:0 10px!important}
+.dl td .tc-note.nd,.dl td .tc-note.tmsg{position:absolute;left:14px;right:14px;bottom:0;margin:0;font-size:.68rem;line-height:16px;min-height:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tc-in.dirty{border-color:var(--amber)!important}
 .tc-in.saved{border-color:var(--brand)!important;background:var(--brand-soft)!important}
 .tc-in.bad{border-color:var(--red)!important;background:var(--red-bg)!important}
@@ -23,7 +22,7 @@
 .addshift{border:none;background:none;color:var(--brand-strong);font-size:.74rem;font-weight:600;cursor:pointer;padding:0;margin-top:3px}
 </style>
 <div class="table-wrap"><table class="tbl dl" style="table-layout:fixed">
-<colgroup><col style="width:130px"><col style="width:200px"><col style="width:130px"><col style="width:130px"><col style="width:110px"><col style="width:130px"><col style="width:190px"><col></colgroup>
+<colgroup><col style="width:120px"><col style="width:200px"><col style="width:160px"><col style="width:160px"><col style="width:90px"><col style="width:130px"><col style="width:160px"><col></colgroup>
 <thead><tr><th>Day</th><th>Jobsite</th><th>In</th><th>Out</th><th>Hours</th><th>Status</th><th>GPS</th><th>Actions</th></tr></thead>
 <tbody>
 {% set ns = namespace(prev='') %}

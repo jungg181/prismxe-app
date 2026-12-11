@@ -167,11 +167,7 @@ select option{background:var(--card)}
       <label><span>Position <small style="font-weight:400;color:var(--muted)">(optional)</small></span>
         <select id="r-position">
           <option value="">— Select —</option>
-          <option>Cleaner</option><option>Janitor</option><option>General Labor</option>
-          <option>Carpenter</option><option>Spotter</option><option>Supervisor</option>
-          <option>Maintenance</option><option>Security</option><option>Landscaper</option>
-          <option>HVAC Technician</option><option>Electrician</option><option>Plumber</option>
-          <option>Building Manager</option><option>Accounting</option>
+          {% for p in positions %}<option>{{ p }}</option>{% endfor %}
         </select>
       </label>
       <button class="btn primary" id="r-btn" onclick="registerEmail()">Register</button>
