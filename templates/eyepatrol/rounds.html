@@ -59,9 +59,9 @@
   <div class="daybar">
     <div class="d">{{ day.strftime('%A, %b %-d, %Y') }} {% if is_today %}<span class="muted small">· live, refreshes every 30 s</span>{% endif %}</div>
     <form method="get">
-      <a class="btn small" href="?day={{ prev_day }}">‹</a>
+      <a class="btn" href="?day={{ prev_day }}">‹</a>
       <input type="date" name="day" value="{{ day.strftime('%Y-%m-%d') }}" onchange="this.form.submit()">
-      <a class="btn small" href="?day={{ next_day }}">›</a>
+      <a class="btn" href="?day={{ next_day }}">›</a>
       {% if not is_today %}<a class="btn small" href="{{ url_for('eyepatrol.rounds') }}">Today</a>{% endif %}
     </form>
   </div>

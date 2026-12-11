@@ -21,6 +21,13 @@
   .card{background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:16px;padding:18px;margin-top:16px}
   .weeknav{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
   .weeknav b{font-size:1rem}
+  @media (max-width:640px){
+    .weeknav{display:grid;grid-template-columns:1fr 1fr}
+    .weeknav b{grid-column:1/-1;grid-row:1;text-align:center}
+    .weeknav span{display:none}
+    .weeknav .btn{width:100%}
+    .weeknav .btn.primary{grid-column:1/-1}
+  }
   .muted{color:var(--muted)} .small{font-size:.82rem}
   .scroll{overflow-x:auto}
   table.payroll-tbl{border-collapse:collapse;min-width:940px;width:100%}
@@ -30,6 +37,17 @@
   .payroll-tbl td.lbl{white-space:nowrap;background:rgba(255,255,255,.04);color:var(--muted);font-size:.8rem}
   .payroll-tbl tr.hrs td{background:rgba(56,225,255,.06)}
   .payroll-tbl tr.blk-end td{border-bottom:3px solid rgba(148,184,255,.55)}
+
+/* ---- one size system: fields + normal buttons 40px, small buttons/chips 32px ---- */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;box-sizing:border-box;height:40px;padding:0 16px;font-family:inherit;font-size:.88rem;line-height:1;white-space:nowrap;vertical-align:middle}
+.btn.small{height:32px;padding:0 12px;font-size:.8rem}
+.btn.big{height:48px}
+input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file])~.btn,select~.btn,input:not([type=hidden])~button.btn{height:40px;padding:0 16px;font-size:.88rem}
+.chip{display:inline-flex;align-items:center;box-sizing:border-box;height:32px;padding:0 14px}
+input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]),select{box-sizing:border-box;height:40px;padding-top:0;padding-bottom:0}
+input[type=date]{width:170px}
+.pick select{width:240px}
+.tabs a{white-space:nowrap}
 </style>
 </head>
 <body>
@@ -44,11 +62,11 @@
 
   <div class="card">
     <div class="weeknav">
-      <a class="btn small" href="{{ url_for('eyepatrol.payroll', start=prev) }}">◀ Prev week</a>
+      <a class="btn" href="{{ url_for('eyepatrol.payroll', start=prev) }}">◀ Prev week</a>
       <b>{{ days[0].strftime('%a, %b %d, %Y') }} – {{ days[6].strftime('%a, %b %d, %Y') }}</b>
-      <a class="btn small" href="{{ url_for('eyepatrol.payroll', start=next) }}">Next week ▶</a>
+      <a class="btn" href="{{ url_for('eyepatrol.payroll', start=next) }}">Next week ▶</a>
       <span style="flex:1"></span>
-      <a class="btn small primary" href="{{ url_for('eyepatrol.payroll_xlsx', start=monday.isoformat()) }}">⬇ Download Excel</a>
+      <a class="btn primary" href="{{ url_for('eyepatrol.payroll_xlsx', start=monday.isoformat()) }}">⬇ Download Excel</a>
     </div>
 
     {% if not rows %}

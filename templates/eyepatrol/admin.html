@@ -52,6 +52,17 @@
   .tabs{display:flex;gap:6px;margin-top:16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
   .tabs a{padding:10px 16px;color:var(--muted);text-decoration:none;font-weight:700;font-size:.9rem;border-bottom:2px solid transparent;margin-bottom:-1px}
   .tabs a.on{color:var(--txt);border-bottom-color:var(--cyan)}
+
+/* ---- one size system: fields + normal buttons 40px, small buttons/chips 32px ---- */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;box-sizing:border-box;height:40px;padding:0 16px;font-family:inherit;font-size:.88rem;line-height:1;white-space:nowrap;vertical-align:middle}
+.btn.small{height:32px;padding:0 12px;font-size:.8rem}
+.btn.big{height:48px}
+input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file])~.btn,select~.btn,input:not([type=hidden])~button.btn{height:40px;padding:0 16px;font-size:.88rem}
+.chip{display:inline-flex;align-items:center;box-sizing:border-box;height:32px;padding:0 14px}
+input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]),select{box-sizing:border-box;height:40px;padding-top:0;padding-bottom:0}
+input[type=date]{width:170px}
+.pick select{width:240px}
+.tabs a{white-space:nowrap}
 </style>
 </head>
 <body>
@@ -102,9 +113,9 @@
     <form class="rowform" method="get" action="{{ url_for('eyepatrol.admin') }}" style="margin-bottom:12px">
       <label class="small muted">From <input type="date" name="from" value="{{ date_from }}"></label>
       <label class="small muted">To <input type="date" name="to" value="{{ date_to }}"></label>
-      <button class="btn small" type="submit">Filter</button>
-      <a class="btn small" href="{{ url_for('eyepatrol.admin') }}">Clear</a>
-      <a class="btn small primary" href="{{ url_for('eyepatrol.export_csv', from=date_from, to=date_to) }}">⬇ CSV export</a>
+      <button class="btn" type="submit">Filter</button>
+      <a class="btn" href="{{ url_for('eyepatrol.admin') }}">Clear</a>
+      <a class="btn primary" href="{{ url_for('eyepatrol.export_csv', from=date_from, to=date_to) }}">⬇ CSV export</a>
     </form>
     <div class="scroll">
     <table>

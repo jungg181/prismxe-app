@@ -7,9 +7,14 @@
 {% include 'eyepatrol/_admin_style.html' %}
 <style>
   .pick{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  @media (max-width:640px){
+    .pick{display:grid;grid-template-columns:64px 1fr;align-items:center}
+    .pick select,.pick input[type=date]{width:100%!important;max-width:none}
+    .pick .btn{grid-column:1/-1;width:100%}
+  }
   .pick label{font-size:.8rem;color:var(--muted);font-weight:700}
-  .pick select{width:260px}
-  .pick input[type=date]{width:160px}
+  .pick select{width:240px}
+  .pick input[type=date]{width:170px}
   .chips{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
   .chip{padding:5px 12px;border-radius:999px;border:1px solid var(--line);color:var(--muted);text-decoration:none;font-size:.82rem;font-weight:600}
   .chip.on{border-color:var(--cyan);color:var(--cyan)}

@@ -16,8 +16,13 @@
 .wpick{padding:14px 16px;margin:0 0 14px}
 .wp-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .wp-row label{font-size:.8rem;font-weight:600;color:var(--ink-2)}
-.wp-row select{width:260px}
-.wp-row input[type=date]{width:160px}
+.wp-row select{width:240px}
+.wp-row input[type=date]{width:170px}
 .wp-presets{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
 .wp-presets .chip{text-decoration:none}
+@media (max-width:640px){
+  .wp-row{display:grid;grid-template-columns:64px 1fr;gap:10px;align-items:center}
+  .wp-row select,.wp-row input[type=date]{width:100%!important;max-width:none}
+  .wp-row .btn{grid-column:1/-1;width:100%}
+}
 </style>

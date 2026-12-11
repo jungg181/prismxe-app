@@ -24,7 +24,7 @@
     <option value="">Message a worker…</option>
     {% for w in workers %}<option value="{{ w.id }}">{{ w.name }}{% if w.position %} · {{ w.position }}{% endif %}</option>{% endfor %}
   </select>
-  <button class="btn primary small" type="submit">Open</button>
+  <button class="btn primary" type="submit">Open</button>
 </form>
 
 <div class="inbox">

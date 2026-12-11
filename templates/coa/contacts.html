@@ -29,7 +29,7 @@ a{color:inherit}
 .search svg{position:absolute;left:14px;top:50%;transform:translateY(-50%);width:18px;height:18px;color:var(--muted)}
 .chips{display:flex;gap:6px;margin-top:10px;overflow-x:auto;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
-.chip{flex:none;border:1px solid var(--line);background:#fff;color:var(--ink-2);border-radius:999px;padding:6px 12px;font:600 13px inherit;cursor:pointer}
+.chip{flex:none;box-sizing:border-box;height:32px;border:1px solid var(--line);background:#fff;color:var(--ink-2);border-radius:999px;padding:0 12px;font:600 13px inherit;cursor:pointer}
 .chip span{color:var(--muted);font-weight:500;margin-left:4px}
 .chip.on{background:var(--ink);border-color:var(--ink);color:#fff}
 .chip.on span{color:rgba(255,255,255,.7)}

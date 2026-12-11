@@ -40,7 +40,6 @@
   input[type=datetime-local]{color-scheme:dark}
   form.inline{display:inline}
   .rowform{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-<style>
   .tabs{display:flex;gap:6px;margin-top:16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
   .tabs a{padding:10px 16px;color:var(--muted);text-decoration:none;font-weight:700;font-size:.9rem;
     border-bottom:2px solid transparent;margin-bottom:-1px;letter-spacing:.03em}
@@ -49,4 +48,15 @@
   .flashmsg{margin-top:14px;padding:11px 14px;border-radius:12px;background:rgba(56,225,255,.1);
     border:1px solid rgba(56,225,255,.35);color:#bdf3ff;font-size:.9rem}
   .wrap.wide{max-width:1400px}
+
+/* ---- one size system: fields + normal buttons 40px, small buttons/chips 32px ---- */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;box-sizing:border-box;height:40px;padding:0 16px;font-family:inherit;font-size:.88rem;line-height:1;white-space:nowrap;vertical-align:middle}
+.btn.small{height:32px;padding:0 12px;font-size:.8rem}
+.btn.big{height:48px}
+input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file])~.btn,select~.btn,input:not([type=hidden])~button.btn{height:40px;padding:0 16px;font-size:.88rem}
+.chip{display:inline-flex;align-items:center;box-sizing:border-box;height:32px;padding:0 14px}
+input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]),select{box-sizing:border-box;height:40px;padding-top:0;padding-bottom:0}
+input[type=date]{width:170px}
+.pick select{width:240px}
+.tabs a{white-space:nowrap}
 </style>
