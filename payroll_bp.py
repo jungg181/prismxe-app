@@ -3013,14 +3013,16 @@ def _hours_xlsx_bytes(co, start, end, company_results):
     if not weeks:
         weeks = [[]]
 
+    # Match the PDF exactly: Helvetica->Arial, 8pt body, 7pt
+    # shift/position, black thin borders, light-blue HIGHLIGHT
+    # (214,234,248), muted weekday (100,116,139), red day number.
     HIGHLIGHT = PatternFill("solid", fgColor="D6EAF8")
-    thin = Side(style="thin", color="B0B0B0")
+    thin = Side(style="thin", color="000000")
     border = Border(left=thin, right=thin, top=thin, bottom=thin)
-    bold = Font(name="Calibri", size=10, bold=True)
-    normal = Font(name="Calibri", size=10)
-    small = Font(name="Calibri", size=9)
-    muted = Font(name="Calibri", size=9, color="64748B")
-    red_bold = Font(name="Calibri", size=10, bold=True, color="DC0000")
+    bold = Font(name="Arial", size=8, bold=True)
+    normal = Font(name="Arial", size=8)
+    small = Font(name="Arial", size=7)
+    muted = Font(name="Arial", size=8, color="000000")
     center = Alignment(horizontal="center", vertical="center",
                        wrap_text=True)
     right = Alignment(horizontal="right", vertical="center")
@@ -3047,14 +3049,16 @@ def _hours_xlsx_bytes(co, start, end, company_results):
         c_invot = c_invreg + 1
         c_invtot = c_invot + 1
         ncols = c_invtot
-        widths = {c_name: 30, c_shift: 18, c_pos: 14,
-                  c_wtotal: 13, c_reg: 11, c_ot: 11,
-                  c_invreg: 14, c_invot: 14, c_invtot: 15}
+        # PDF column widths (mm): NAME 33 SHIFT 24 POS 14 day 12.6
+        # WTOTAL 17 REG/OT 16 INVREG/INVOT 16 INVTOT 19.
+        widths = {c_name: 19, c_shift: 14, c_pos: 9,
+                  c_wtotal: 10.5, c_reg: 10, c_ot: 10,
+                  c_invreg: 10, c_invot: 10, c_invtot: 12}
         if combined:
-            widths[c_company] = 18
+            widths[c_company] = 14
         for col in range(1, ncols + 1):
             ws.column_dimensions[get_column_letter(col)].width = \
-                widths.get(col, 10)
+                widths.get(col, 8)
 
         # Title rows.
         first = _date.fromisoformat(week_days[0]) if week_days else start
@@ -3062,22 +3066,41 @@ def _hours_xlsx_bytes(co, start, end, company_results):
         pay_period = (f"{first.strftime('%m/%d')}-"
                       f"{last.strftime('%m/%d/%y')}")
         company_label = " + ".join(c["name"] for c, _ in company_results)
-        ws.merge_cells(start_row=1, start_column=1, end_row=1,
-                       end_column=ncols)
-        t = ws.cell(row=1, column=1,
-                    value=f"Payroll Recap — {company_label}")
-        t.font = Font(name="Calibri", size=14, bold=True)
+        # PDF header: logo centered at top (40mm wide), then
+        # 'Payroll Recap' 14pt bold left + PAY PERIOD 11pt bold right
+        # on the same row. Company label kept in sheet title area
+        # only when combined (PDF is single-company).
+        ws.row_dimensions[1].height = 34
+        logo_path = os.path.join(BASE_DIR, "static", "prism-logo.png")
+        if os.path.exists(logo_path):
+            from openpyxl.drawing.image import Image as XLImage
+            img = XLImage(logo_path)
+            anchor_col = get_column_letter(max(1, ncols // 2 - 1))
+            img.anchor = f"{anchor_col}1"
+            img.width = 151   # 40mm at 96dpi, same as PDF
+            img.height = 41   # 40 * 130/484 mm
+            ws.add_image(img)
+        ws.row_dimensions[2].height = 23
+        half = max(1, ncols // 2)
         ws.merge_cells(start_row=2, start_column=1, end_row=2,
+                       end_column=half)
+        title = "Payroll Recap" + (f" — {company_label}"
+                                   if combined else "")
+        t = ws.cell(row=2, column=1, value=title)
+        t.font = Font(name="Arial", size=14, bold=True)
+        t.alignment = Alignment(horizontal="left", vertical="center")
+        ws.merge_cells(start_row=2, start_column=half + 1, end_row=2,
                        end_column=ncols)
-        t = ws.cell(row=2, column=1, value=f"PAY PERIOD: {pay_period}")
-        t.font = Font(name="Calibri", size=11, bold=True)
-        t.alignment = Alignment(horizontal="right")
+        t = ws.cell(row=2, column=half + 1,
+                    value=f"PAY PERIOD: {pay_period}")
+        t.font = Font(name="Arial", size=11, bold=True)
+        t.alignment = Alignment(horizontal="right", vertical="center")
 
         # Group header row (row 3) + column header row (row 4),
         # mirroring the PDF's two header rows.
         hdr1, hdr2 = 3, 4
-        ws.row_dimensions[hdr1].height = 18
-        ws.row_dimensions[hdr2].height = 30
+        ws.row_dimensions[hdr1].height = 22.7
+        ws.row_dimensions[hdr2].height = 22.7
 
         def group(c1, c2, label):
             if c2 > c1:
@@ -3118,10 +3141,17 @@ def _hours_xlsx_bytes(co, start, end, company_results):
             cell.alignment = center
             cell.border = border
         for j, d in enumerate(week_days):
-            cell = ws.cell(row=hdr2, column=c_day0 + j,
-                           value=f"{weekdays.get(d, '')}\n"
-                                 f"{_date.fromisoformat(d).day}")
-            cell.font = bold
+            from openpyxl.cell.rich_text import (CellRichText,
+                                                 TextBlock)
+            from openpyxl.cell.text import InlineFont
+            cell = ws.cell(row=hdr2, column=c_day0 + j)
+            cell.value = CellRichText(
+                TextBlock(InlineFont(sz=7, color="64748B",
+                                     rFont="Arial"),
+                          weekdays.get(d, "") + "\n"),
+                TextBlock(InlineFont(sz=8, b=True, color="DC0000",
+                                     rFont="Arial"),
+                          str(_date.fromisoformat(d).day)))
             cell.alignment = center
             cell.border = border
 
@@ -3129,6 +3159,7 @@ def _hours_xlsx_bytes(co, start, end, company_results):
         r0 = hdr2 + 1
         for i, (company_name, r) in enumerate(rows):
             rr = r0 + i
+            ws.row_dimensions[rr].height = 22.7
             w_tot = sum(r["days"].get(d) or 0.0 for d in week_days)
             w_ot = sum(r["days_ot"].get(d) or 0.0 for d in week_days)
             w_reg = round(w_tot - w_ot, 2)
@@ -3191,6 +3222,7 @@ def _hours_xlsx_bytes(co, start, end, company_results):
 
         # COLUMN TOTAL row (light blue, formulas).
         tr = r0 + len(rows)
+        ws.row_dimensions[tr].height = 22.7
         last_data = tr - 1
 
         def total_cell(col, fmt=None):
@@ -3233,7 +3265,10 @@ def _hours_xlsx_bytes(co, start, end, company_results):
         ws.page_setup.paperSize = ws.PAPERSIZE_LETTER
         ws.page_setup.fitToWidth = 1
         ws.page_setup.fitToHeight = 0
-        ws.print_title_rows = f"{hdr1}:{hdr2}"
+        ws.print_title_rows = f"1:{hdr2}"
+        ws.page_margins.left = ws.page_margins.right = 0.39
+        ws.page_margins.top = ws.page_margins.bottom = 0.39
+        ws.sheet_properties.pageSetUpPr.fitToPage = True
 
     out = io.BytesIO()
     wb.save(out)
