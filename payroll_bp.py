@@ -175,6 +175,21 @@ def find_company(slug):
     return None
 
 
+def _payroll_company_value(raw):
+    """Validate a Payroll Company picker value: an existing company
+    NAME (the routing setting stored on a rate row), or None for
+    default routing. Anything else is refused (stored as None), so
+    a typed/garbage value can never route hours to a company that
+    does not exist."""
+    name = (raw or "").strip()
+    if not name:
+        return None
+    for c in DB.get("companies", []):
+        if (c.get("name") or "") == name:
+            return name
+    return None
+
+
 def _settings():
     s = DB.get("settings") or {}
     return {
@@ -1447,6 +1462,18 @@ def company_payroll(company):
     # totals. Hours (Regular / Overtime / Total) and Gross Pay all
     # drop by the paid days.
     unpaid = _unpaid_summary(result, paid_dates)
+    # Position per employee (rate row in this company) for the
+    # inline Position column, plus every position in use anywhere
+    # as picker options.
+    positions = {}
+    for r in DB.get("rates", []):
+        if r.get("company") == co["name"]:
+            positions[(r.get("name") or "")] = (r.get("position") or "")
+    position_options = sorted(
+        {(r.get("position") or "").strip() for r in DB.get("rates", [])
+         if (r.get("position") or "").strip()}
+        | {"F", "H", "Foreman", "Helper", "Supervisor"},
+        key=lambda v: v.lower())
     return render_template(
         "payroll/company.html", company=co, start=start.isoformat(),
         end=end.isoformat(), period_label=_fmt_period(start, end),
@@ -1461,7 +1488,37 @@ def company_payroll(company):
         unpaid_total_ot=unpaid["total_ot"],
         unpaid_total_hours=unpaid["total_hours"],
         companies=DB.get("companies", []),
+        positions=positions, position_options=position_options,
         money=_money, fmt_hours=_fmt_hours)
+
+
+@bp.post("/<company>/employee-position")
+def update_employee_position(company):
+    """Save ONE employee's Position from the company payroll table
+    (inline input, autosave by fetch). The value lives on the rate
+    row, so the employee edit form and Rates page show the same
+    position. An employee with hours but no rate row yet gets a
+    rate row with blank rates (pay stays blank, as before) so the
+    position has somewhere to live."""
+    co = find_company(company)
+    if co is None:
+        return jsonify({"ok": False, "error": "unknown company"}), 404
+    employee = (request.form.get("employee") or "").strip()
+    if not employee:
+        return jsonify({"ok": False, "error": "no employee"}), 400
+    position = (request.form.get("position") or "").strip() or None
+    rate = next((r for r in DB.get("rates", [])
+                 if r.get("company") == co["name"]
+                 and (r.get("name") or "") == employee), None)
+    if rate is None:
+        rate = {"id": "rate-" + uuid.uuid4().hex[:8], "name": employee,
+                "company": co["name"], "staffing": None,
+                "billing": None, "billing_night": None,
+                "employee_id": None, "shift": None, "position": None}
+        DB["rates"].append(rate)
+    rate["position"] = position
+    save_db()
+    return jsonify({"ok": True, "position": position or ""})
 
 
 @bp.post("/<company>/paid")
@@ -1714,6 +1771,8 @@ def add_employee(company):
         return back
     shift = (request.form.get("shift") or "").strip() or None
     position = (request.form.get("position") or "").strip() or None
+    payroll_company = _payroll_company_value(
+        request.form.get("payroll_company"))
     employee_id = (request.form.get("employee_id") or "").strip()
     # Refuse a name that already has a rate row in this company.
     if any(r.get("company") == co["name"]
@@ -1737,6 +1796,7 @@ def add_employee(company):
         "billing": billing, "billing_night": billing_night,
         "employee_id": employee_id or None,
         "shift": shift, "position": position,
+        "payroll_company": payroll_company,
     })
     save_db()
     flash(f"Added {name} to {co['name']}. See them under Rates.")
@@ -3094,6 +3154,9 @@ def rates():
                         r["billing_night"] = None
                     r["shift"] = (request.form.get("shift") or "").strip() or None
                     r["position"] = (request.form.get("position") or "").strip() or None
+                    if "payroll_company" in request.form:
+                        r["payroll_company"] = _payroll_company_value(
+                            request.form.get("payroll_company"))
                     save_db()
                     flash(f"Rate updated for {r['name']} ({r['company']}).")
                     break
@@ -3110,8 +3173,10 @@ def rates():
                                           + str(r.get("id")))
                 sh = request.form.get("shift_" + str(r.get("id")))
                 po = request.form.get("position_" + str(r.get("id")))
+                pc = request.form.get(
+                    "payroll_company_" + str(r.get("id")))
                 if (sid is None and bid is None and bnight is None
-                        and sh is None and po is None):
+                        and sh is None and po is None and pc is None):
                     continue
                 try:
                     r["staffing"] = float(sid) if sid not in (None, "") else None
@@ -3131,6 +3196,8 @@ def rates():
                     r["shift"] = sh.strip() or None
                 if po is not None:
                     r["position"] = po.strip() or None
+                if pc is not None:
+                    r["payroll_company"] = _payroll_company_value(pc)
                 updated += 1
             if updated:
                 save_db()
@@ -3158,6 +3225,8 @@ def rates():
                     "billing": billing, "billing_night": billing_night,
                     "shift": (request.form.get("shift") or "").strip() or None,
                     "position": (request.form.get("position") or "").strip() or None,
+                    "payroll_company": _payroll_company_value(
+                        request.form.get("payroll_company")),
                 })
                 save_db()
                 flash(f"Rate added for {name} ({comp}).")
@@ -3211,6 +3280,9 @@ def company_rates(company):
                         r["billing_night"] = None
                     r["shift"] = (request.form.get("shift") or "").strip() or None
                     r["position"] = (request.form.get("position") or "").strip() or None
+                    if "payroll_company" in request.form:
+                        r["payroll_company"] = _payroll_company_value(
+                            request.form.get("payroll_company"))
                     save_db()
                     flash(f"Rate updated for {r['name']} ({co['name']}).")
                     break
@@ -3229,8 +3301,10 @@ def company_rates(company):
                                           + str(r.get("id")))
                 sh = request.form.get("shift_" + str(r.get("id")))
                 po = request.form.get("position_" + str(r.get("id")))
+                pc = request.form.get(
+                    "payroll_company_" + str(r.get("id")))
                 if (sid is None and bid is None and bnight is None
-                        and sh is None and po is None):
+                        and sh is None and po is None and pc is None):
                     continue
                 try:
                     r["staffing"] = float(sid) if sid not in (None, "") else None
@@ -3250,6 +3324,8 @@ def company_rates(company):
                     r["shift"] = sh.strip() or None
                 if po is not None:
                     r["position"] = po.strip() or None
+                if pc is not None:
+                    r["payroll_company"] = _payroll_company_value(pc)
                 updated += 1
             if updated:
                 save_db()
@@ -3276,6 +3352,8 @@ def company_rates(company):
                     "billing": billing, "billing_night": billing_night,
                     "shift": (request.form.get("shift") or "").strip() or None,
                     "position": (request.form.get("position") or "").strip() or None,
+                    "payroll_company": _payroll_company_value(
+                        request.form.get("payroll_company")),
                 })
                 save_db()
                 flash(f"Rate added for {name} ({co['name']}).")
@@ -3312,6 +3390,9 @@ def company_rates(company):
     missing = [n for n in entry_names if n not in rated]
     return render_template("payroll/rates_company.html", company=co,
                            rates=rows, missing=missing,
+                           companies=sorted(
+                               DB.get("companies", []),
+                               key=lambda c: (c.get("name") or "").lower()),
                            prefill_name=request.args.get("name") or "")
 
 
@@ -4282,6 +4363,8 @@ def employee_page(company):
         employee_id = (request.form.get("employee_id") or "").strip()
         shift = (request.form.get("shift") or "").strip() or None
         position = (request.form.get("position") or "").strip() or None
+        payroll_company = _payroll_company_value(
+            request.form.get("payroll_company"))
         # Refuse a rename that would collide with an existing worker
         # in the target company.
         if new_name != name:
@@ -4357,15 +4440,17 @@ def employee_page(company):
             rate["employee_id"] = employee_id or None
             rate["shift"] = shift
             rate["position"] = position
+            rate["payroll_company"] = payroll_company
         elif (staffing is not None or billing is not None
               or billing_night is not None or employee_id
-              or shift or position):
+              or shift or position or payroll_company):
             DB["rates"].append({
                 "id": "rate-" + uuid.uuid4().hex[:8], "name": new_name,
                 "company": target["name"], "staffing": staffing,
                 "billing": billing, "billing_night": billing_night,
                 "employee_id": employee_id or None,
                 "shift": shift, "position": position,
+                "payroll_company": payroll_company,
             })
         save_db()
         flash(f"Updated {new_name} ({target['name']}).")
@@ -4852,6 +4937,8 @@ def employees_add():
     employee_id = (request.form.get("employee_id") or "").strip()
     shift = (request.form.get("shift") or "").strip() or None
     position = (request.form.get("position") or "").strip() or None
+    payroll_company = _payroll_company_value(
+        request.form.get("payroll_company"))
     try:
         staffing = float(request.form.get("staffing"))
     except (TypeError, ValueError):
@@ -4881,6 +4968,7 @@ def employees_add():
         "company": co["name"], "staffing": staffing,
         "billing": billing, "employee_id": employee_id or None,
         "shift": shift, "position": position,
+        "payroll_company": payroll_company,
     })
     save_db()
     flash(f"Added {name} to {co['name']}.")
@@ -5105,6 +5193,8 @@ def employee_detail_post(person):
             billing_night = None
         shift = (request.form.get("shift") or "").strip() or None
         position = (request.form.get("position") or "").strip() or None
+        payroll_company = _payroll_company_value(
+            request.form.get("payroll_company"))
         rate = next((r for r in rates
                      if r.get("company") == co["name"]), None)
         if rate is None:
@@ -5116,6 +5206,7 @@ def employee_detail_post(person):
             rate["billing_night"] = billing_night
             rate["shift"] = shift
             rate["position"] = position
+            rate["payroll_company"] = payroll_company
             save_db()
             flash(f"Updated {old_name}'s rate in {co['name']}.")
         return redirect(url_for(".employee_detail",
@@ -5146,12 +5237,15 @@ def employee_detail_post(person):
             billing_night = None
         shift = (request.form.get("shift") or "").strip() or None
         position = (request.form.get("position") or "").strip() or None
+        payroll_company = _payroll_company_value(
+            request.form.get("payroll_company"))
         DB["rates"].append({
             "id": "rate-" + uuid.uuid4().hex[:8], "name": old_name,
             "company": co["name"], "staffing": staffing,
             "billing": billing, "billing_night": billing_night,
             "employee_id": old_id,
             "shift": shift, "position": position,
+            "payroll_company": payroll_company,
         })
         save_db()
         flash(f"Added {old_name} to {co['name']}.")
