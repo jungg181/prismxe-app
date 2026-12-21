@@ -152,6 +152,14 @@ def _clamp_float(value, default, lo, hi):
     return max(lo, min(hi, v))
 
 
+def _invoice_row_floor(body_pt):
+    """Minimum readable invoice item-row height (mm) for a body font
+    size (pt). 8pt text in a 2.8mm row overlaps the rows above and
+    below; the floor keeps ~0.58mm per point (8pt -> 4.64mm) and
+    never goes below 4.2mm even for small fonts."""
+    return max(4.2, body_pt * 0.58)
+
+
 def _invoice_sections(inv):
     """Group invoice lines into consecutive per-company sections,
     each with its labour subtotal, preserving line order. A
@@ -2137,9 +2145,10 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
     page 2. Top/bottom margins come from the company record
     (pdf_top_margin / pdf_bottom_margin, mm; defaults 5 / 5).
     fit_one_page: shrink the item rows just enough for the whole
-    invoice to fit on one page (never taller than the default, never
-    below 3.0mm); if even the minimum row height cannot fit it, the
-    invoice still flows to page 2."""
+    invoice to fit on one page, but never below the readable row
+    floor (_invoice_row_floor, tied to the font size); if the rows
+    cannot fit one page at that floor, the invoice flows to page 2
+    instead of crushing the text."""
     from fpdf import FPDF
 
     NAVY = (10, 48, 65)
@@ -2154,8 +2163,11 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
     # characters), body font size (pt). Blank/invalid = defaults;
     # values are clamped to sane ranges.
     BODY = _clamp_float(font_size, 8, 6, 11)
-    ROW = 4.5
-    DATA_ROW = _clamp_float(row_height, 3.6, 2.8, 8.0)
+    # Readable floor, always enforced (fit or not, user value or
+    # default): rows shorter than this make the text overlap.
+    ROW_FLOOR = _invoice_row_floor(BODY)
+    ROW = max(4.5, ROW_FLOOR)
+    DATA_ROW = _clamp_float(row_height, ROW_FLOOR, ROW_FLOOR, 8.0)
     LETTER_SPACING = _clamp_float(letter_spacing, 0, 0, 1.0)
     SECTION_GAP = 3.0  # blank gap before each extra company section
     PAGE_H = 279.4
@@ -2165,9 +2177,9 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
         # The items table runs from TOP+65 down to the bottom
         # section's top (yb2, computed the same way as below: the
         # 7-line bank box + approval block). Shrink the item rows
-        # just enough to fit; only shrinks, never grows past the
-        # default 3.6mm, and never below 3.0mm (the 8pt text still
-        # needs to fit).
+        # just enough to fit, but never below ROW_FLOOR: a long
+        # combined invoice flows to page 2 at a readable height
+        # instead of crushing every row onto one page.
         box_h = 4 + 3.4 * 7  # 7 bank lines, same as the bottom section
         yb2 = PAGE_H - BOTTOM_MARGIN - 7 - 6 - (box_h + 1)
         available = yb2 - (TOP + 65)
@@ -2179,7 +2191,7 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
         gap_h = SECTION_GAP * max(0, n_section - 1)
         if n_rows > 0:
             fit_row = (available - ROW - excluded_h - gap_h) / n_rows
-            DATA_ROW = max(2.8, min(DATA_ROW, fit_row))
+            DATA_ROW = max(ROW_FLOOR, min(DATA_ROW, fit_row))
 
     def money(v):
         # Negative amounts (discounts / deductions) read as -$2,500.00.
