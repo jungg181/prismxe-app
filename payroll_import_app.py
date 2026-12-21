@@ -498,11 +498,15 @@ def build_preview(app_dir, source, company, rates, aliases, start, end):
         rows, skipped = patrol_rows(data, start, end)
     else:
         rows, skipped = timecard_rows(data, start, end)
-    # Rate + alias lookups per company. A CM timecard can carry a
-    # Company pick (LGES > Company, set at clock-in); that row's
-    # hours go to the picked company and the rate is looked up
-    # there. Without a pick, the target company (the mapping)
-    # applies. `rates` / `aliases` are the full lists.
+    # Rate + alias lookups per company. Routing priority for a row:
+    # 1. the employee's Payroll Company setting (`payroll_company`
+    #    on any of their rate rows, e.g. FireWatcher) — their hours
+    #    always land in that company, whatever they picked;
+    # 2. the Company pick carried on the timecard (LGES > Company,
+    #    set at clock-in);
+    # 3. the target company (the mapping).
+    # The rate is looked up in the routed company.
+    # `rates` / `aliases` are the full lists.
     rates_by_co = {}
     for r in rates or []:
         co = (r.get("company") or "").strip()
@@ -516,9 +520,31 @@ def build_preview(app_dir, source, company, rates, aliases, start, end):
     # Case-insensitive lookup: source files spell some names with
     # different capitalisation ("Argenis cabana" vs rate "Argenis
     # Cabana"). A case difference is never a different person.
+    # Payroll Company setting per employee (folded name -> company).
+    # The setting may sit on a rate row in ANY company (it is usually
+    # set on the routed company's own row), so scan every rate row.
+    # Conflicting settings: the row in the routed company itself
+    # wins; otherwise the first in sorted order, deterministically.
+    setting_by_fold = {}
+    for r in rates or []:
+        setting = (r.get("payroll_company") or "").strip()
+        if not setting:
+            continue
+        fold = _fold(r.get("name"))
+        prev = setting_by_fold.get(fold)
+        if prev is None or (r.get("company") or "").strip() == setting:
+            setting_by_fold[fold] = setting
+    alias_canon_fold = {}
+    for a in aliases or []:
+        alias_canon_fold[_fold(a.get("alias"))] = _fold(a.get("canonical"))
     for row in rows:
-        eff = ((row.get("company_pick") or "").strip() or company)
+        name_fold = _fold(row.get("employee"))
+        setting = (setting_by_fold.get(name_fold)
+                   or setting_by_fold.get(alias_canon_fold.get(name_fold, "")))
+        eff = (setting or (row.get("company_pick") or "").strip()
+               or company)
         row["entry_company"] = eff
+        row["routed_payroll_company"] = setting or None
         rate_names = rates_by_co.get(eff, {})
         alias_map = aliases_by_co.get(eff, {})
         rate_by_fold = {_fold(n): n for n in rate_names}
@@ -589,6 +615,7 @@ def import_rows(preview_rows, existing_entries, company, aliases,
         return by_fold.get(_fold(n), n).casefold()
 
     seen = set()
+    seen_dates = set()
 
     def _dup_key(eco, name, day, hours):
         base = (eco, fold_canon(name, eco), (day or "").strip())
@@ -601,6 +628,8 @@ def import_rows(preview_rows, existing_entries, company, aliases,
         name = (e.get("employee") or "").strip()
         seen.add(_dup_key(eco, name, e.get("date"),
                           e.get("payroll_hours")))
+        seen_dates.add((eco, fold_canon(name, eco),
+                        (e.get("date") or "").strip()))
     to_add, unmatched = [], []
     n_dupes = 0
     for row in preview_rows:
@@ -610,10 +639,18 @@ def import_rows(preview_rows, existing_entries, company, aliases,
         eco = (row.get("entry_company") or company or "").strip()
         key = _dup_key(eco, row["matched"], row["date"],
                        row.get("hours"))
-        if key in seen:
+        # A row routed by the employee's Payroll Company setting
+        # dedupes by DATE, not hours: that day may already be in
+        # payroll from a sign-in sheet / manual entry with slightly
+        # different hours, and it must never land twice.
+        date_key = (eco, fold_canon(row["matched"], eco),
+                    (row["date"] or "").strip())
+        if key in seen or (row.get("routed_payroll_company")
+                           and date_key in seen_dates):
             n_dupes += 1
             continue
         seen.add(key)
+        seen_dates.add(date_key)
         employee = ((row["matched"] if use_canonical else
                      (row["employee"] or "").strip()))
         new_entry = {
