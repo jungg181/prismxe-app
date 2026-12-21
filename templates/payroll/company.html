@@ -116,12 +116,13 @@
     /* Position column: same fixed input width in every row; the
        placeholder stays very faint so it never looks like a value. */
     #emp-table input.position-input{width:140px}
+    main{max-width:1720px}
     #emp-table input.position-input::placeholder{opacity:.32}
     #emp-table .position-status{font-size:12px;margin-left:6px;white-space:nowrap}
   </style>
   <div class="table-scroll">
     <table id="emp-table">
-      <colgroup><col><col style="width:190px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"></colgroup>
+      <colgroup><col style="width:270px"><col style="width:170px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"></colgroup>
       <thead><tr>
         <th>Employee</th><th>Position</th><th class="num">Regular</th><th class="num">Overtime</th><th class="num">Total</th>
         <th class="num">Staffing Rate</th><th class="num">Gross Pay</th>
