@@ -1405,17 +1405,11 @@ def edit_company(slug):
 
 
 # ---------------------------------------------------------------- payroll
-@bp.get("/<company>")
-def company_payroll(company):
-    co = find_company(company)
-    if co is None:
-        return "Unknown company", 404
-    start, end = _period_args()
+def _company_page_data(co, start, end):
+    """Everything the company payroll page needs for ONE company:
+    result rows (each tagged with its company + unpaid figures +
+    paid summary + day list + position), totals, unpaid summary."""
     result = _payroll_for(co, start, end)
-    variances = _variances_for(co, result)
-    # Paid markers, per DATE — the key is company + employee + a
-    # single date, so each day is paid independently. paid_dates
-    # maps each employee to {date: paid MM-DD} for the Days list.
     paid_dates = {}
     for m in DB.get("paid_markers", []):
         if (m.get("company") == co["name"]
@@ -1425,26 +1419,12 @@ def company_payroll(company):
             paid_at = m.get("paid_at") or ""
             paid_dates.setdefault(emp, {})[m.get("date")] = (
                 paid_at[5:10] if len(paid_at) >= 10 else paid_at)
-    # Day-by-day entries per employee in this period, so the payroll
-    # page can show (and fix) the hours behind each worker's total.
-    # EVERY date in the period is listed in order, even days the
-    # worker did not work — those show 0h. A 0h day has no entry id;
-    # saving hours there creates the entry (add_day_hours).
-    # Only the entry id + hours + clock times are needed; the edit
-    # posts to update_entry_hours which changes payroll_hours,
-    # clock_in and clock_out together.
     from datetime import timedelta as _td, date as _date
     all_dates = []
     _d = start
     while _d <= end:
         all_dates.append(_d.isoformat())
         _d += _td(days=1)
-    # Resolve aliases so entries stored under a short name (e.g.
-    # "Francisco") match the canonical rate-row name ("Francisco
-    # Ernesto Martinez Bastidas") used in result rows — otherwise
-    # the Days list shows 0h for those days and the Paid buttons
-    # never appear. resolve_aliases returns copies; the entry ids
-    # (used by the edit forms) are unchanged.
     _entries = resolve_aliases(
         [e for e in DB.get("entries", []) if e.get("company") == co["name"]],
         DB.get("aliases", []), co["name"])
@@ -1454,12 +1434,15 @@ def company_payroll(company):
         if not (start.isoformat() <= d <= end.isoformat()):
             continue
         _by_emp_date.setdefault((e.get("employee") or "", d), []).append(e)
-    days_by_employee = {}
+    unpaid = _unpaid_summary(result, paid_dates)
+    positions = {}
+    for r in DB.get("rates", []):
+        if r.get("company") == co["name"]:
+            positions[(r.get("name") or "")] = (r.get("position") or "")
     for r in result["rows"]:
         emp = r["employee"]
         day_list = []
         for d in all_dates:
-            # Weekday label, e.g. Mon — shown between the date and hours.
             try:
                 _wd = _date.fromisoformat(d).strftime("%a")
             except ValueError:
@@ -1481,29 +1464,57 @@ def company_payroll(company):
                         "clock_out": _norm_clock(e.get("clock_out") or ""),
                         "payroll_link": (e.get("payroll_link") or ""),
                     })
-        # Newest date first — the latest days are what the user checks.
-        days_by_employee[emp] = day_list[::-1]
-    # Paid summary per employee for the employee table: how many of
-    # the days they worked in this period are paid.
-    paid_summary = {}
-    for r in result["rows"]:
-        emp = r["employee"]
-        worked_dates = {d["date"] for d in days_by_employee.get(emp, [])
+        r["company_name"] = co["name"]
+        r["company_slug"] = co["slug"]
+        r["day_list"] = day_list[::-1]
+        r["paid_map"] = paid_dates.get(emp, {})
+        worked_dates = {d["date"] for d in day_list
                         if (d.get("payroll_hours") or 0) > 0}
-        paid = len(worked_dates & set(paid_dates.get(emp, {}).keys()))
-        paid_summary[emp] = {"paid": paid, "worked": len(worked_dates)}
-    # Unpaid hours and Gross Pay: the payroll page shows what is
-    # still owed (period totals minus the paid days), not the period
-    # totals. Hours (Regular / Overtime / Total) and Gross Pay all
-    # drop by the paid days.
-    unpaid = _unpaid_summary(result, paid_dates)
-    # Position per employee (rate row in this company) for the
-    # inline Position column, plus every position in use anywhere
-    # as picker options.
-    positions = {}
-    for r in DB.get("rates", []):
-        if r.get("company") == co["name"]:
-            positions[(r.get("name") or "")] = (r.get("position") or "")
+        r["paid_info"] = {
+            "paid": len(worked_dates & set(paid_dates.get(emp, {}))),
+            "worked": len(worked_dates)}
+        r["position_value"] = positions.get(emp, "")
+        r["u_reg"] = unpaid["reg"].get(emp, 0)
+        r["u_ot"] = unpaid["ot"].get(emp, 0)
+        r["u_hours"] = unpaid["hours"].get(emp, 0)
+        r["u_gross"] = unpaid["gross"].get(emp)
+    return {"result": result, "unpaid": unpaid, "paid_dates": paid_dates}
+
+
+@bp.get("/<company>")
+def company_payroll(company):
+    co = find_company(company)
+    if co is None:
+        return "Unknown company", 404
+    start, end = _period_args()
+    # Optional companies to combine into this page (checkboxes,
+    # ?combine=<slug> repeated) — same pattern as the invoice.
+    # The primary company stays this page's company; rows keep
+    # their own company so Position/Days/Paid act on the right one.
+    combine_cos = _combine_companies(co)
+    included = [co] + combine_cos
+    pages = [_company_page_data(c, start, end) for c in included]
+    rows = []
+    for pg in pages:
+        rows.extend(pg["result"]["rows"])
+    rows.sort(key=lambda r: (r["employee"].lower(), r["company_name"]))
+    totals = {"total_reg_hours": 0.0, "total_ot_hours": 0.0,
+              "total_hours": 0.0, "total_gross_pay": 0.0,
+              "total_billing_gross": 0.0, "no_rate_count": 0}
+    for pg in pages:
+        for k in totals:
+            totals[k] += pg["result"]["totals"].get(k) or 0
+    for k in totals:
+        if k != "no_rate_count":
+            totals[k] = round(totals[k], 2)
+    result = {"rows": rows, "totals": totals,
+              "days": pages[0]["result"]["days"],
+              "weekdays": pages[0]["result"]["weekdays"]}
+    unpaid_total = round(sum(pg["unpaid"]["gross_total"] for pg in pages), 2)
+    unpaid_total_reg = round(sum(pg["unpaid"]["total_reg"] for pg in pages), 2)
+    unpaid_total_ot = round(sum(pg["unpaid"]["total_ot"] for pg in pages), 2)
+    unpaid_total_hours = round(
+        sum(pg["unpaid"]["total_hours"] for pg in pages), 2)
     position_options = sorted(
         {(r.get("position") or "").strip() for r in DB.get("rates", [])
          if (r.get("position") or "").strip()}
@@ -1512,18 +1523,16 @@ def company_payroll(company):
     return render_template(
         "payroll/company.html", company=co, start=start.isoformat(),
         end=end.isoformat(), period_label=_fmt_period(start, end),
-        result=result, variances=variances,
-        days_by_employee=days_by_employee,
+        result=result, variances=_variances_for(co, pages[0]["result"]),
+        combine_cos=combine_cos,
+        combine_slugs=[c["slug"] for c in combine_cos],
         payroll_link_options=_payroll_link_options(co["name"]),
-        paid_dates=paid_dates, paid_summary=paid_summary,
-        unpaid_gross=unpaid["gross"], unpaid_total=unpaid["gross_total"],
-        unpaid_reg=unpaid["reg"], unpaid_ot=unpaid["ot"],
-        unpaid_hours=unpaid["hours"],
-        unpaid_total_reg=unpaid["total_reg"],
-        unpaid_total_ot=unpaid["total_ot"],
-        unpaid_total_hours=unpaid["total_hours"],
+        unpaid_total=unpaid_total,
+        unpaid_total_reg=unpaid_total_reg,
+        unpaid_total_ot=unpaid_total_ot,
+        unpaid_total_hours=unpaid_total_hours,
         companies=DB.get("companies", []),
-        positions=positions, position_options=position_options,
+        position_options=position_options,
         money=_money, fmt_hours=_fmt_hours)
 
 
@@ -1621,6 +1630,20 @@ def toggle_paid(company):
                 and start.isoformat() <= m.get("date") <= end.isoformat()):
             _paid_dates.setdefault(m.get("employee") or "", {})[m.get("date")] = ""
     _u = _unpaid_summary(_result, _paid_dates)
+    # Combined page: the stat/total cells show every checked
+    # company, so the reply totals must too (combine slugs ride
+    # on the paid form action).
+    for _c in _combine_companies(co):
+        _pd = {}
+        for m in markers:
+            if (m.get("company") == _c["name"] and m.get("date")
+                    and start.isoformat() <= m.get("date") <= end.isoformat()):
+                _pd.setdefault(m.get("employee") or "", {})[m.get("date")] = ""
+        _cu = _unpaid_summary(_payroll_for(_c, start, end), _pd)
+        _u["gross_total"] = round(_u["gross_total"] + _cu["gross_total"], 2)
+        _u["total_reg"] = round(_u["total_reg"] + _cu["total_reg"], 2)
+        _u["total_ot"] = round(_u["total_ot"] + _cu["total_ot"], 2)
+        _u["total_hours"] = round(_u["total_hours"] + _cu["total_hours"], 2)
     if request.headers.get("X-Requested-With") == "fetch":
         return jsonify({
             "ok": True, "paid": paid,
@@ -1844,23 +1867,32 @@ def export_csv(company):
     if co is None:
         return "Unknown company", 404
     start, end = _period_args()
-    result = _payroll_for(co, start, end)
+    combine_cos = _combine_companies(co)
+    results = [_payroll_for(c, start, end) for c in [co] + combine_cos]
+    result = results[0]
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["Employee", "Regular Hours", "Overtime Hours", "Total Hours",
-                "Staffing Rate", "Gross Pay", "Billing Rate",
-                "Billing Gross Pay"]
+    w.writerow((["Company"] if combine_cos else [])
+               + ["Employee", "Regular Hours", "Overtime Hours",
+                  "Total Hours", "Staffing Rate", "Gross Pay",
+                  "Billing Rate", "Billing Gross Pay"]
                + [f"Hours {d}" for d in result["days"]])
-    for r in result["rows"]:
-        w.writerow([
-            r["employee"], r["reg_hours"], r["ot_hours"], r["total_hours"],
-            "" if r["staffing"] is None else r["staffing"],
-            "" if r["gross_pay"] is None else f"{r['gross_pay']:.2f}",
-            "" if r["billing"] is None else r["billing"],
-            "" if r["billing_gross"] is None else f"{r['billing_gross']:.2f}",
-        ] + [r["days"].get(d, 0) for d in result["days"]])
-    t = result["totals"]
-    w.writerow(["PAYROLL TOTAL", t["total_reg_hours"], t["total_ot_hours"],
+    for c, res in zip([co] + combine_cos, results):
+        for r in res["rows"]:
+            w.writerow(([c["name"]] if combine_cos else []) + [
+                r["employee"], r["reg_hours"], r["ot_hours"],
+                r["total_hours"],
+                "" if r["staffing"] is None else r["staffing"],
+                "" if r["gross_pay"] is None else f"{r['gross_pay']:.2f}",
+                "" if r["billing"] is None else r["billing"],
+                "" if r["billing_gross"] is None
+                else f"{r['billing_gross']:.2f}",
+            ] + [r["days"].get(d, 0) for d in result["days"]])
+    t = {k: round(sum(res["totals"].get(k) or 0 for res in results), 2)
+         for k in ("total_reg_hours", "total_ot_hours", "total_hours",
+                   "total_gross_pay", "total_billing_gross")}
+    w.writerow(([""] if combine_cos else [])
+               + ["PAYROLL TOTAL", t["total_reg_hours"], t["total_ot_hours"],
                 t["total_hours"], "", f"{t['total_gross_pay']:.2f}", "",
                 f"{t['total_billing_gross']:.2f}"]
                + ["" for _ in result["days"]])
@@ -1878,49 +1910,64 @@ def export_xlsx(company):
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill
     start, end = _period_args()
-    result = _payroll_for(co, start, end)
-    inv = invoice_lines(result["rows"],
-                        _period_expenses(co, start, end),
-                        ot_multiplier=_settings()["ot_multiplier"])
+    combine_cos = _combine_companies(co)
+    results = [_payroll_for(c, start, end) for c in [co] + combine_cos]
+    result = results[0]
+    inv, _inc = _invoice_data(co, start, end, combine_cos)
     wb = Workbook()
     ws = wb.active
     ws.title = "Payroll"
     header_fill = PatternFill("solid", fgColor="1F3864")
     header_font = Font(bold=True, color="FFFFFF")
-    headers = ["Employee", "Regular Hours", "Overtime Hours", "Total Hours",
-               "Staffing Rate", "Gross Pay", "Billing Rate",
-               "Billing Gross Pay"] + result["days"]
+    headers = ((["Company"] if combine_cos else [])
+               + ["Employee", "Regular Hours", "Overtime Hours",
+                  "Total Hours", "Staffing Rate", "Gross Pay",
+                  "Billing Rate", "Billing Gross Pay"] + result["days"])
     ws.append(headers)
     for cell in ws[1]:
         cell.fill = header_fill
         cell.font = header_font
-    for r in result["rows"]:
-        ws.append([
-            r["employee"], r["reg_hours"], r["ot_hours"], r["total_hours"],
-            r["staffing"], r["gross_pay"], r["billing"], r["billing_gross"],
-        ] + [r["days"].get(d, 0) for d in result["days"]])
-    t = result["totals"]
-    total_row = ["PAYROLL TOTAL", t["total_reg_hours"], t["total_ot_hours"],
-                 t["total_hours"], None, t["total_gross_pay"], None,
-                 t["total_billing_gross"]] + [None] * len(result["days"])
+    for c, res in zip([co] + combine_cos, results):
+        for r in res["rows"]:
+            ws.append(([c["name"]] if combine_cos else []) + [
+                r["employee"], r["reg_hours"], r["ot_hours"],
+                r["total_hours"], r["staffing"], r["gross_pay"],
+                r["billing"], r["billing_gross"],
+            ] + [r["days"].get(d, 0) for d in result["days"]])
+    t = {k: round(sum(res["totals"].get(k) or 0 for res in results), 2)
+         for k in ("total_reg_hours", "total_ot_hours", "total_hours",
+                   "total_gross_pay", "total_billing_gross")}
+    total_row = (([None] if combine_cos else [])
+                 + ["PAYROLL TOTAL", t["total_reg_hours"],
+                    t["total_ot_hours"],
+                    t["total_hours"], None, t["total_gross_pay"], None,
+                    t["total_billing_gross"]]
+                 + [None] * len(result["days"]))
     ws.append(total_row)
     for cell in ws[ws.max_row]:
         cell.font = Font(bold=True)
     ws.freeze_panes = "B2"
 
     ws2 = wb.create_sheet("Invoice")
-    ws2.append(["Employee", "Type", "Hours", "Unit Price", "Total"])
+    ws2.append((["Company"] if combine_cos else [])
+               + ["Employee", "Type", "Hours", "Unit Price", "Total"])
     for cell in ws2[1]:
         cell.fill = header_fill
         cell.font = header_font
     for line in inv["lines"]:
-        ws2.append([line["employee"], line["type"], line["qty"],
-                    line["unit"], line["total"]])
+        ws2.append(([line.get("company") or ""] if combine_cos else [])
+                   + [line["employee"], line["type"], line["qty"],
+                      line["unit"], line["total"]])
     for ex in inv["expenses"]:
-        ws2.append([ex["description"], "Expense", "", "", ex["amount"]])
-    ws2.append(["Labour Total", "", "", "", inv["labour_total"]])
-    ws2.append(["Expenses Total", "", "", "", inv["expense_total"]])
-    ws2.append(["TOTAL", "", "", "", inv["total"]])
+        ws2.append(([""] if combine_cos else [])
+                   + [ex["description"], "Expense", "", "",
+                      ex["amount"]])
+    ws2.append(([""] if combine_cos else [])
+               + ["Labour Total", "", "", "", inv["labour_total"]])
+    ws2.append(([""] if combine_cos else [])
+               + ["Expenses Total", "", "", "", inv["expense_total"]])
+    ws2.append(([""] if combine_cos else [])
+               + ["TOTAL", "", "", "", inv["total"]])
     for row in ws2.iter_rows(min_row=ws2.max_row - 2, max_row=ws2.max_row):
         for cell in row:
             cell.font = Font(bold=True)
