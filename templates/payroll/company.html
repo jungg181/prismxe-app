@@ -12,7 +12,7 @@
     </select>
   </div>
 </div>
-<p class="sub">{{ start }} → {{ end }} · Overtime: hours over 40 in a Mon–Sun week at 1.5×</p>
+<p class="sub">{{ start }} → {{ end }} · Overtime: hours over 40 in a Mon–Sun week at 1.5×{% if combine_cos %} · Combined with {{ combine_cos|map(attribute='name')|join(', ') }}{% endif %}</p>
 
 <div class="card">
   <form method="get" action="{{ url_for('.company_payroll', company=company.slug) }}">
@@ -20,14 +20,20 @@
       <div><label for="from">From</label><input type="date" id="from" name="from" value="{{ start }}" required></div>
       <div><label for="to">To</label><input type="date" id="to" name="to" value="{{ end }}" required></div>
     </div>
+    <div style="margin-top:12px;display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+      <span class="muted small">Combine with</span>
+      {% for c in companies %}{% if c.slug != company.slug %}
+      <label style="display:inline-flex;align-items:center;gap:6px;font-size:14px"><input type="checkbox" name="combine" value="{{ c.slug }}"{% if c.slug in combine_slugs %} checked{% endif %} style="width:auto;height:18px"> {{ c.name }}</label>
+      {% endif %}{% endfor %}
+    </div>
     <div class="btn-row" style="margin-top:12px">
       <button class="btn" type="submit">Show Payroll</button>
       <a class="btn secondary" href="{{ url_for('.entries', company=company.slug, **{'from': start, 'to': end}) }}">Time Entries</a>
       <a class="btn secondary" href="{{ url_for('.import_app', company=company.slug, **{'from': start, 'to': end}) }}">Import from App</a>
-      <a class="btn secondary" href="{{ url_for('.invoice', company=company.slug, **{'from': start, 'to': end}) }}">Invoice</a>
+      <a class="btn secondary" href="{{ url_for('.invoice', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}">Invoice</a>
       <a class="btn secondary" href="{{ url_for('.invoices_list', company=company.slug) }}">Invoices</a>
-      <a class="btn secondary" href="{{ url_for('.export_csv', company=company.slug, **{'from': start, 'to': end}) }}">Export CSV</a>
-      <a class="btn secondary" href="{{ url_for('.export_xlsx', company=company.slug, **{'from': start, 'to': end}) }}">Export XLSX</a>
+      <a class="btn secondary" href="{{ url_for('.export_csv', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}">Export CSV</a>
+      <a class="btn secondary" href="{{ url_for('.export_xlsx', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}">Export XLSX</a>
     </div>
   </form>
   <div class="btn-row" style="margin-top:12px">
@@ -122,37 +128,38 @@
   </style>
   <div class="table-scroll">
     <table id="emp-table">
-      <colgroup><col style="width:270px"><col style="width:170px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"></colgroup>
+      {% if combine_cos %}<colgroup><col style="width:250px"><col style="width:170px"><col style="width:170px">{% else %}<colgroup><col style="width:270px"><col style="width:170px">{% endif %}{% if combine_cos %}<col style="width:110px"><col style="width:110px"><col style="width:110px"><col style="width:110px"><col style="width:110px"><col style="width:110px"><col style="width:110px"><col style="width:110px"><col style="width:110px">{% else %}<col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px">{% endif %}</colgroup>
       <thead><tr>
-        <th>Employee</th><th>Position</th><th class="num">Regular</th><th class="num">Overtime</th><th class="num">Total</th>
+        <th>Employee</th>{% if combine_cos %}<th>Company</th>{% endif %}<th>Position</th><th class="num">Regular</th><th class="num">Overtime</th><th class="num">Total</th>
         <th class="num">Staffing Rate</th><th class="num">Gross Pay</th>
         <th class="num">Billing Rate</th><th class="num">Billing Gross</th><th>Paid</th><th></th>
       </tr></thead>
       <tbody>
         {% for r in result.rows %}
-        {% set ps = paid_summary.get(r.employee) %}
-        <tr{% if r.no_rate %} class="zero"{% endif %} data-paid="{{ ps.paid if ps else 0 }}" data-worked="{{ ps.worked if ps else 0 }}">
-          <td><a href="{{ url_for('.employee_page', company=company.slug, name=r.employee) }}">{{ r.employee }}</a></td>
-          <td style="text-align:left;white-space:nowrap"><input class="position-input" type="text" list="position-options" value="{{ positions.get(r.employee, '') }}" placeholder="Position" data-employee="{{ r.employee }}" aria-label="Position for {{ r.employee }}"><span class="position-status"></span></td>
-          <td class="num" id="reg-{{ loop.index }}">{{ fmt_hours(unpaid_reg[r.employee]) }}</td>
-          <td class="num" id="ot-{{ loop.index }}">{{ fmt_hours(unpaid_ot[r.employee]) }}</td>
-          <td class="num" id="total-{{ loop.index }}">{{ fmt_hours(unpaid_hours[r.employee]) }}</td>
+        {% set ps = r.paid_info %}
+        <tr{% if r.no_rate %} class="zero"{% endif %} data-paid="{{ ps.paid if ps else 0 }}" data-worked="{{ ps.worked if ps else 0 }}" data-name="{{ r.employee|lower }}" data-total="{{ r.u_hours }}" data-ot="{{ r.u_ot }}" data-gross="{{ r.u_gross if r.u_gross is not none else '' }}">
+          <td><a href="{{ url_for('.employee_page', company=r.company_slug, name=r.employee) }}">{{ r.employee }}</a></td>
+          {% if combine_cos %}<td style="white-space:nowrap">{{ r.company_name }}</td>{% endif %}
+          <td style="text-align:left;white-space:nowrap"><input class="position-input" type="text" list="position-options" value="{{ r.position_value }}" placeholder="Position" data-employee="{{ r.employee }}" data-url="{{ url_for('.update_employee_position', company=r.company_slug) }}" aria-label="Position for {{ r.employee }}"><span class="position-status"></span></td>
+          <td class="num" id="reg-{{ loop.index }}">{{ fmt_hours(r.u_reg) }}</td>
+          <td class="num" id="ot-{{ loop.index }}">{{ fmt_hours(r.u_ot) }}</td>
+          <td class="num" id="total-{{ loop.index }}">{{ fmt_hours(r.u_hours) }}</td>
           <td class="num">{{ '—' if r.staffing is none else money(r.staffing) }}</td>
-          <td class="num" id="gross-{{ loop.index }}">{{ '—' if unpaid_gross[r.employee] is none else money(unpaid_gross[r.employee]) }}</td>
+          <td class="num" id="gross-{{ loop.index }}">{{ '—' if r.u_gross is none else money(r.u_gross) }}</td>
           <td class="num">{{ '—' if r.billing is none else money(r.billing) }}</td>
           <td class="num">{{ '—' if r.billing_gross is none else money(r.billing_gross) }}</td>
           <td id="paid-summary-{{ loop.index }}" style="white-space:nowrap">{% if ps and ps.worked > 0 %}{% if ps.paid == ps.worked %}<span class="badge ok">Paid</span> <span class="small muted">{{ ps.paid }}/{{ ps.worked }}</span>{% elif ps.paid > 0 %}<span class="small">{{ ps.paid }}/{{ ps.worked }}</span>{% else %}<span class="small muted">0/{{ ps.worked }}</span>{% endif %}{% else %}<span class="small muted">—</span>{% endif %}</td>
-          <td style="white-space:nowrap">{% if r.no_rate %}<span class="badge">No rate</span> {% endif %}{% if days_by_employee.get(r.employee) %}<button class="btn secondary small" type="button" onclick="var el=document.getElementById('days-{{ loop.index }}');var open=el.style.display==='none';el.style.display=open?'':'none';this.textContent=open?'▾ Days':'▸ Days';if(open){var sc=this.closest('.table-scroll');if(sc)sc.scrollLeft=0;}">▸ Days</button>{% endif %}</td>
+          <td style="white-space:nowrap">{% if r.no_rate %}<span class="badge">No rate</span> {% endif %}{% if r.day_list %}<button class="btn secondary small" type="button" onclick="var el=document.getElementById('days-{{ loop.index }}');var open=el.style.display==='none';el.style.display=open?'':'none';this.textContent=open?'▾ Days':'▸ Days';if(open){var sc=this.closest('.table-scroll');if(sc)sc.scrollLeft=0;}">▸ Days</button>{% endif %}</td>
         </tr>
-        {% if days_by_employee.get(r.employee) %}
+        {% if r.day_list %}
         {% set emp_idx = loop.index %}
         <tr id="days-{{ loop.index }}" style="display:none">
-          <td colspan="11" style="background:var(--card);padding:10px 14px">
-            <div class="small muted" style="margin-bottom:6px">Day-by-day hours for {{ r.employee }} — fix a wrong day here; hours and clock times save together (or press Save on the row), totals and overtime recalculate automatically.</div>
+          <td colspan="{{ 12 if combine_cos else 11 }}" style="background:var(--card);padding:10px 14px">
+            <div class="small muted" style="margin-bottom:6px">Day-by-day hours for {{ r.employee }}{% if combine_cos %} ({{ r.company_name }}){% endif %} — fix a wrong day here; hours and clock times save together (or press Save on the row), totals and overtime recalculate automatically.</div>
             <table style="width:auto;margin:0">
               <thead><tr><th>Date</th><th>Day</th><th>Clock-In</th><th>Clock-Out</th><th>Meal</th><th class="num">Hours</th><th>Paid</th><th></th><th>Payroll-Link</th></tr></thead>
               <tbody>
-                {% for d in days_by_employee[r.employee] %}
+                {% for d in r.day_list %}
                 <tr>
                   <td style="white-space:nowrap">{{ d.date }}</td>
                   <td>{{ d.weekday }}</td>
@@ -179,18 +186,18 @@
                   </td>
                   <td class="num">
                     {% if d.id %}
-                    <form id="hrs-{{ d.id }}" data-autosave method="post" action="{{ url_for('.update_entry_hours', company=company.slug, entry_id=d.id, **{'from': start, 'to': end}) }}" style="display:inline">
+                    <form id="hrs-{{ d.id }}" data-autosave method="post" action="{{ url_for('.update_entry_hours', company=r.company_slug, entry_id=d.id, **{'from': start, 'to': end}) }}" style="display:inline">
                       <input name="payroll_hours" type="number" step="0.01" min="0" value="{{ d.payroll_hours }}"{{ (' class="filled"' if d.payroll_hours is not none else '') | safe }} aria-label="Hours for {{ r.employee }} on {{ d.date }}" style="width:90px;text-align:right">
                     </form>
                     {% else %}
-                    <form id="hrs-new-{{ emp_idx }}-{{ loop.index }}" data-autosave method="post" action="{{ url_for('.add_day_hours', company=company.slug, **{'from': start, 'to': end}) }}" style="display:inline">
+                    <form id="hrs-new-{{ emp_idx }}-{{ loop.index }}" data-autosave method="post" action="{{ url_for('.add_day_hours', company=r.company_slug, **{'from': start, 'to': end}) }}" style="display:inline">
                       <input type="hidden" name="employee" value="{{ r.employee }}">
                       <input type="hidden" name="date" value="{{ d.date }}">
                       <input name="payroll_hours" type="number" step="0.01" min="0" value="0" aria-label="Hours for {{ r.employee }} on {{ d.date }} (no entry yet)" style="width:90px;text-align:right">
                     </form>
                     {% endif %}
                   </td>
-                  <td style="white-space:nowrap">{% if d.payroll_hours and d.payroll_hours > 0 %}{% set pd = paid_dates.get(r.employee, {}).get(d.date) %}{% if pd %}<span class="badge ok">Paid</span> <span class="small muted">{{ pd }}</span> <form class="paid-form" method="post" action="{{ url_for('.toggle_paid', company=company.slug, **{'from': start, 'to': end}) }}" data-emp="{{ emp_idx }}" style="display:inline"><input type="hidden" name="employee" value="{{ r.employee }}"><input type="hidden" name="date" value="{{ d.date }}"><button class="btn secondary small" type="submit">Undo</button></form>{% else %}<form class="paid-form" method="post" action="{{ url_for('.toggle_paid', company=company.slug, **{'from': start, 'to': end}) }}" data-emp="{{ emp_idx }}" style="display:inline"><input type="hidden" name="employee" value="{{ r.employee }}"><input type="hidden" name="date" value="{{ d.date }}"><button class="btn secondary small" type="submit">Mark paid</button></form>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+                  <td style="white-space:nowrap">{% if d.payroll_hours and d.payroll_hours > 0 %}{% set pd = r.paid_map.get(d.date) %}{% if pd %}<span class="badge ok">Paid</span> <span class="small muted">{{ pd }}</span> <form class="paid-form" method="post" action="{{ url_for('.toggle_paid', company=r.company_slug, combine=combine_slugs, **{'from': start, 'to': end}) }}" data-emp="{{ emp_idx }}" style="display:inline"><input type="hidden" name="employee" value="{{ r.employee }}"><input type="hidden" name="date" value="{{ d.date }}"><button class="btn secondary small" type="submit">Undo</button></form>{% else %}<form class="paid-form" method="post" action="{{ url_for('.toggle_paid', company=r.company_slug, combine=combine_slugs, **{'from': start, 'to': end}) }}" data-emp="{{ emp_idx }}" style="display:inline"><input type="hidden" name="employee" value="{{ r.employee }}"><input type="hidden" name="date" value="{{ d.date }}"><button class="btn secondary small" type="submit">Mark paid</button></form>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
                   <td style="white-space:nowrap">{% if d.id %}<form class="inline-form" method="post" action="{{ url_for('.entries', company=company.slug, **{'from': start, 'to': end}) }}" onsubmit="return confirm('Delete this entry for {{ r.employee }} on {{ d.date }} ({{ d.payroll_hours }}h)?')" style="display:inline"><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{ d.id }}"><input type="hidden" name="next" value="{{ url_for('.company_payroll', company=company.slug, **{'from': start, 'to': end}) }}"><button class="btn danger small" type="submit">Delete</button></form>{% endif %}</td>
                   <td style="white-space:nowrap">
                     {% if d.id %}
@@ -212,6 +219,7 @@
         {% endfor %}
         <tr class="total">
           <td>PAYROLL TOTAL</td>
+          {% if combine_cos %}<td></td>{% endif %}
           <td></td>
           <td class="num" id="total-reg">{{ fmt_hours(unpaid_total_reg) }}</td>
           <td class="num" id="total-ot">{{ fmt_hours(unpaid_total_ot) }}</td>
@@ -263,10 +271,10 @@
   </div>
   <div class="table-scroll">
     <table>
-      <thead><tr><th>Employee</th>{% for d in result.days %}<th class="num"><span class="day-wd">{{ result.weekdays[d] }}</span><span class="day-dt">{{ d[5:] }}</span></th>{% endfor %}<th class="num">Total</th><th class="num">Gross Pay</th></tr></thead>
+      <thead><tr><th>Employee</th>{% if combine_cos %}<th>Company</th>{% endif %}{% for d in result.days %}<th class="num"><span class="day-wd">{{ result.weekdays[d] }}</span><span class="day-dt">{{ d[5:] }}</span></th>{% endfor %}<th class="num">Total</th><th class="num">Gross Pay</th></tr></thead>
       <tbody>
         {% for r in result.rows %}
-        <tr><td>{{ r.employee }}</td>{% for d in result.days %}{% set tot = r.days[d] %}{% set ot = r.days_ot[d] %}{% set reg = tot - ot %}<td class="num">{% if tot %}{% if ot %}<span class="day-split"><span class="day-reg">{{ fmt_hours(reg) }}</span><span class="day-ot">{{ fmt_hours(ot) }}</span></span>{% else %}{{ fmt_hours(tot) }}{% endif %}{% else %}·{% endif %}</td>{% endfor %}<td class="num" id="hours-total-{{ loop.index }}">{% if unpaid_ot[r.employee] %}<span class="total-cell"><span class="day-split"><span class="day-reg">{{ fmt_hours(unpaid_reg[r.employee]) }}</span><span class="day-ot">{{ fmt_hours(unpaid_ot[r.employee]) }}</span></span><span class="total-sum">{{ fmt_hours(unpaid_hours[r.employee]) }}</span></span>{% else %}{{ fmt_hours(unpaid_hours[r.employee]) }}{% endif %}</td><td class="num" id="hours-gross-{{ loop.index }}">{{ '—' if unpaid_gross[r.employee] is none else money(unpaid_gross[r.employee]) }}</td></tr>
+        <tr><td>{{ r.employee }}</td>{% if combine_cos %}<td style="white-space:nowrap">{{ r.company_name }}</td>{% endif %}{% for d in result.days %}{% set tot = r.days[d] %}{% set ot = r.days_ot[d] %}{% set reg = tot - ot %}<td class="num">{% if tot %}{% if ot %}<span class="day-split"><span class="day-reg">{{ fmt_hours(reg) }}</span><span class="day-ot">{{ fmt_hours(ot) }}</span></span>{% else %}{{ fmt_hours(tot) }}{% endif %}{% else %}·{% endif %}</td>{% endfor %}<td class="num" id="hours-total-{{ loop.index }}">{% if r.u_ot %}<span class="total-cell"><span class="day-split"><span class="day-reg">{{ fmt_hours(r.u_reg) }}</span><span class="day-ot">{{ fmt_hours(r.u_ot) }}</span></span><span class="total-sum">{{ fmt_hours(r.u_hours) }}</span></span>{% else %}{{ fmt_hours(r.u_hours) }}{% endif %}</td><td class="num" id="hours-gross-{{ loop.index }}">{{ '—' if r.u_gross is none else money(r.u_gross) }}</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -274,7 +282,7 @@
 </div>
 {% else %}
 <div class="card">
-  <p>No time entries for {{ company.name }} in this period.</p>
+  <p>No time entries for {{ company.name }}{% if combine_cos %} + {{ combine_cos|map(attribute='name')|join(', ') }}{% endif %} in this period.</p>
   <div class="btn-row">
     <a class="btn" href="{{ url_for('.entries', company=company.slug, **{'from': start, 'to': end}) }}">Add Time Entries</a>
     <button class="btn secondary" type="button" id="add-employee-toggle-empty" onclick="toggleAddEmployee('add-employee-form-empty', 'add-employee-toggle-empty')">＋ Add Employee</button>
@@ -592,15 +600,21 @@ function sortEmployees(mode){
     var ra = ga[0], rb = gb[0];
     var ca = ra.cells, cb = rb.cells;
     if(mode === 'name'){
-      var na = (ca[0] ? ca[0].textContent.trim().toLowerCase() : '');
-      var nb = (cb[0] ? cb[0].textContent.trim().toLowerCase() : '');
+      var na = ra.getAttribute('data-name') || '';
+      var nb = rb.getAttribute('data-name') || '';
       return na < nb ? -1 : (na > nb ? 1 : 0);
     }
-    if(mode === 'total-desc') return cmpNum(numVal(ca[4]), numVal(cb[4]), -1);
-    if(mode === 'total-asc') return cmpNum(numVal(ca[4]), numVal(cb[4]), 1);
-    if(mode === 'ot-desc') return cmpNum(numVal(ca[3]), numVal(cb[3]), -1);
-    if(mode === 'gross-desc') return cmpNum(numVal(ca[6]), numVal(cb[6]), -1);
-    if(mode === 'gross-asc') return cmpNum(numVal(ca[6]), numVal(cb[6]), 1);
+    function dv(row, key){
+      var v = row.getAttribute(key);
+      if(v === null || v === '') return null;
+      var n = parseFloat(v);
+      return isNaN(n) ? null : n;
+    }
+    if(mode === 'total-desc') return cmpNum(dv(ra,'data-total'), dv(rb,'data-total'), -1);
+    if(mode === 'total-asc') return cmpNum(dv(ra,'data-total'), dv(rb,'data-total'), 1);
+    if(mode === 'ot-desc') return cmpNum(dv(ra,'data-ot'), dv(rb,'data-ot'), -1);
+    if(mode === 'gross-desc') return cmpNum(dv(ra,'data-gross'), dv(rb,'data-gross'), -1);
+    if(mode === 'gross-asc') return cmpNum(dv(ra,'data-gross'), dv(rb,'data-gross'), 1);
     return 0;
   });
   groups.forEach(function(g){ g.forEach(function(r){ tbody.appendChild(r); }); });
@@ -619,7 +633,7 @@ function sortEmployees(mode){
       var body = new FormData();
       body.append('employee', input.getAttribute('data-employee'));
       body.append('position', input.value);
-      fetch("{{ url_for('.update_employee_position', company=company.slug) }}", {
+      fetch(input.getAttribute('data-url'), {
         method: 'POST', body: body,
         headers: {'X-Requested-With': 'fetch'}
       }).then(function(r){
