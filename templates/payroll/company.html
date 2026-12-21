@@ -91,6 +91,7 @@
         <div><label for="emp-billing-night">Billing Rate — Night ($/h)</label><input id="emp-billing-night" name="billing_night" type="number" step="0.01" min="0"></div>
         <div><label for="emp-shift">Shift</label><input id="emp-shift" name="shift" type="text" list="shift-list"></div>
         <div><label for="emp-position">Position</label><input id="emp-position" name="position" type="text" list="position-list"></div>
+        <div><label for="emp-payroll-company">Payroll Company</label><select id="emp-payroll-company" name="payroll_company"><option value="">Default routing</option>{% for c in companies %}<option value="{{ c.name }}">{{ c.name }}</option>{% endfor %}</select></div>
         <div><label for="emp-eid">Employee ID</label><input id="emp-eid" name="employee_id" type="text"></div>
       </div>
       <div class="btn-row" style="margin-top:12px">
@@ -112,12 +113,17 @@
     /* Days list: a day that already has a value shows it in red, so
        entered days stand out from empty rows at a glance. */
     tr[id^="days-"] input.filled{color:#ff5c5c;font-weight:600}
+    /* Position column: same fixed input width in every row; the
+       placeholder stays very faint so it never looks like a value. */
+    #emp-table input.position-input{width:140px}
+    #emp-table input.position-input::placeholder{opacity:.32}
+    #emp-table .position-status{font-size:12px;margin-left:6px;white-space:nowrap}
   </style>
   <div class="table-scroll">
     <table id="emp-table">
-      <colgroup><col><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"></colgroup>
+      <colgroup><col><col style="width:190px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"></colgroup>
       <thead><tr>
-        <th>Employee</th><th class="num">Regular</th><th class="num">Overtime</th><th class="num">Total</th>
+        <th>Employee</th><th>Position</th><th class="num">Regular</th><th class="num">Overtime</th><th class="num">Total</th>
         <th class="num">Staffing Rate</th><th class="num">Gross Pay</th>
         <th class="num">Billing Rate</th><th class="num">Billing Gross</th><th>Paid</th><th></th>
       </tr></thead>
@@ -126,6 +132,7 @@
         {% set ps = paid_summary.get(r.employee) %}
         <tr{% if r.no_rate %} class="zero"{% endif %} data-paid="{{ ps.paid if ps else 0 }}" data-worked="{{ ps.worked if ps else 0 }}">
           <td><a href="{{ url_for('.employee_page', company=company.slug, name=r.employee) }}">{{ r.employee }}</a></td>
+          <td style="text-align:left;white-space:nowrap"><input class="position-input" type="text" list="position-options" value="{{ positions.get(r.employee, '') }}" placeholder="Position" data-employee="{{ r.employee }}" aria-label="Position for {{ r.employee }}"><span class="position-status"></span></td>
           <td class="num" id="reg-{{ loop.index }}">{{ fmt_hours(unpaid_reg[r.employee]) }}</td>
           <td class="num" id="ot-{{ loop.index }}">{{ fmt_hours(unpaid_ot[r.employee]) }}</td>
           <td class="num" id="total-{{ loop.index }}">{{ fmt_hours(unpaid_hours[r.employee]) }}</td>
@@ -139,7 +146,7 @@
         {% if days_by_employee.get(r.employee) %}
         {% set emp_idx = loop.index %}
         <tr id="days-{{ loop.index }}" style="display:none">
-          <td colspan="10" style="background:var(--card);padding:10px 14px">
+          <td colspan="11" style="background:var(--card);padding:10px 14px">
             <div class="small muted" style="margin-bottom:6px">Day-by-day hours for {{ r.employee }} — fix a wrong day here; hours and clock times save together (or press Save on the row), totals and overtime recalculate automatically.</div>
             <table style="width:auto;margin:0">
               <thead><tr><th>Date</th><th>Day</th><th>Clock-In</th><th>Clock-Out</th><th>Meal</th><th class="num">Hours</th><th>Paid</th><th></th><th>Payroll-Link</th></tr></thead>
@@ -204,6 +211,7 @@
         {% endfor %}
         <tr class="total">
           <td>PAYROLL TOTAL</td>
+          <td></td>
           <td class="num" id="total-reg">{{ fmt_hours(unpaid_total_reg) }}</td>
           <td class="num" id="total-ot">{{ fmt_hours(unpaid_total_ot) }}</td>
           <td class="num" id="total-hours">{{ fmt_hours(unpaid_total_hours) }}</td>
@@ -217,6 +225,7 @@
       </tbody>
     </table>
     <datalist id="payroll-link-options">{% for opt in payroll_link_options %}<option value="{{ opt }}">{% endfor %}</datalist>
+    <datalist id="position-options">{% for opt in position_options %}<option value="{{ opt }}">{% endfor %}</datalist>
   </div>
   {% if result.totals.no_rate_count %}
   <p class="small" style="margin-top:10px"><span class="badge">No rate</span> {{ result.totals.no_rate_count }} employee(s) have hours but no rate for {{ company.name }} — their pay and billing are left blank, never $0. Add the rate under <a href="{{ url_for('.company_rates', company=company.slug) }}">Rates</a>.</p>
@@ -291,6 +300,7 @@
         <div><label for="emp-billing-night-empty">Billing Rate — Night ($/h)</label><input id="emp-billing-night-empty" name="billing_night" type="number" step="0.01" min="0"></div>
         <div><label for="emp-shift-empty">Shift</label><input id="emp-shift-empty" name="shift" type="text" list="shift-list"></div>
         <div><label for="emp-position-empty">Position</label><input id="emp-position-empty" name="position" type="text" list="position-list"></div>
+        <div><label for="emp-payroll-company-empty">Payroll Company</label><select id="emp-payroll-company-empty" name="payroll_company"><option value="">Default routing</option>{% for c in companies %}<option value="{{ c.name }}">{{ c.name }}</option>{% endfor %}</select></div>
         <div><label for="emp-eid-empty">Employee ID</label><input id="emp-eid-empty" name="employee_id" type="text"></div>
       </div>
       <div class="btn-row" style="margin-top:12px">
@@ -585,15 +595,43 @@ function sortEmployees(mode){
       var nb = (cb[0] ? cb[0].textContent.trim().toLowerCase() : '');
       return na < nb ? -1 : (na > nb ? 1 : 0);
     }
-    if(mode === 'total-desc') return cmpNum(numVal(ca[3]), numVal(cb[3]), -1);
-    if(mode === 'total-asc') return cmpNum(numVal(ca[3]), numVal(cb[3]), 1);
-    if(mode === 'ot-desc') return cmpNum(numVal(ca[2]), numVal(cb[2]), -1);
-    if(mode === 'gross-desc') return cmpNum(numVal(ca[5]), numVal(cb[5]), -1);
-    if(mode === 'gross-asc') return cmpNum(numVal(ca[5]), numVal(cb[5]), 1);
+    if(mode === 'total-desc') return cmpNum(numVal(ca[4]), numVal(cb[4]), -1);
+    if(mode === 'total-asc') return cmpNum(numVal(ca[4]), numVal(cb[4]), 1);
+    if(mode === 'ot-desc') return cmpNum(numVal(ca[3]), numVal(cb[3]), -1);
+    if(mode === 'gross-desc') return cmpNum(numVal(ca[6]), numVal(cb[6]), -1);
+    if(mode === 'gross-asc') return cmpNum(numVal(ca[6]), numVal(cb[6]), 1);
     return 0;
   });
   groups.forEach(function(g){ g.forEach(function(r){ tbody.appendChild(r); }); });
   if(totalRow) tbody.appendChild(totalRow);
 }
+
+// Position column autosave: edit a position and it saves by itself
+// (same value as the employee edit form / Rates page). A failed
+// save shows a big red warning and keeps the typed value, so it is
+// never lost silently; editing again retries.
+(function(){
+  document.querySelectorAll('#emp-table input.position-input').forEach(function(input){
+    input.addEventListener('change', function(){
+      var status = input.parentElement.querySelector('.position-status');
+      if(status){ status.textContent = 'Saving…'; status.style.color = ''; status.style.fontWeight = ''; }
+      var body = new FormData();
+      body.append('employee', input.getAttribute('data-employee'));
+      body.append('position', input.value);
+      fetch("{{ url_for('.update_employee_position', company=company.slug) }}", {
+        method: 'POST', body: body,
+        headers: {'X-Requested-With': 'fetch'}
+      }).then(function(r){
+        if(!r.ok) throw new Error('save failed');
+        return r.json();
+      }).then(function(d){
+        if(!d.ok) throw new Error('not saved');
+        if(status){ status.textContent = 'Saved'; status.style.color = '#22c55e'; status.style.fontWeight = ''; }
+      }).catch(function(){
+        if(status){ status.textContent = 'NOT SAVED — edit again'; status.style.color = '#ef4444'; status.style.fontWeight = '700'; }
+      });
+    });
+  });
+})();
 </script>
 {% endblock %}
