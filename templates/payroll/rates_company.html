@@ -1,6 +1,7 @@
 {% extends "payroll/base.html" %}
 {% block title %}Rates — {{ company.name }}{% endblock %}
 {% block content %}
+<style>main{max-width:1720px}</style>
 <h1>Rates — {{ company.name }}</h1>
 <p class="sub">Payroll Company routes the employee's auto-synced hours to that company (e.g. FireWatcher); leave it on Default routing for the normal clock-in pick. Staffing Rate = worker pay per hour. Billing Rate = client charge per hour. Night Billing = client charge for night-shift workers (7PM–7AM); leave it blank to use the day Billing Rate. Lookup is by name + company, exact match. Seeded from PrismXe Info (read 2026-11-05). Shift and Position show on the Payroll Recap PDF (night shifts are highlighted).</p>
 
@@ -27,7 +28,7 @@
   </div>
   <div class="table-scroll">
     <table style="table-layout:fixed">
-      <colgroup><col><col style="width:130px"><col style="width:90px"><col style="width:170px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:150px"></colgroup>
+      <colgroup><col style="width:300px"><col style="width:110px"><col style="width:180px"><col style="width:180px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:150px"></colgroup>
       <thead><tr><th>Employee</th><th>Shift</th><th>Position</th><th>Payroll Company</th><th class="num">Staffing Rate</th><th class="num">Billing (Day)</th><th class="num">Billing (Night)</th><th></th></tr></thead>
       <tbody>
         {% for r in rates %}
@@ -64,7 +65,7 @@
   <p class="sub">These employees have payroll entries for {{ company.name }} but no rate row, so their pay shows $0. Fill in a rate to add it.</p>
   <div class="table-scroll">
     <table style="table-layout:fixed">
-      <colgroup><col><col style="width:130px"><col style="width:90px"><col style="width:170px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:150px"></colgroup>
+      <colgroup><col style="width:300px"><col style="width:110px"><col style="width:180px"><col style="width:180px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:150px"></colgroup>
       <thead><tr><th>Employee</th><th>Shift</th><th>Position</th><th>Payroll Company</th><th class="num">Staffing Rate</th><th class="num">Billing (Day)</th><th class="num">Billing (Night)</th><th></th></tr></thead>
       <tbody>
         {% for name in missing %}
