@@ -61,8 +61,8 @@
     <label class="muted small" for="paid-filter">Show</label>
     <select id="paid-filter" onchange="filterByPaid(this.value)">
       <option value="all">All employees</option>
-      <option value="paid">Paid only</option>
-      <option value="unpaid">Unpaid only</option>
+      <option value="paid">Paid employees</option>
+      <option value="unpaid">Unpaid employees</option>
     </select>
     <label class="muted small" for="emp-sort">Sort</label>
     <select id="emp-sort" onchange="sortEmployees(this.value)">
@@ -75,6 +75,13 @@
     </select>
     </div>
   </div>
+  <p id="paid-summary-line" class="small" style="margin:0 0 10px">
+    <span class="badge ok">Paid</span>
+    <span id="paid-summary-paid">{{ paid_summary.paid_employees }} employee{{ 's' if paid_summary.paid_employees != 1 }} · {{ money(paid_summary.paid_gross) }} Gross Pay</span>
+    &nbsp;&nbsp;
+    <span class="badge">Unpaid</span>
+    <span id="paid-summary-unpaid">{{ paid_summary.unpaid_employees }} employee{{ 's' if paid_summary.unpaid_employees != 1 }} · {{ money(paid_summary.unpaid_gross) }} Gross Pay{% if paid_summary.partial_employees %} (incl. {{ paid_summary.partial_employees }} partially paid){% endif %}</span>
+  </p>
   <div id="add-employee-form" style="display:none;margin-bottom:12px">
     <p class="small muted">Adds a rate row for {{ company.name }} — name, staffing (worker pay) and billing (client charge) rates, plus optional shift, position and employee ID. A new employee has no time entries yet, so they will not appear in the table below until hours are added; see them under <a href="{{ url_for('.company_rates', company=company.slug) }}">Rates</a>.</p>
     <datalist id="shift-list">
@@ -513,14 +520,27 @@ document.addEventListener('submit', function(ev){
     if(totalOt) totalOt.textContent = hoursFmt(d.unpaid_total_ot);
     var totalHours = document.getElementById('total-hours');
     if(totalHours) totalHours.textContent = hoursFmt(d.unpaid_total_hours);
+    if(d.paid_summary){
+      var ps = d.paid_summary;
+      var paidLine = document.getElementById('paid-summary-paid');
+      if(paidLine) paidLine.textContent = ps.paid_employees +
+        (ps.paid_employees === 1 ? ' employee' : ' employees') +
+        ' · ' + moneyFmt(ps.paid_gross) + ' Gross Pay';
+      var unpaidLine = document.getElementById('paid-summary-unpaid');
+      if(unpaidLine) unpaidLine.textContent = ps.unpaid_employees +
+        (ps.unpaid_employees === 1 ? ' employee' : ' employees') +
+        ' · ' + moneyFmt(ps.unpaid_gross) + ' Gross Pay' +
+        (ps.partial_employees ?
+          ' (incl. ' + ps.partial_employees + ' partially paid)' : '');
+    }
   }).catch(function(){
     form.submit();
   });
 });
 
-// Filter the employee table by paid state: All / Paid only / Unpaid
-// only. Paid only = every worked day is paid (fully paid). Unpaid
-// only = at least one worked day is still unpaid — including an
+// Filter the employee table by paid state: All employees / Paid
+// employees / Unpaid employees. Paid employees = every worked day is paid (fully paid). Unpaid
+// employees = at least one worked day is still unpaid — including an
 // employee who is only partly paid (an unpaid date stuck in the
 // middle of paid ones). The PAYROLL TOTAL row always stays, and
 // each employee's Days detail row follows its main row. Filtering
