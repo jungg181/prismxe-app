@@ -30,14 +30,15 @@
   </div>
   <div class="table-scroll">
     <table style="table-layout:fixed">
-      <colgroup><col><col style="width:130px"><col style="width:90px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:150px"></colgroup>
-      <thead><tr><th>Employee</th><th>Shift</th><th>Position</th><th class="num">Staffing Rate</th><th class="num">Billing (Day)</th><th class="num">Billing (Night)</th><th></th></tr></thead>
+      <colgroup><col><col style="width:130px"><col style="width:90px"><col style="width:170px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:150px"></colgroup>
+      <thead><tr><th>Employee</th><th>Shift</th><th>Position</th><th>Payroll Company</th><th class="num">Staffing Rate</th><th class="num">Billing (Day)</th><th class="num">Billing (Night)</th><th></th></tr></thead>
       <tbody>
         {% for r in rows %}
         <tr>
           <td>{{ r.name }}</td>
           <td><input name="shift_{{ r.id }}" form="save-all-{{ group_idx }}" type="text" list="shift-list" value="{{ r.shift or '' }}" aria-label="Shift for {{ r.name }}" style="width:100%"></td>
           <td><input name="position_{{ r.id }}" form="save-all-{{ group_idx }}" type="text" list="position-list" value="{{ r.position or '' }}" aria-label="Position for {{ r.name }}" style="width:100%"></td>
+          <td><select name="payroll_company_{{ r.id }}" form="save-all-{{ group_idx }}" aria-label="Payroll Company for {{ r.name }}" style="width:100%"><option value="">Default routing</option>{% for c in companies %}<option value="{{ c.name }}"{% if r.payroll_company == c.name %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></td>
           <td><input name="staffing_{{ r.id }}" form="save-all-{{ group_idx }}" type="number" step="0.01" min="0" value="{{ r.staffing if r.staffing is not none else '' }}" aria-label="Staffing rate for {{ r.name }}" style="width:100%;text-align:right"></td>
           <td><input name="billing_{{ r.id }}" form="save-all-{{ group_idx }}" type="number" step="0.01" min="0" value="{{ r.billing if r.billing is not none else '' }}" aria-label="Day billing rate for {{ r.name }}" style="width:100%;text-align:right"></td>
           <td><input name="billing_night_{{ r.id }}" form="save-all-{{ group_idx }}" type="number" step="0.01" min="0" value="{{ r.billing_night if r.billing_night is not none else '' }}" aria-label="Night billing rate for {{ r.name }}" style="width:100%;text-align:right"></td>
@@ -68,6 +69,7 @@
       <div><label for="company">Company</label><select id="company" name="company">{% for c in companies %}<option value="{{ c.name }}"{% if c.name == prefill_company %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></div>
       <div><label for="shift">Shift</label><input id="shift" name="shift" type="text" list="shift-list"></div>
       <div><label for="position">Position</label><input id="position" name="position" type="text" list="position-list"></div>
+      <div><label for="payroll_company">Payroll Company</label><select id="payroll_company" name="payroll_company"><option value="">Default routing</option>{% for c in companies %}<option value="{{ c.name }}">{{ c.name }}</option>{% endfor %}</select></div>
       <div><label for="staffing">Staffing Rate ($/h)</label><input id="staffing" name="staffing" type="number" step="0.01" min="0"></div>
       <div><label for="billing">Billing Rate — Day ($/h)</label><input id="billing" name="billing" type="number" step="0.01" min="0"></div>
       <div><label for="billing_night">Billing Rate — Night ($/h)</label><input id="billing_night" name="billing_night" type="number" step="0.01" min="0"></div>
