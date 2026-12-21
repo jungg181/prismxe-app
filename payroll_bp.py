@@ -140,6 +140,33 @@ def _pdf_margin(value, default, lo, hi):
         return default
     return v
 
+
+def _clamp_float(value, default, lo, hi):
+    """Parse a user-supplied number, clamped into [lo, hi];
+    missing/invalid gives the default. Used for the per-download
+    invoice PDF spacing options."""
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return default
+    return max(lo, min(hi, v))
+
+
+def _invoice_sections(inv):
+    """Group invoice lines into consecutive per-company sections,
+    each with its labour subtotal, preserving line order. A
+    single-company invoice yields one section."""
+    sections = []
+    for line in inv["lines"]:
+        name = line.get("company") or ""
+        if not sections or sections[-1]["company"] != name:
+            sections.append({"company": name, "lines": [],
+                             "subtotal": 0.0})
+        sections[-1]["lines"].append(line)
+        sections[-1]["subtotal"] = round(
+            sections[-1]["subtotal"] + (line.get("total") or 0), 2)
+    return sections
+
 PHOENIX = ZoneInfo("America/Phoenix")
 
 
@@ -1997,7 +2024,7 @@ def invoice(company):
             number="", inv=None, bank=_company_bank(co),
             approved_by=APPROVED_BY, money=_money,
             saved=_company_invoices(co)[:10], period_required=True,
-            combine_cos=[], included=None,
+            combine_cos=[], included=None, sections=[],
             companies=DB.get("companies", []))
     start, end = period
     # Optional extra companies to combine into one invoice
@@ -2013,6 +2040,7 @@ def invoice(company):
         approved_by=APPROVED_BY, money=_money,
         saved=_company_invoices(co)[:10], period_required=False,
         combine_cos=combine_cos, included=included,
+        sections=_invoice_sections(inv),
         companies=DB.get("companies", []))
 
 
@@ -2091,7 +2119,8 @@ def delete_invoice(company, inv_id):
 
 
 def _invoice_pdf_bytes(co, start, end, number, inv, bank,
-                       fit_one_page=False):
+                       fit_one_page=False, row_height=None,
+                       letter_spacing=None, font_size=None):
     """Build the invoice PDF matching the Hanseong sheet format (Letter
     portrait, compact so a 20-worker invoice fits on one page): PRISM
     logo + blue Invoice title, contact block (email on the same line as
@@ -2120,9 +2149,15 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
     W = RIGHT - LEFT  # 180.0
     # Compact type: 8pt body, 4.5mm header rows, 3.6mm item rows, tight
     # section gaps — so a 20-worker invoice still fits on one page.
-    BODY = 8
+    # Per-download spacing options (invoice page PDF options):
+    # row height (line spacing, mm), letter spacing (mm between
+    # characters), body font size (pt). Blank/invalid = defaults;
+    # values are clamped to sane ranges.
+    BODY = _clamp_float(font_size, 8, 6, 11)
     ROW = 4.5
-    DATA_ROW = 3.6
+    DATA_ROW = _clamp_float(row_height, 3.6, 2.8, 8.0)
+    LETTER_SPACING = _clamp_float(letter_spacing, 0, 0, 1.0)
+    SECTION_GAP = 3.0  # blank gap before each extra company section
     PAGE_H = 279.4
     TOP = _pdf_margin(co.get("pdf_top_margin"), 5, 0, 20)
     BOTTOM_MARGIN = _pdf_margin(co.get("pdf_bottom_margin"), 5, 5, 30)
@@ -2141,9 +2176,10 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
         n_section = len(distinct) if len(distinct) > 1 else 0
         n_rows = (len(inv["lines"]) + len(inv["expenses"]) + n_section)
         excluded_h = 4 if inv.get("excluded") else 0
+        gap_h = SECTION_GAP * max(0, n_section - 1)
         if n_rows > 0:
-            fit_row = (available - ROW - excluded_h) / n_rows
-            DATA_ROW = max(3.0, min(DATA_ROW, fit_row))
+            fit_row = (available - ROW - excluded_h - gap_h) / n_rows
+            DATA_ROW = max(2.8, min(DATA_ROW, fit_row))
 
     def money(v):
         # Negative amounts (discounts / deductions) read as -$2,500.00.
@@ -2166,6 +2202,8 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
     pdf.add_page()
     # Thin grid lines (0.1mm instead of the 0.2mm default).
     pdf.set_line_width(0.1)
+    if LETTER_SPACING:
+        pdf.set_char_spacing(LETTER_SPACING)
 
     # --- Top row: logo (left) + Invoice title (blue, right) ---
     logo_path = os.path.join(BASE_DIR, "static", "prism-logo.png")
@@ -2302,31 +2340,39 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
     # Section rows only when the invoice actually spans two companies;
     # a single-company invoice carries its company on every line but
     # shows no section header.
-    combined_pdf = len({(ln.get("company") or "")
-                        for ln in inv["lines"]
-                        if ln.get("company")}) > 1
+    sections = _invoice_sections(inv)
+    combined_pdf = len(sections) > 1
+    section_i = -1
     for line in inv["lines"]:
-        # Combined invoice: a bold section row when the company
-        # changes, so the client can see which division each worker
-        # belongs to. Single-company invoices carry no company on
-        # their lines, so no header appears.
+        # Combined invoice: a blank gap + shaded section row (company
+        # name and that company's subtotal) when the company changes,
+        # so divisions never blur together. Single-company invoices
+        # show no header and no gap.
         line_company = line.get("company") or ""
-        if combined_pdf and line_company and line_company != cur_company:
+        if combined_pdf and line_company != cur_company:
             cur_company = line_company
+            section_i += 1
+            if section_i > 0:
+                pdf.set_x(LEFT)
+                pdf.cell(W, SECTION_GAP, "", new_x="LMARGIN",
+                         new_y="NEXT")
             pdf.set_font("helvetica", "B", BODY)
+            pdf.set_fill_color(226, 232, 240)
             pdf.set_x(LEFT)
-            pdf.cell(13.8, DATA_ROW, "", border=1, align="C",
+            pdf.cell(13.8, DATA_ROW, "", border=1, fill=True,
                     new_x="RIGHT", new_y="TOP")
             pdf.cell(60.4, DATA_ROW, f" {line_company}", border=1,
-                    align="L", new_x="RIGHT", new_y="TOP")
-            pdf.cell(31.9, DATA_ROW, "", border=1, align="R",
+                    fill=True, align="L", new_x="RIGHT", new_y="TOP")
+            pdf.cell(31.9, DATA_ROW, "Subtotal", border=1, fill=True,
+                    align="R", new_x="RIGHT", new_y="TOP")
+            pdf.cell(14.8, DATA_ROW, "", border=1, fill=True,
                     new_x="RIGHT", new_y="TOP")
-            pdf.cell(14.8, DATA_ROW, "", border=1, align="C",
+            pdf.cell(16.2, DATA_ROW, "", border=1, fill=True,
                     new_x="RIGHT", new_y="TOP")
-            pdf.cell(16.2, DATA_ROW, "", border=1, align="R",
-                    new_x="RIGHT", new_y="TOP")
-            pdf.cell(42.9, DATA_ROW, "", border=1, align="R",
-                    new_x="LMARGIN", new_y="NEXT")
+            pdf.cell(42.9, DATA_ROW,
+                     money(sections[section_i]["subtotal"]),
+                     border=1, fill=True, align="R",
+                     new_x="LMARGIN", new_y="NEXT")
             pdf.set_font("helvetica", "", BODY)
         if line["type"] == "Regular":
             emp_no += 1
@@ -3049,11 +3095,19 @@ def invoice_pdf(company):
     # whole invoice to fit on one page; off means the default row
     # height (a long invoice flows to page 2). On by default.
     fit = (request.args.get("fit") or "1").strip() != "0"
+    # Per-download spacing (row height / letter spacing / font
+    # size); clamped inside _invoice_pdf_bytes.
+    row_height = request.args.get("row_height")
+    letter_spacing = request.args.get("letter_spacing")
+    font_size = request.args.get("font_size")
     # Downloading also saves the invoice to the list, so it can be
     # viewed again later without recomputing from live payroll data.
     _save_invoice(co, start, end, number, inv, fit_one_page=fit)
     data = _invoice_pdf_bytes(co, start, end, number, inv,
-                              _company_bank(co), fit_one_page=fit)
+                              _company_bank(co), fit_one_page=fit,
+                              row_height=row_height,
+                              letter_spacing=letter_spacing,
+                              font_size=font_size)
     filename = f"{co['name']}_{number}.pdf"
     return Response(data, mimetype="application/pdf",
                     headers={"Content-Disposition":
