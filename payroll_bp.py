@@ -1940,18 +1940,38 @@ def _company_invoices(co):
     return recs
 
 
-def _invoice_data(co, start, end, combine_co=None):
-    """Build invoice_lines for one company, or for two companies
-    combined (primary + combine_co). Each row is tagged with its
-    company name, so the invoice can show which company each
-    employee belongs to. Expenses from both companies are included.
-    Returns (inv, included) where included is the list of company
-    dicts in the invoice, primary first."""
+def _combine_companies(co):
+    """Companies picked to combine into co's invoice, from repeated
+    ?combine=<slug> params and/or comma-separated values. Deduped,
+    primary excluded, unknown slugs ignored."""
+    out, seen = [], {co["slug"]}
+    for raw in request.args.getlist("combine"):
+        for slug in (raw or "").split(","):
+            slug = slug.strip()
+            if not slug or slug in seen:
+                continue
+            seen.add(slug)
+            c = find_company(slug)
+            if c is not None and c["name"] != co["name"]:
+                out.append(c)
+    return out
+
+
+def _invoice_data(co, start, end, combine_cos=None):
+    """Build invoice_lines for one company, or for several companies
+    combined (primary + combine_cos list; a single dict is accepted
+    too). Each row is tagged with its company name, so the invoice
+    can show which company each employee belongs to. Expenses from
+    all included companies are included. Returns (inv, included)
+    where included is the list of company dicts in the invoice,
+    primary first."""
+    if isinstance(combine_cos, dict):
+        combine_cos = [combine_cos]
     ot_mult = _settings()["ot_multiplier"]
     rows = []
     expenses = []
     included = [co]
-    for c in [co] + ([combine_co] if combine_co else []):
+    for c in [co] + list(combine_cos or []):
         res = _payroll_for(c, start, end)
         for r in res["rows"]:
             r["company"] = c["name"]
@@ -1977,18 +1997,14 @@ def invoice(company):
             number="", inv=None, bank=_company_bank(co),
             approved_by=APPROVED_BY, money=_money,
             saved=_company_invoices(co)[:10], period_required=True,
-            combine_co=None, included=None,
+            combine_cos=[], included=None,
             companies=DB.get("companies", []))
     start, end = period
-    # Optional second company to combine into one invoice
-    # (?combine=<slug>). The number stays the primary company's.
-    combine_co = None
-    combine_slug = (request.args.get("combine") or "").strip()
-    if combine_slug:
-        combine_co = find_company(combine_slug)
-        if combine_co is not None and combine_co["name"] == co["name"]:
-            combine_co = None
-    inv, included = _invoice_data(co, start, end, combine_co)
+    # Optional extra companies to combine into one invoice
+    # (?combine=<slug>&combine=<slug>). The number stays the
+    # primary company's.
+    combine_cos = _combine_companies(co)
+    inv, included = _invoice_data(co, start, end, combine_cos)
     number = invoice_number(co["prefix"], datetime.now(PHOENIX).date(),
                             co.get("prefix_end") or "")
     return render_template(
@@ -1996,7 +2012,7 @@ def invoice(company):
         end=end.isoformat(), number=number, inv=inv, bank=_company_bank(co),
         approved_by=APPROVED_BY, money=_money,
         saved=_company_invoices(co)[:10], period_required=False,
-        combine_co=combine_co, included=included,
+        combine_cos=combine_cos, included=included,
         companies=DB.get("companies", []))
 
 
@@ -3012,15 +3028,11 @@ def invoice_pdf(company):
     if period is None:
         return redirect(url_for(".invoice", company=co["slug"]))
     start, end = period
-    # A combined invoice (?combine=<slug>) is built the same way as
-    # the invoice page, so the PDF matches what was previewed.
-    combine_co = None
-    combine_slug = (request.args.get("combine") or "").strip()
-    if combine_slug:
-        combine_co = find_company(combine_slug)
-        if combine_co is not None and combine_co["name"] == co["name"]:
-            combine_co = None
-    inv, _included = _invoice_data(co, start, end, combine_co)
+    # A combined invoice (?combine=<slug>&combine=<slug>) is built
+    # the same way as the invoice page, so the PDF matches what was
+    # previewed.
+    combine_cos = _combine_companies(co)
+    inv, _included = _invoice_data(co, start, end, combine_cos)
     number = invoice_number(co["prefix"], datetime.now(PHOENIX).date(),
                             co.get("prefix_end") or "")
     co = dict(co)
