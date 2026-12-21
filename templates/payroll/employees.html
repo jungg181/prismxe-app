@@ -26,6 +26,7 @@
       <div><label for="abilling">Billing rate ($/h)</label><input type="number" id="abilling" name="billing" step="0.01" min="0"></div>
       <div><label for="ashift">Shift</label><input type="text" id="ashift" name="shift" list="shift-list"></div>
       <div><label for="aposition">Position</label><input type="text" id="aposition" name="position" list="position-list"></div>
+      <div><label for="apayrollcompany">Payroll Company</label><select id="apayrollcompany" name="payroll_company"><option value="">Default routing</option>{% for c in companies %}<option value="{{ c.name }}">{{ c.name }}</option>{% endfor %}</select></div>
     </div>
     <div class="btn-row" style="margin-top:12px">
       <button class="btn" type="submit">Add employee</button>
