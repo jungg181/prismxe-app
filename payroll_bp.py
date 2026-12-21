@@ -329,6 +329,50 @@ def _unpaid_summary(result, paid_dates):
     }
 
 
+def _paid_unpaid_summary(rows):
+    """Paid vs unpaid employee split for the company page summary
+    line. One count per row (a person in two combined companies
+    counts once per company row, matching the table).
+
+    Paid employee = every worked day in the period is marked paid.
+    Unpaid employee = at least one worked day is still unpaid;
+    partially paid (some days paid, some not) counts as unpaid and
+    is also reported separately. Rows with no worked days are
+    neither. Money: paid_gross = Gross Pay of the paid days,
+    unpaid_gross = Gross Pay still owed (the stat-card figure);
+    the two add up to the period Gross Pay. No-rate rows count as
+    employees but add no money (pay stays blank, as elsewhere).
+    """
+    paid_employees = 0
+    unpaid_employees = 0
+    partial_employees = 0
+    paid_gross = 0.0
+    unpaid_gross = 0.0
+    for r in rows:
+        info = r.get("paid_info") or {}
+        paid_days = info.get("paid") or 0
+        worked_days = info.get("worked") or 0
+        if worked_days > 0:
+            if paid_days >= worked_days:
+                paid_employees += 1
+            else:
+                unpaid_employees += 1
+                if paid_days > 0:
+                    partial_employees += 1
+        total_gross = r.get("gross_pay")
+        owed = r.get("u_gross")
+        if total_gross is not None and owed is not None:
+            paid_gross += total_gross - owed
+            unpaid_gross += owed
+    return {
+        "paid_employees": paid_employees,
+        "unpaid_employees": unpaid_employees,
+        "partial_employees": partial_employees,
+        "paid_gross": round(paid_gross, 2),
+        "unpaid_gross": round(unpaid_gross, 2),
+    }
+
+
 def _profit_rows(company_name, employee, start, end):
     """Per-day exact profit for one worker in one company and period
     — the payroll side of the Payroll-Link.
@@ -1531,6 +1575,7 @@ def company_payroll(company):
         unpaid_total_reg=unpaid_total_reg,
         unpaid_total_ot=unpaid_total_ot,
         unpaid_total_hours=unpaid_total_hours,
+        paid_summary=_paid_unpaid_summary(rows),
         companies=DB.get("companies", []),
         position_options=position_options,
         money=_money, fmt_hours=_fmt_hours)
@@ -1645,8 +1690,13 @@ def toggle_paid(company):
         _u["total_ot"] = round(_u["total_ot"] + _cu["total_ot"], 2)
         _u["total_hours"] = round(_u["total_hours"] + _cu["total_hours"], 2)
     if request.headers.get("X-Requested-With") == "fetch":
+        _summary_rows = []
+        for _c in [co] + _combine_companies(co):
+            _summary_rows.extend(
+                _company_page_data(_c, start, end)["result"]["rows"])
         return jsonify({
             "ok": True, "paid": paid,
+            "paid_summary": _paid_unpaid_summary(_summary_rows),
             "paid_date": (datetime.now(PHOENIX).strftime("%m-%d")
                           if paid else ""),
             "paid_count": len(paid_dates),
