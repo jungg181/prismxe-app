@@ -12,6 +12,7 @@
 - GET  /payroll/<company>/invoice      invoice view (number = prefix + today)
 - GET  /payroll/<company>/invoice/pdf  invoice PDF (Hanseong sheet format)
 - GET  /payroll/<company>/hours/pdf    Hours per Day PDF (Letter landscape)
+- GET  /payroll/<company>/hours/xlsx   Hours per Day Excel (editable, PDF layout)
 - POST /payroll/<company>/invoice/expense            add an expense line
 - POST /payroll/<company>/invoice/expense/<id>/delete
 - GET  /payroll/rates                   list / edit rates (name + company)
@@ -2970,6 +2971,275 @@ def _hours_pdf_bytes(co, start, end, result):
     return bytes(pdf.output())
 
 
+def _hours_xlsx_bytes(co, start, end, company_results):
+    """Editable Excel version of the Payroll Recap (Hours per Day)
+    PDF: same layout, one sheet per Mon-Sun week — NAME / SHIFT /
+    POSITION, day columns, WEEK TOTAL, REG. TIME, OVER TIME,
+    INVOICE RATE (REG/OT) and INVOICE TOTAL, COLUMN TOTAL row.
+    company_results is [(company, compute_payroll result), ...];
+    with more than one company a COMPANY column is added so rows
+    stay distinguishable. Hours/rates are numeric values; WEEK
+    TOTAL, INVOICE TOTAL and COLUMN TOTAL are formulas so edits
+    recalculate. No sheet protection."""
+    from datetime import date as _date, timedelta
+
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
+
+    combined = len(company_results) > 1
+    # Merge rows across companies, tagged, sorted like the page.
+    rows = []
+    for c, res in company_results:
+        for r in res["rows"]:
+            rows.append((c["name"], r))
+    rows.sort(key=lambda t: (t[1]["employee"].lower(), t[0]))
+    days = company_results[0][1]["days"]
+    weekdays = company_results[0][1]["weekdays"]
+
+    # Group the period's days into Mon-Sun weeks (same as the PDF).
+    weeks, cur, cur_monday = [], [], None
+    for d in days:
+        dd = _date.fromisoformat(d)
+        monday = dd - timedelta(days=dd.weekday())
+        if cur_monday is None or monday != cur_monday:
+            if cur:
+                weeks.append(cur)
+            cur, cur_monday = [d], monday
+        else:
+            cur.append(d)
+    if cur:
+        weeks.append(cur)
+    if not weeks:
+        weeks = [[]]
+
+    HIGHLIGHT = PatternFill("solid", fgColor="D6EAF8")
+    thin = Side(style="thin", color="B0B0B0")
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+    bold = Font(name="Calibri", size=10, bold=True)
+    normal = Font(name="Calibri", size=10)
+    small = Font(name="Calibri", size=9)
+    muted = Font(name="Calibri", size=9, color="64748B")
+    red_bold = Font(name="Calibri", size=10, bold=True, color="DC0000")
+    center = Alignment(horizontal="center", vertical="center",
+                       wrap_text=True)
+    right = Alignment(horizontal="right", vertical="center")
+    left = Alignment(horizontal="left", vertical="center")
+    HRS_FMT = '0.00'
+    MONEY_FMT = '"$"#,##0.00'
+
+    wb = Workbook()
+    for wi, week_days in enumerate(weeks, start=1):
+        ws = wb.active if wi == 1 else wb.create_sheet()
+        ws.title = f"Week {wi}"
+        ndays = len(week_days)
+        # Column layout (1-based): NAME [COMPANY] SHIFT POSITION
+        # days... WEEK TOTAL REG OT INV REG INV OT INV TOTAL
+        c_name = 1
+        c_company = 2 if combined else None
+        c_shift = 3 if combined else 2
+        c_pos = c_shift + 1
+        c_day0 = c_pos + 1
+        c_wtotal = c_day0 + ndays
+        c_reg = c_wtotal + 1
+        c_ot = c_reg + 1
+        c_invreg = c_ot + 1
+        c_invot = c_invreg + 1
+        c_invtot = c_invot + 1
+        ncols = c_invtot
+        widths = {c_name: 30, c_shift: 18, c_pos: 14,
+                  c_wtotal: 13, c_reg: 11, c_ot: 11,
+                  c_invreg: 14, c_invot: 14, c_invtot: 15}
+        if combined:
+            widths[c_company] = 18
+        for col in range(1, ncols + 1):
+            ws.column_dimensions[get_column_letter(col)].width = \
+                widths.get(col, 10)
+
+        # Title rows.
+        first = _date.fromisoformat(week_days[0]) if week_days else start
+        last = _date.fromisoformat(week_days[-1]) if week_days else end
+        pay_period = (f"{first.strftime('%m/%d')}-"
+                      f"{last.strftime('%m/%d/%y')}")
+        company_label = " + ".join(c["name"] for c, _ in company_results)
+        ws.merge_cells(start_row=1, start_column=1, end_row=1,
+                       end_column=ncols)
+        t = ws.cell(row=1, column=1,
+                    value=f"Payroll Recap — {company_label}")
+        t.font = Font(name="Calibri", size=14, bold=True)
+        ws.merge_cells(start_row=2, start_column=1, end_row=2,
+                       end_column=ncols)
+        t = ws.cell(row=2, column=1, value=f"PAY PERIOD: {pay_period}")
+        t.font = Font(name="Calibri", size=11, bold=True)
+        t.alignment = Alignment(horizontal="right")
+
+        # Group header row (row 3) + column header row (row 4),
+        # mirroring the PDF's two header rows.
+        hdr1, hdr2 = 3, 4
+        ws.row_dimensions[hdr1].height = 18
+        ws.row_dimensions[hdr2].height = 30
+
+        def group(c1, c2, label):
+            if c2 > c1:
+                ws.merge_cells(start_row=hdr1, start_column=c1,
+                               end_row=hdr1, end_column=c2)
+            cell = ws.cell(row=hdr1, column=c1, value=label)
+            cell.font = bold
+            cell.alignment = center
+            for c in range(c1, c2 + 1):
+                ws.cell(row=hdr1, column=c).border = border
+
+        group(c_name, c_pos, "EMPLOYEE NAME")
+        if ndays:
+            group(c_day0, c_wtotal, f"WEEK {wi} (HOURS)")
+        group(c_reg, c_ot, "TOTAL HOURS")
+        for col, label in ((c_invreg, "INVOICE RATE (REG)"),
+                           (c_invot, "INVOICE RATE (OT)"),
+                           (c_invtot, "INVOICE TOTAL")):
+            ws.merge_cells(start_row=hdr1, start_column=col,
+                           end_row=hdr2, end_column=col)
+            cell = ws.cell(row=hdr1, column=col, value=label)
+            cell.font = bold
+            cell.alignment = center
+            for rr in (hdr1, hdr2):
+                c = ws.cell(row=rr, column=col)
+                c.border = border
+                if col == c_invtot:
+                    c.fill = HIGHLIGHT
+
+        labels = {c_name: "NAME", c_shift: "SHIFT", c_pos: "POSITION",
+                  c_wtotal: "WEEK TOTAL", c_reg: "REG. TIME",
+                  c_ot: "OVER TIME"}
+        if combined:
+            labels[c_company] = "COMPANY"
+        for col, label in labels.items():
+            cell = ws.cell(row=hdr2, column=col, value=label)
+            cell.font = bold
+            cell.alignment = center
+            cell.border = border
+        for j, d in enumerate(week_days):
+            cell = ws.cell(row=hdr2, column=c_day0 + j,
+                           value=f"{weekdays.get(d, '')}\n"
+                                 f"{_date.fromisoformat(d).day}")
+            cell.font = bold
+            cell.alignment = center
+            cell.border = border
+
+        # Data rows.
+        r0 = hdr2 + 1
+        for i, (company_name, r) in enumerate(rows):
+            rr = r0 + i
+            w_tot = sum(r["days"].get(d) or 0.0 for d in week_days)
+            w_ot = sum(r["days_ot"].get(d) or 0.0 for d in week_days)
+            w_reg = round(w_tot - w_ot, 2)
+            br = r.get("billing")
+            br = float(br) if br is not None else None
+
+            def put(col, value, font=normal, align=right, fmt=None,
+                    fill=None):
+                cell = ws.cell(row=rr, column=col, value=value)
+                cell.font = font
+                cell.alignment = align
+                cell.border = border
+                if fmt:
+                    cell.number_format = fmt
+                if fill is not None:
+                    cell.fill = fill
+                return cell
+
+            put(c_name, r["employee"], align=left)
+            if combined:
+                put(c_company, company_name, font=small, align=left)
+            shift = r.get("shift") or ""
+            night = ("night" in shift.lower()
+                     or ("pm" in shift.lower().split("-")[0]
+                         and "am" in shift.lower().split("-")[-1]
+                         and "-" in shift))
+            put(c_shift, shift, font=small, align=center,
+                fill=HIGHLIGHT if night else None)
+            put(c_pos, r.get("position") or "", font=small,
+                align=center)
+            for j, d in enumerate(week_days):
+                t = r["days"].get(d) or 0.0
+                if t:
+                    put(c_day0 + j, t, align=center, fmt='0.##')
+                else:
+                    put(c_day0 + j, "-", font=muted, align=center)
+            if ndays:
+                d1 = get_column_letter(c_day0)
+                d2 = get_column_letter(c_day0 + ndays - 1)
+                put(c_wtotal, f"=SUM({d1}{rr}:{d2}{rr})", font=bold,
+                    fmt=HRS_FMT)
+            else:
+                put(c_wtotal, 0, font=bold, fmt=HRS_FMT)
+            put(c_reg, w_reg if w_tot else None, fmt=HRS_FMT)
+            put(c_ot, round(w_ot, 2) if w_tot else None, fmt=HRS_FMT)
+            put(c_invreg, br, fmt=MONEY_FMT)
+            put(c_invot, round(br * 1.5, 2) if br is not None else None,
+                fmt=MONEY_FMT)
+            if br is not None and w_tot:
+                reg_l = get_column_letter(c_reg)
+                ot_l = get_column_letter(c_ot)
+                ir_l = get_column_letter(c_invreg)
+                io_l = get_column_letter(c_invot)
+                put(c_invtot,
+                    f"={reg_l}{rr}*{ir_l}{rr}+{ot_l}{rr}*{io_l}{rr}",
+                    font=bold, fmt=MONEY_FMT, fill=HIGHLIGHT)
+            else:
+                put(c_invtot, None, font=bold, fmt=MONEY_FMT,
+                    fill=HIGHLIGHT)
+
+        # COLUMN TOTAL row (light blue, formulas).
+        tr = r0 + len(rows)
+        last_data = tr - 1
+
+        def total_cell(col, fmt=None):
+            cell = ws.cell(row=tr, column=col)
+            cell.font = bold
+            cell.alignment = right
+            cell.border = border
+            cell.fill = HIGHLIGHT
+            if fmt:
+                cell.number_format = fmt
+            if rows:
+                letter = get_column_letter(col)
+                cell.value = f"=SUM({letter}{r0}:{letter}{last_data})"
+            return cell
+
+        cell = ws.cell(row=tr, column=c_name, value="COLUMN TOTAL")
+        cell.font = bold
+        cell.alignment = left
+        cell.border = border
+        cell.fill = HIGHLIGHT
+        for col in range(c_name + 1, c_day0):
+            c = ws.cell(row=tr, column=col)
+            c.border = border
+            c.fill = HIGHLIGHT
+        for j in range(ndays):
+            c = total_cell(c_day0 + j, fmt='0.##')
+            c.alignment = center
+        total_cell(c_wtotal, fmt=HRS_FMT)
+        total_cell(c_reg, fmt=HRS_FMT)
+        total_cell(c_ot, fmt=HRS_FMT)
+        for col in (c_invreg, c_invot):
+            c = ws.cell(row=tr, column=col)
+            c.border = border
+            c.fill = HIGHLIGHT
+        total_cell(c_invtot, fmt=MONEY_FMT)
+
+        ws.freeze_panes = ws.cell(row=r0, column=c_day0).coordinate
+        ws.sheet_properties.pageSetUpPr.fitToPage = True
+        ws.page_setup.orientation = "landscape"
+        ws.page_setup.paperSize = ws.PAPERSIZE_LETTER
+        ws.page_setup.fitToWidth = 1
+        ws.page_setup.fitToHeight = 0
+        ws.print_title_rows = f"{hdr1}:{hdr2}"
+
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
 def _timesheets_pdf_bytes(co, start, end, result):
     """Build the per-employee timesheet PDF for one company + period
     from a compute_payroll result (rows carry days / days_ot /
@@ -3241,6 +3511,30 @@ def hours_pdf(company):
                     headers={"Content-Disposition":
                              f'attachment; filename="{filename}"'})
 
+
+
+@bp.get("/<company>/hours/xlsx")
+def hours_xlsx(company):
+    """Download an editable Excel version of the Payroll Recap
+    (Hours per Day) PDF: same layout, one sheet per Mon-Sun week.
+    Carries the page's combine checkboxes, so checked companies'
+    employees are included (with a COMPANY column)."""
+    co = find_company(company)
+    if co is None:
+        return "Unknown company", 404
+    start, end = _period_args()
+    combine_cos = _combine_companies(co)
+    company_results = [(c, _payroll_for(c, start, end))
+                       for c in [co] + combine_cos]
+    data = _hours_xlsx_bytes(co, start, end, company_results)
+    filename = (f"{co['name']}_Hours_per_Day_"
+                f"{start.isoformat()}_{end.isoformat()}.xlsx")
+    return Response(
+        data,
+        mimetype="application/vnd.openxmlformats-officedocument"
+                 ".spreadsheetml.sheet",
+        headers={"Content-Disposition":
+                 f'attachment; filename="{filename}"'})
 
 @bp.get("/<company>/timesheets/pdf")
 def timesheets_pdf(company):
