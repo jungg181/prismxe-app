@@ -2,118 +2,217 @@
 {% block title %}Payroll{% endblock %}
 {% block head %}
 <style>
-.company-list{display:flex;flex-direction:column;gap:10px;margin-bottom:16px}
-.company-row{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px}
-.company-row:hover{border-color:var(--brand)}
-.company-row a.company-info{display:flex;align-items:center;gap:12px;flex:1;min-width:0;color:var(--ink)}
-.company-row a.company-info:hover{text-decoration:none}
-.company-row .company-text{display:flex;flex-direction:column;min-width:0}
-.company-row .company-text strong{font-size:1.05rem}
-.company-row .company-text span{color:var(--muted);font-size:.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.company-row .btn-row{flex:0 0 auto}
-.company-row .btn-row .btn{width:120px}
+.backup-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:10px 14px;margin-bottom:14px}
+.backup-bar .spacer{flex:1}
+.company-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px;margin-bottom:16px}
+.company-card{position:relative;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px}
+.company-card:hover{border-color:var(--brand)}
+.company-card a.card-main{display:block;color:var(--ink);padding-right:28px}
+.company-card a.card-main:hover{text-decoration:none}
+.company-card .company-text{display:flex;flex-direction:column;min-width:0}
+.company-card .company-text strong{font-size:1.05rem}
+.company-card .company-text span{color:var(--muted);font-size:.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.company-card .card-stats{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:.92rem}
+.badge-settled{background:var(--green-bg);color:var(--green);border-radius:10px;padding:2px 9px;font-size:.8rem;font-weight:600}
+.badge-unpaid{background:var(--amber-bg);color:var(--amber);border-radius:10px;padding:2px 9px;font-size:.8rem;font-weight:600}
+.badge-nohours{background:var(--hover-bg);color:var(--muted);border-radius:10px;padding:2px 9px;font-size:.8rem}
+.company-card .btn-row{margin-top:12px}
+.company-card .btn-row .btn{width:120px}
+.card-menu{position:absolute;top:8px;right:8px}
+.card-menu summary{cursor:pointer;list-style:none;width:28px;height:28px;line-height:28px;text-align:center;border-radius:6px;color:var(--muted);font-size:1.1rem}
+.card-menu summary::-webkit-details-marker{display:none}
+.card-menu summary:hover{background:var(--hover-bg);color:var(--ink)}
+.card-menu .menu-box{position:absolute;right:0;top:32px;z-index:30;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:6px;min-width:170px;box-shadow:var(--shadow)}
+.card-menu .menu-box .btn{width:100%;justify-content:flex-start;margin:2px 0}
+.period-banner{background:var(--amber-bg);border:1px solid var(--amber);color:var(--ink);border-radius:var(--radius);padding:9px 13px;margin-top:10px;font-size:.9rem}
+.modal-backdrop{display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100;align-items:flex-start;justify-content:center;overflow-y:auto;padding:28px 12px}
+.modal-backdrop.open{display:flex}
+.modal-box{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);max-width:760px;width:100%;padding:20px 22px}
+.modal-box h2{margin-top:0}
+details.accordion{border:1px solid var(--line);border-radius:var(--radius);padding:10px 14px;margin-top:12px}
+details.accordion summary{cursor:pointer;font-weight:600}
 </style>
 {% endblock %}
 {% block content %}
-<h1>Payroll</h1>
+<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+  <h1 style="flex:1;margin-bottom:4px">Payroll</h1>
+  <button class="btn" type="button" onclick="openModal('add-company-modal')">+ Add company</button>
+</div>
 <p class="sub">Weekly overtime (Mon–Sun, over 40h at 1.5×). Rates come from PrismXe Info and can be edited per company under Rates. Track profit per job under <a href="{{ url_for('.jobsites') }}">Jobsites</a>.</p>
+
+<div class="backup-bar">
+  <a class="btn secondary small" href="{{ url_for('.backup_zip', **{'from': default_from, 'to': default_to}) }}">☁️ Backup now</a>
+  <button class="btn secondary small" type="button" onclick="openModal('restore-modal')">📥 Restore</button>
+  <span class="small muted">Last backup: {{ last_backup_at[:16].replace('T', ' ') if last_backup_at else 'never' }}</span>
+  <span class="spacer"></span>
+  <span class="small muted">{% if drive_backup_configured %}Google Drive backup: on{% else %}Google Drive backup: not connected — Backup now downloads JSON + CSV{% endif %}</span>
+</div>
 
 <div class="card">
   <form method="get" action="{{ url_for('.index') }}">
+    <input type="hidden" name="status" value="{{ status }}">
     <div style="display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap">
-      <div><label for="from">From</label><input type="date" id="from" name="from" value="{{ request.args.get('from', default_from) }}" required style="width:170px"></div>
-      <div><label for="to">To</label><input type="date" id="to" name="to" value="{{ request.args.get('to', default_to) }}" required style="width:170px"></div>
-      <div style="margin-left:auto;display:flex;align-items:center;gap:8px;padding-bottom:9px">
+      <div><label for="from">From</label><input type="date" id="from" name="from" value="{{ default_from }}" required style="width:170px"></div>
+      <div><label for="to">To</label><input type="date" id="to" name="to" value="{{ default_to }}" required style="width:170px"></div>
+      <button class="btn secondary small" type="submit" style="margin-bottom:2px">Show</button>
+      <div style="display:flex;gap:6px;padding-bottom:2px">
+        <a class="btn secondary small" href="{{ url_for('.index', status=status, **{'from': presets.this_week[0], 'to': presets.this_week[1]}) }}">This week</a>
+        <a class="btn secondary small" href="{{ url_for('.index', status=status, **{'from': presets.last_week[0], 'to': presets.last_week[1]}) }}">Last week</a>
+        <a class="btn secondary small" href="{{ url_for('.index', status=status, **{'from': presets.last_2_weeks[0], 'to': presets.last_2_weeks[1]}) }}">Last 2 weeks</a>
+      </div>
+      <div style="margin-left:auto;display:flex;align-items:center;gap:8px;padding-bottom:2px">
         <span class="small muted">Companies:</span>
-        <a class="btn{{ '' if status == 'active' else ' secondary' }} small" href="{{ url_for('.index', status='active', **{'from': request.args.get('from', default_from), 'to': request.args.get('to', default_to)}) }}">Active</a>
-        <a class="btn{{ '' if status == 'inactive' else ' secondary' }} small" href="{{ url_for('.index', status='inactive', **{'from': request.args.get('from', default_from), 'to': request.args.get('to', default_to)}) }}">Inactive</a>
-        <a class="btn{{ '' if status == 'all' else ' secondary' }} small" href="{{ url_for('.index', status='all', **{'from': request.args.get('from', default_from), 'to': request.args.get('to', default_to)}) }}">ALL</a>
+        <a class="btn{{ '' if status == 'active' else ' secondary' }} small" href="{{ url_for('.index', status='active', **{'from': default_from, 'to': default_to}) }}">Active</a>
+        <a class="btn{{ '' if status == 'inactive' else ' secondary' }} small" href="{{ url_for('.index', status='inactive', **{'from': default_from, 'to': default_to}) }}">Inactive</a>
+        <a class="btn{{ '' if status == 'all' else ' secondary' }} small" href="{{ url_for('.index', status='all', **{'from': default_from, 'to': default_to}) }}">ALL</a>
       </div>
     </div>
-    <p class="small muted" style="margin:10px 0 12px">Pick a period, then choose a company. Only hours inside the period count; a week that straddles the period edge is split at the boundary.</p>
-    <div class="btn-row">
-      {% for c in companies %}
-      <button class="btn" type="submit" formaction="{{ url_for('.company_payroll', company=c.slug) }}">{{ c.name }} Payroll</button>
-      {% endfor %}
+    {% if not period_aligned %}
+    <div class="period-banner">⚠️ This period does not align to whole Mon–Sun weeks. Overtime is split at week boundaries:
+      {% for seg_from, seg_to, monday in week_segments %}<strong>{{ seg_from }} – {{ seg_to }}</strong> (week of {{ monday }}){% if not loop.last %} · {% endif %}{% endfor %}
     </div>
+    {% endif %}
+    <p class="small muted" style="margin:10px 0 0">Pick a period, then click a company card. Only hours inside the period count.</p>
   </form>
 </div>
 
-<div class="company-list">
+<div class="company-grid">
   {% for c in companies %}
-  <div class="company-row">
-    <a class="company-info" href="{{ url_for('.company_payroll', company=c.slug, **{'from': request.args.get('from', default_from), 'to': request.args.get('to', default_to)}) }}">
+  <div class="company-card">
+    <details class="card-menu">
+      <summary title="More">⋮</summary>
+      <div class="menu-box">
+        <form class="inline-form" method="post" action="{{ url_for('.toggle_company_active', slug=c.slug, status=status, **{'from': default_from, 'to': default_to}) }}">
+          <button class="btn secondary small" type="submit">{{ 'Set Inactive' if c.get('active', True) else 'Set Active' }}</button>
+        </form>
+        <form class="inline-form" method="post" action="{{ url_for('.delete_company', slug=c.slug) }}" onsubmit="return confirmRemove('{{ c.name }}')">
+          <button class="btn danger small" type="submit">Remove</button>
+        </form>
+      </div>
+    </details>
+    <a class="card-main" href="{{ url_for('.company_payroll', company=c.slug, **{'from': default_from, 'to': default_to}) }}">
       <span class="company-text">
         <strong>{{ c.name }}{% if not c.get('active', True) %} <span class="badge">Inactive</span>{% endif %}</strong>
-        <span>Invoice prefix {{ c.prefix }}{% if c.category %} · {{ c.category }}{% endif %}</span>
+        <span>Invoice prefix {{ c.prefix }}{% if c.category %} · {{ c.category }}{% endif %}{% if c.ship_to %} · {{ c.ship_to }}{% endif %}</span>
+      </span>
+      <span class="card-stats">
+        <span><strong>{{ '%.2f'|format(c.stats.total_hours) }}h</strong> <span class="muted">in period</span></span>
+        {% if c.stats.worked_days == 0 %}<span class="badge-nohours">No hours</span>
+        {% elif c.stats.settled %}<span class="badge-settled">Settled</span>
+        {% else %}<span class="badge-unpaid">Unpaid · {{ c.stats.unpaid_days }} day{{ 's' if c.stats.unpaid_days != 1 }}</span>{% endif %}
       </span>
     </a>
     <div class="btn-row" style="flex-wrap:nowrap">
       <a class="btn secondary small" href="{{ url_for('.company_rates', company=c.slug) }}">Rates</a>
       <a class="btn secondary small" href="{{ url_for('.edit_company', slug=c.slug) }}">Edit</a>
-      <form class="inline-form" method="post" action="{{ url_for('.toggle_company_active', slug=c.slug, status=status, **{'from': request.args.get('from', default_from), 'to': request.args.get('to', default_to)}) }}">
-        <button class="btn secondary small" type="submit">{{ 'Set Inactive' if c.get('active', True) else 'Set Active' }}</button>
-      </form>
-      <form class="inline-form" method="post" action="{{ url_for('.delete_company', slug=c.slug) }}" onsubmit="return confirm('Remove {{ c.name }}? Only companies with no entries, rates or mappings can be removed.')">
-        <button class="btn danger small" type="submit">Remove</button>
-      </form>
     </div>
   </div>
   {% endfor %}
 </div>
 
-<div class="card">
-  <div style="display:flex; align-items:center; justify-content:space-between; gap:12px">
-    <h2 style="margin:0">Add a company</h2>
-    <button class="btn secondary" type="button" id="add-company-toggle" onclick="toggleAddCompany()">＋ Add a company</button>
-  </div>
-  <div id="add-company-form" style="display:{% if request.args.get('show_add') %}block{% else %}none{% endif %}; margin-top:12px">
-  <p class="small muted">A new company shows up here and on the Rates page right away, with its own payroll, invoice and import pages. The invoice prefix goes on its invoice numbers (e.g. KBL11052026).</p>
-  <form method="post" action="{{ url_for('.add_company') }}">
-    <div class="form-grid">
-      <div><label for="cname">Company name</label><input type="text" id="cname" name="name" required></div>
-      <div><label for="cprefix">Invoice prefix</label><input type="text" id="cprefix" name="prefix" maxlength="6" required></div>
-      <div><label for="cpend">Prefix End</label><input type="text" id="cpend" name="prefix_end" maxlength="6"></div>
-      <div><label for="cvendor">Bill to (vendor)</label><input type="text" id="cvendor" name="vendor"></div>
-      <div><label for="cphone">Vendor phone (TEL NUM)</label><input type="text" id="cphone" name="phone"></div>
-      <div><label for="cship">Ship to</label><input type="text" id="cship" name="ship_to"></div>
-      <div><label for="ccat">Category</label><input type="text" id="ccat" name="category"></div>
-    </div>
-    <h2 style="margin:16px 0 8px">Bank account</h2>
-    <p class="small muted" style="margin:0 0 10px">The deposit account for this company. Leave blank to use the default account.</p>
-    <div class="form-grid">
-      <div><label for="cbank">Bank</label><input type="text" id="cbank" name="bank_name"></div>
-      <div><label for="cbranch">Branch</label><input type="text" id="cbranch" name="bank_branch"></div>
-      <div><label for="crouting">Routing</label><input type="text" id="crouting" name="bank_routing"></div>
-      <div><label for="caccount">Account</label><input type="text" id="caccount" name="bank_account"></div>
-      <div><label for="caccountname">Account name</label><input type="text" id="caccountname" name="bank_account_name"></div>
-      <div><label for="ctelephone">Bank telephone</label><input type="text" id="ctelephone" name="bank_telephone"></div>
-      <div><label for="czelle">Zelle</label><input type="text" id="czelle" name="bank_zelle"></div>
-    </div>
-    <h3 style="margin:14px 0 6px">PDF layout</h3>
-    <p class="small muted" style="margin:0 0 8px">Margins of the invoice PDF, in millimetres. Leave blank for the defaults.</p>
-    <div class="form-grid">
-      <div><label for="ctopmargin">Top margin (mm)</label><input type="text" id="ctopmargin" name="pdf_top_margin"></div>
-      <div><label for="cbottommargin">Bottom margin (mm)</label><input type="text" id="cbottommargin" name="pdf_bottom_margin"></div>
-    </div>
-    <div class="btn-row" style="margin-top:12px">
-      <button class="btn" type="submit">Add company</button>
-      <button class="btn secondary" type="button" onclick="toggleAddCompany()">Cancel</button>
-    </div>
-  </form>
+<div class="modal-backdrop" id="add-company-modal">
+  <div class="modal-box">
+    <h2>Add a company</h2>
+    <p class="small muted">A new company shows up here and on the Rates page right away, with its own payroll, invoice and import pages. The invoice prefix goes on its invoice numbers (e.g. KBL11052026).</p>
+    <form method="post" action="{{ url_for('.add_company') }}">
+      <div class="form-grid">
+        <div><label for="cname">Company name</label><input type="text" id="cname" name="name" required></div>
+        <div><label for="cprefix">Invoice prefix</label><input type="text" id="cprefix" name="prefix" maxlength="6" required></div>
+        <div><label for="cpend">Prefix End</label><input type="text" id="cpend" name="prefix_end" maxlength="6"></div>
+        <div><label for="cvendor">Bill to (vendor)</label><input type="text" id="cvendor" name="vendor"></div>
+        <div><label for="cphone">Vendor phone (TEL NUM)</label><input type="text" id="cphone" name="phone"></div>
+        <div><label for="cship">Ship to</label><input type="text" id="cship" name="ship_to"></div>
+        <div><label for="ccat">Category</label><input type="text" id="ccat" name="category"></div>
+      </div>
+      <details class="accordion">
+        <summary>Bank account</summary>
+        <p class="small muted">The deposit account for this company. Leave blank to use the default account.</p>
+        <div class="form-grid">
+          <div><label for="cbank">Bank</label><input type="text" id="cbank" name="bank_name"></div>
+          <div><label for="cbranch">Branch</label><input type="text" id="cbranch" name="bank_branch"></div>
+          <div><label for="crouting">Routing</label><input type="text" id="crouting" name="bank_routing"></div>
+          <div><label for="caccount">Account</label><input type="text" id="caccount" name="bank_account"></div>
+          <div><label for="caccountname">Account name</label><input type="text" id="caccountname" name="bank_account_name"></div>
+          <div><label for="ctelephone">Bank telephone</label><input type="text" id="ctelephone" name="bank_telephone"></div>
+          <div><label for="czelle">Zelle</label><input type="text" id="czelle" name="bank_zelle"></div>
+        </div>
+      </details>
+      <details class="accordion">
+        <summary>PDF layout</summary>
+        <p class="small muted">Margins of the invoice PDF, in millimetres. Leave blank for the defaults.</p>
+        <div class="form-grid">
+          <div><label for="ctopmargin">Top margin (mm)</label><input type="text" id="ctopmargin" name="pdf_top_margin"></div>
+          <div><label for="cbottommargin">Bottom margin (mm)</label><input type="text" id="cbottommargin" name="pdf_bottom_margin"></div>
+        </div>
+      </details>
+      <div class="btn-row" style="margin-top:16px">
+        <button class="btn" type="submit">Add company</button>
+        <button class="btn secondary" type="button" onclick="closeModal('add-company-modal')">Cancel</button>
+      </div>
+    </form>
   </div>
 </div>
+
+<div class="modal-backdrop" id="restore-modal">
+  <div class="modal-box">
+    <h2>Restore from backup</h2>
+    <p class="small muted">Choose a backup JSON file. You will see a preview first. Restore merges by ID — existing data is never deleted.</p>
+    <div id="restore-step-1">
+      <div><label for="backup-file">Backup JSON file</label>
+      <input type="file" id="backup-file" accept=".json,application/json" style="width:320px"></div>
+      <p class="small" id="restore-error" style="color:var(--red)"></p>
+      <div class="btn-row" style="margin-top:12px">
+        <button class="btn" type="button" onclick="previewRestore()">Preview</button>
+        <button class="btn secondary" type="button" onclick="closeModal('restore-modal')">Cancel</button>
+      </div>
+    </div>
+    <div id="restore-step-2" style="display:none">
+      <p id="restore-preview-text"></p>
+      <form method="post" action="{{ url_for('.restore_confirm') }}">
+        <input type="hidden" name="token" id="restore-token">
+        <div class="btn-row" style="margin-top:12px">
+          <button class="btn" type="submit">Confirm restore (merge)</button>
+          <button class="btn secondary" type="button" onclick="closeModal('restore-modal')">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
 <script>
-function toggleAddCompany() {
-  var f = document.getElementById('add-company-form');
-  var b = document.getElementById('add-company-toggle');
-  if (f.style.display === 'none') {
-    f.style.display = 'block';
-    b.textContent = 'Close';
-  } else {
-    f.style.display = 'none';
-    b.textContent = '＋ Add a company';
-  }
+function openModal(id) { document.getElementById(id).classList.add('open'); }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+document.querySelectorAll('.modal-backdrop').forEach(function(m) {
+  m.addEventListener('click', function(e) { if (e.target === m) m.classList.remove('open'); });
+});
+function confirmRemove(name) {
+  if (!confirm('Remove ' + name + '? Only companies with no entries, rates or mappings can be removed.')) return false;
+  return confirm('Are you sure? Remove ' + name + ' permanently?');
 }
+function previewRestore() {
+  var input = document.getElementById('backup-file');
+  var err = document.getElementById('restore-error');
+  err.textContent = '';
+  if (!input.files.length) { err.textContent = 'Choose a backup JSON file first.'; return; }
+  var fd = new FormData();
+  fd.append('backup_file', input.files[0]);
+  fetch('{{ url_for(".restore_preview") }}', {method: 'POST', body: fd})
+    .then(function(r) { return r.json(); })
+    .then(function(d) {
+      if (!d.ok) { err.textContent = d.error || 'Preview failed.'; return; }
+      var p = d.preview;
+      document.getElementById('restore-preview-text').textContent =
+        'This backup contains ' + p.companies + ' companies, ' + p.rates +
+        ' rates, ' + p.entries + ' work entries, ' + p.paid_markers +
+        ' paid markers' + (p.period_from ? ', period ' + p.period_from +
+        ' to ' + p.period_to : '') +
+        '. Confirming merges it into current data — nothing is deleted.';
+      document.getElementById('restore-token').value = d.token;
+      document.getElementById('restore-step-1').style.display = 'none';
+      document.getElementById('restore-step-2').style.display = 'block';
+    })
+    .catch(function() { err.textContent = 'Preview failed.'; });
+}
+{% if request.args.get('show_add') %}openModal('add-company-modal');{% endif %}
 </script>
 {% endblock %}
