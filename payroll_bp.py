@@ -456,7 +456,11 @@ def _profit_rows(company_name, employee, start, end):
                          "no_rate": True})
             continue
         pay = reg * staffing + o * staffing * ot_mult
-        bill = reg * billing + o * billing * ot_mult
+        detail = (row.get("days_detail") or {}).get(day) or {}
+        if detail.get("billing") is not None:
+            bill = detail["billing"]
+        else:
+            bill = reg * billing + o * billing * ot_mult
         tot_pay += pay
         tot_bill += bill
         rows.append({"date": day, "site": site_by_date.get(day, ""),
@@ -2866,12 +2870,30 @@ def _hours_pdf_bytes(co, start, end, result):
             br = r.get("billing")
             if br is not None:
                 br = float(br)
+            bn = r.get("billing_night")
+            bn = float(bn) if bn is not None else None
             if br is None:
                 inv_reg = inv_ot = inv_tot = None
             else:
-                inv_reg = br
-                inv_ot = round(br * 1.5, 2)
-                inv_tot = round(w_reg * br + w_ot * br * 1.5, 2)
+                # Exact per-day billing (night days at night rate).
+                detail = r.get("days_detail") or {}
+                wk = [detail[d] for d in week_days if d in detail]
+                night_h = sum(x["reg_night"] + x["ot_night"]
+                              for x in wk)
+                day_h = sum(x["reg_day"] + x["ot_day"] for x in wk)
+                if wk and all("billing" in x for x in wk):
+                    inv_tot = round(sum(x["billing"] for x in wk), 2)
+                else:
+                    inv_tot = round(w_reg * br + w_ot * br * 1.5, 2)
+                if bn is not None and bn != br and night_h and day_h:
+                    inv_reg = f"{br:.0f}/{bn:.0f}"
+                    inv_ot = f"{br * 1.5:.0f}/{bn * 1.5:.0f}"
+                elif bn is not None and bn != br and night_h:
+                    inv_reg = bn
+                    inv_ot = round(bn * 1.5, 2)
+                else:
+                    inv_reg = br
+                    inv_ot = round(br * 1.5, 2)
                 inv_sum += inv_tot
             # NAME
             x, w = col_x(0)
@@ -2908,10 +2930,14 @@ def _hours_pdf_bytes(co, start, end, result):
             # INVOICE RATE (REG) / (OT) / TOTAL (TOTAL column light blue).
             # The rates show even with no hours; the total is blank.
             x, w = col_x(13)
-            cell(x, y, w, money(inv_reg) if inv_reg is not None else "",
+            cell(x, y, w,
+                 inv_reg if isinstance(inv_reg, str)
+                 else money(inv_reg) if inv_reg is not None else "",
                  align="R", size=8)
             x, w = col_x(14)
-            cell(x, y, w, money(inv_ot) if inv_ot is not None else "",
+            cell(x, y, w,
+                 inv_ot if isinstance(inv_ot, str)
+                 else money(inv_ot) if inv_ot is not None else "",
                  align="R", size=8)
             x, w = col_x(15)
             cell(x, y, w,
@@ -3205,10 +3231,36 @@ def _hours_xlsx_bytes(co, start, end, company_results):
                 put(c_wtotal, 0, font=bold, fmt=HRS_FMT)
             put(c_reg, w_reg if w_tot else None, fmt=HRS_FMT)
             put(c_ot, round(w_ot, 2) if w_tot else None, fmt=HRS_FMT)
-            put(c_invreg, br, fmt=MONEY_FMT)
-            put(c_invot, round(br * 1.5, 2) if br is not None else None,
-                fmt=MONEY_FMT)
-            if br is not None and w_tot:
+            bn = r.get("billing_night")
+            bn = float(bn) if bn is not None else None
+            detail = r.get("days_detail") or {}
+            wk = [detail[d] for d in week_days if d in detail]
+            rd = sum(x["reg_day"] for x in wk)
+            rn = sum(x["reg_night"] for x in wk)
+            od = sum(x["ot_day"] for x in wk)
+            on = sum(x["ot_night"] for x in wk)
+            mixed = (bn is not None and br is not None and bn != br
+                     and (rn + on) > 0 and (rd + od) > 0)
+            night_only = (bn is not None and br is not None
+                          and bn != br and (rn + on) > 0
+                          and (rd + od) == 0)
+            eff = bn if night_only else br
+            put(c_invreg, eff, fmt=MONEY_FMT)
+            put(c_invot, round(eff * 1.5, 2) if eff is not None
+                else None, fmt=MONEY_FMT)
+            if br is not None and w_tot and mixed:
+                # Exact day/night formula (editable constants);
+                # rate columns show the day rate, night rate noted.
+                from openpyxl.comments import Comment
+                ws.cell(row=rr, column=c_invreg).comment = Comment(
+                    f"Day ${br:.2f} / Night ${bn:.2f} "
+                    f"(night reg {rn:g}h, night OT {on:g}h)",
+                    "PRISM")
+                put(c_invtot,
+                    f"={rd:g}*{br:g}+{rn:g}*{bn:g}"
+                    f"+({od:g}*{br:g}+{on:g}*{bn:g})*1.5",
+                    font=bold, fmt=MONEY_FMT, fill=HIGHLIGHT)
+            elif br is not None and w_tot:
                 reg_l = get_column_letter(c_reg)
                 ot_l = get_column_letter(c_ot)
                 ir_l = get_column_letter(c_invreg)
