@@ -4108,10 +4108,11 @@ def _daily_detail_for(co, employee, start, end):
 def _pay_stub_pdf_bytes(co, start, end, rows):
     """Employee pay stub PDF (Letter portrait, one stub per
     employee): summary (hours, worker rates, Gross Pay, advances,
-    NET PAY) on top, then a daily time detail table (date, clock
-    in/out, meal, hours) that flows to page 2 when the period has
-    many worked days. Worker pay only -- billing (client charge)
-    rates never appear here."""
+    NET PAY) on top, then a Mon-Sun calendar of the period (each
+    day cell: date, clock in-out, hours) sized so a full month
+    fits on the same page; longer periods flow to a continued
+    calendar on page 2. Worker pay only -- billing (client
+    charge) rates never appear here."""
     from fpdf import FPDF
 
     LEFT, RIGHT, TOP = 15.0, 200.9, 14.0
@@ -4157,35 +4158,45 @@ def _pay_stub_pdf_bytes(co, start, end, rows):
             x += w
         return y + h
 
-    # Daily detail: Date | Clock In | Clock Out | Meal | Hours
-    DCOLS = [42.0, 38.0, 42.0, 28.0, W - 42.0 - 38.0 - 42.0 - 28.0]
-    DALIGN = ["L", "C", "C", "C", "R"]
+    # Daily detail calendar: Mon-Sun day cells + week total.
+    WEEK_COL = 19.0
+    DAY_COL = (W - WEEK_COL) / 7
     PAGE_BOTTOM = 268.0
+    GREY_FILL = (243, 244, 246)
+    WORK_FILL = (237, 246, 252)
 
-    def drow(y, vals, bold=False, fill=None, size=8, h=5.8):
-        x = LEFT
-        pdf.set_text_color(0, 0, 0)
-        for i, (w, v) in enumerate(zip(DCOLS, vals)):
-            if fill:
-                pdf.set_fill_color(*fill)
-                pdf.rect(x, y, w, h, style="F")
-            pdf.rect(x, y, w, h)
-            txt = _pdf_text(v)
-            # Auto-adjust: shrink the font until the text fits its
-            # cell (floor 7pt), then truncate cleanly -- never
-            # overlap the neighbouring column.
-            fs = size
+    def cell_text(x, y, w, h, txt, size=7, bold=False,
+                  color=(0, 0, 0), align="C"):
+        """One line of text inside a calendar cell. Auto-adjust:
+        shrink the font until it fits (floor 5.5pt), then truncate
+        cleanly -- never overlap the neighbouring cell."""
+        txt = _pdf_text(txt)
+        fs = size
+        pdf.set_font("helvetica", "B" if bold else "", fs)
+        while txt and fs > 5.5 and \
+                pdf.get_string_width(txt) > w - 1.6:
+            fs -= 0.5
             pdf.set_font("helvetica", "B" if bold else "", fs)
-            while txt and fs > 6 and \
-                    pdf.get_string_width(txt) > w - 3:
-                fs -= 0.5
-                pdf.set_font("helvetica", "B" if bold else "", fs)
-            while txt and pdf.get_string_width(txt) > w - 3:
-                txt = txt[:-4].rstrip() + "..." if len(txt) > 4 else ""
-            pdf.set_xy(x + 1.5, y)
-            pdf.cell(w - 3, h, txt, align=DALIGN[i])
-            x += w
-        return y + h
+        while txt and pdf.get_string_width(txt) > w - 1.6:
+            txt = txt[:-4].rstrip() + "..." if len(txt) > 4 else ""
+        pdf.set_text_color(*color)
+        pdf.set_xy(x + 0.8, y)
+        pdf.cell(w - 1.6, h, txt, align=align)
+
+    def calendar_header(y):
+        x = LEFT
+        for label in ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat",
+                      "Sun"):
+            pdf.set_fill_color(*HDR_FILL)
+            pdf.rect(x, y, DAY_COL, 5.5, style="F")
+            pdf.rect(x, y, DAY_COL, 5.5)
+            cell_text(x, y, DAY_COL, 5.5, label, size=7.5, bold=True)
+            x += DAY_COL
+        pdf.set_fill_color(*HDR_FILL)
+        pdf.rect(x, y, WEEK_COL, 5.5, style="F")
+        pdf.rect(x, y, WEEK_COL, 5.5)
+        cell_text(x, y, WEEK_COL, 5.5, "Week", size=7.5, bold=True)
+        return y + 5.5
 
     def clock_txt(value):
         txt = _norm_clock(str(value or "").strip())
@@ -4286,17 +4297,14 @@ def _pay_stub_pdf_bytes(co, start, end, rows):
                            "confirmed.")
             y += 5
 
-        # ---- Daily time detail ----
-        def detail_header(y, continued=False):
+        # ---- Daily time detail (calendar) ----
+        def detail_title(y, continued=False):
             pdf.set_xy(LEFT, y)
             pdf.set_font("helvetica", "B", 9)
             pdf.set_text_color(0, 0, 0)
             pdf.cell(W, 5, "Daily Time Detail"
                      + (" (continued)" if continued else ""))
-            y += 6
-            return drow(y, ["Date", "Clock In", "Clock Out",
-                            "Meal", "Hours"],
-                        bold=True, fill=HDR_FILL, size=8.5)
+            return y + 6
 
         def new_detail_page():
             pdf.add_page()
@@ -4312,57 +4320,133 @@ def _pay_stub_pdf_bytes(co, start, end, rows):
             pdf.cell(W, 5, _pdf_text(
                 f"{co['name']}  |  Pay Period: "
                 f"{mdy(start)} - {mdy(end)}"))
-            return detail_header(yy + 8, continued=True)
+            return calendar_header(detail_title(yy + 8,
+                                                continued=True))
 
-        y += 10
-        if y + 6 + 5.8 + 5.8 > PAGE_BOTTOM:
-            y = new_detail_page()
-        else:
-            y = detail_header(y)
-        detail = _daily_detail_for(co, r["employee"], start, end)
-        detail_total = 0.0
-        if not detail:
-            if y + 5.8 > PAGE_BOTTOM:
-                y = new_detail_page()
-            y = drow(y, ["No daily time entries in this period.",
-                         "", "", "", ""])
-        for e in detail:
-            if y + 5.8 > PAGE_BOTTOM:
-                y = new_detail_page()
+        # Aggregate worked entries per calendar day (a day can
+        # hold several entries: hours/meal add up, clock shows
+        # first in - last out).
+        by_day = {}
+        for e in _daily_detail_for(co, r["employee"], start, end):
             day = _parse_date(e.get("date"), None)
-            date_txt = (f"{day.strftime('%a')} {mdy(day)}"
-                        if day else str(e.get("date") or ""))
-            out_txt = clock_txt(e.get("clock_out"))
-            out_day = _parse_date(e.get("clock_out_date"), None)
-            if out_day is not None and day is not None \
-                    and out_day != day:
-                if (out_day - day).days == 1:
-                    out_txt += " (+1d)"
-                else:
-                    out_txt += f" ({out_day.strftime('%m/%d')})"
+            if day is None:
+                continue
+            a = by_day.setdefault(day, {
+                "hours": 0.0, "meal": 0.0, "in": None,
+                "in_min": None, "out": None, "out_key": None,
+                "overnight": False})
             try:
                 e_hours = float(e.get("payroll_hours") or 0)
             except (TypeError, ValueError):
                 e_hours = 0.0
-            detail_total += e_hours
-            meal_txt = "-"
+            a["hours"] += e_hours
             try:
                 gross_h = float(e.get("gross_hours"))
             except (TypeError, ValueError):
                 gross_h = None
             if gross_h is not None and gross_h - e_hours > 0.005:
-                meal_txt = f"{hrs(round(gross_h - e_hours, 2))}h"
+                a["meal"] += gross_h - e_hours
             elif e.get("meal_break"):
-                meal_txt = "1h"
-            y = drow(y, [date_txt, clock_txt(e.get("clock_in")),
-                         out_txt, meal_txt, hrs(e_hours)])
-        if y + 5.8 > PAGE_BOTTOM:
-            y = new_detail_page()
-        y = drow(y, ["Total", "", "", "",
-                     hrs(round(detail_total, 2))],
-                 bold=True, fill=HDR_FILL, size=8.5)
+                a["meal"] += 1.0
+            in_txt = clock_txt(e.get("clock_in"))
+            in_min = _clock_minutes(e.get("clock_in") or "")
+            if in_txt != "-" and (a["in"] is None or (
+                    in_min is not None and a["in_min"] is not None
+                    and in_min < a["in_min"])):
+                a["in"], a["in_min"] = in_txt, in_min
+            out_txt = clock_txt(e.get("clock_out"))
+            out_day = _parse_date(e.get("clock_out_date"), None)
+            if out_day is not None and out_day > day:
+                a["overnight"] = True
+            out_key = (out_day or day,
+                       _clock_minutes(e.get("clock_out") or "") or 0)
+            if out_txt != "-" and (a["out"] is None
+                                   or out_key > a["out_key"]):
+                a["out"], a["out_key"] = out_txt, out_key
+        detail_total = round(sum(a["hours"] for a in by_day.values()),
+                             2)
+
+        # Whole Mon-Sun weeks covering the period.
+        first_monday = start - timedelta(days=start.weekday())
+        last_sunday = end + timedelta(days=6 - end.weekday())
+        weeks = []
+        cur = first_monday
+        while cur <= last_sunday:
+            weeks.append(cur)
+            cur += timedelta(days=7)
 
         y += 10
+        # Size the week rows so a full month (up to 6 weeks) fits
+        # on this page under the summary; longer periods use a
+        # comfortable height and flow to a continued calendar.
+        # title/header/total/footer all stay on the page
+        avail = PAGE_BOTTOM - (y + 6 + 5.5) - 8 - 12
+        if len(weeks) <= 6:
+            cell_h = max(11.5, min(16.0, avail / len(weeks)))
+        else:
+            cell_h = 14.5
+        if y + 6 + 5.5 + cell_h > PAGE_BOTTOM:
+            y = new_detail_page()
+        else:
+            y = calendar_header(detail_title(y))
+
+        for monday in weeks:
+            if y + cell_h > PAGE_BOTTOM:
+                y = new_detail_page()
+            week_total = 0.0
+            x = LEFT
+            for i in range(7):
+                day = monday + timedelta(days=i)
+                in_period = start <= day <= end
+                a = by_day.get(day) if in_period else None
+                if not in_period:
+                    pdf.set_fill_color(*GREY_FILL)
+                    pdf.rect(x, y, DAY_COL, cell_h, style="F")
+                elif a:
+                    pdf.set_fill_color(*WORK_FILL)
+                    pdf.rect(x, y, DAY_COL, cell_h, style="F")
+                pdf.rect(x, y, DAY_COL, cell_h)
+                # Date number, top-left.
+                cell_text(x, y + 0.6, 9, 4, str(day.day), size=8,
+                          bold=bool(a),
+                          color=(0, 0, 0) if a else MUTED,
+                          align="L")
+                if a:
+                    week_total += a["hours"]
+                    # Hours, top-right, bold.
+                    cell_text(x + 9, y + 0.6, DAY_COL - 9, 4,
+                              hrs(round(a["hours"], 2)) + "h",
+                              size=8, bold=True, align="R")
+                    line_h = (cell_h - 5.2) / 2
+                    clock = f"{a['in'] or '-'}-{a['out'] or '-'}"
+                    if a["overnight"]:
+                        clock += " (+1d)"
+                    cell_text(x, y + 5.0, DAY_COL, line_h, clock,
+                              size=7)
+                    if a["meal"] > 0.005:
+                        cell_text(x, y + 5.0 + line_h, DAY_COL,
+                                  line_h,
+                                  f"Meal {hrs(round(a['meal'], 2))}h",
+                                  size=6.5, color=MUTED)
+                x += DAY_COL
+            pdf.set_fill_color(*HDR_FILL)
+            pdf.rect(x, y, WEEK_COL, cell_h, style="F")
+            pdf.rect(x, y, WEEK_COL, cell_h)
+            if week_total:
+                cell_text(x, y + cell_h / 2 - 2.2, WEEK_COL, 4.4,
+                          hrs(round(week_total, 2)) + "h",
+                          size=8, bold=True)
+            y += cell_h
+        if y + 6 > PAGE_BOTTOM:
+            y = new_detail_page()
+        pdf.set_xy(LEFT, y + 1)
+        pdf.set_font("helvetica", "B", 8.5)
+        pdf.set_text_color(0, 0, 0)
+        pdf.cell(W, 5, f"Total Hours: {hrs(detail_total)}h",
+                 align="R")
+        y += 6
+
+        y += 6
         if y + 5 > PAGE_BOTTOM:
             pdf.add_page()
             y = TOP
