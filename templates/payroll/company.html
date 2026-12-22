@@ -46,11 +46,11 @@
 
 {% if result.rows %}
 <div class="stat-row">
-  <div class="stat"><div class="k">Total Hours</div><div class="v" id="stat-total-hours">{{ fmt_hours(unpaid_total_hours) }}</div></div>
-  <div class="stat"><div class="k">Regular</div><div class="v" id="stat-regular">{{ fmt_hours(unpaid_total_reg) }}</div></div>
-  <div class="stat"><div class="k">Overtime</div><div class="v" id="stat-overtime">{{ fmt_hours(unpaid_total_ot) }}</div></div>
-  <div class="stat"><div class="k">Gross Pay</div><div class="v" id="stat-gross-pay">{{ money(unpaid_total) }}</div></div>
-  <div class="stat"><div class="k">Billing</div><div class="v">{{ money(result.totals.total_billing_gross) }}</div></div>
+  <div class="stat"><div class="k">Total Hours</div><div class="v" id="stat-total-hours">{{ fmt_hours(unpaid_total_hours) }}</div><div class="stat-sub">&nbsp;</div></div>
+  <div class="stat"><div class="k">Regular</div><div class="v" id="stat-regular">{{ fmt_hours(unpaid_total_reg) }}</div><div class="stat-sub">&nbsp;</div></div>
+  <div class="stat"><div class="k">Overtime</div><div class="v" id="stat-overtime">{{ fmt_hours(unpaid_total_ot) }}</div><div class="stat-sub">&nbsp;</div></div>
+  <div class="stat"><div class="k">Gross Pay</div><div class="v" id="stat-gross-pay">{{ money(paid_summary.total_gross) }}</div><div class="stat-sub">Paid <span id="stat-gross-paid">{{ money(paid_summary.paid_gross) }}</span> · <strong class="remaining">Remaining <span id="stat-gross-remaining">{{ money(paid_summary.unpaid_gross) }}</span></strong></div></div>
+  <div class="stat"><div class="k">Billing</div><div class="v">{{ money(result.totals.total_billing_gross) }}</div><div class="stat-sub">&nbsp;</div></div>
 </div>
 
 <div class="card">
@@ -136,9 +136,14 @@
     main{max-width:1720px}
     #emp-table input.position-input::placeholder{opacity:.32}
     #emp-table .position-status{font-size:12px;margin-left:6px;white-space:nowrap}
-    /* Gross Pay cell: always two lines (gross + prepaid/net subline,
-       blank when no prepaid) so every row is the same height. */
+    /* Gross Pay cell: always three lines (total gross + Paid/Left
+       + Prepaid/Net, blank lines reserved) so every row is the
+       same height and nothing truncates. */
+    .stat-sub{min-height:1.35em;line-height:1.35;white-space:nowrap;font-size:.85rem;color:var(--text-muted)}
+    .stat-sub .remaining{color:#fbbf24;font-weight:700}
     #emp-table td.gross-cell .gross-sub{min-height:1.3em;line-height:1.3;white-space:nowrap;font-size:.85rem}
+    #emp-table td.gross-cell .paid-gross{color:#4ade80}
+    #emp-table td.gross-cell .left-gross{color:#fbbf24;font-weight:700}
     #emp-table td.gross-cell .net-pay{color:#4ade80;font-weight:700}
   </style>
   <div class="table-scroll">
@@ -152,7 +157,7 @@
       <tbody>
         {% for r in result.rows %}
         {% set ps = r.paid_info %}
-        <tr{% if r.no_rate %} class="zero"{% endif %} data-paid="{{ ps.paid if ps else 0 }}" data-worked="{{ ps.worked if ps else 0 }}" data-name="{{ r.employee|lower }}" data-total="{{ r.u_hours }}" data-ot="{{ r.u_ot }}" data-gross="{{ r.u_gross if r.u_gross is not none else '' }}">
+        <tr{% if r.no_rate %} class="zero"{% endif %} data-paid="{{ ps.paid if ps else 0 }}" data-worked="{{ ps.worked if ps else 0 }}" data-name="{{ r.employee|lower }}" data-total="{{ r.u_hours }}" data-ot="{{ r.u_ot }}" data-gross="{{ r.gross_pay if r.gross_pay is not none else '' }}">
           <td class="emp" title="{{ r.employee }}"><a href="{{ url_for('.employee_page', company=r.company_slug, name=r.employee) }}">{{ r.employee }}</a></td>
           {% if combine_cos %}<td style="white-space:nowrap">{{ r.company_name }}</td>{% endif %}
           <td style="text-align:left"><input class="position-input" title="{{ r.position_value }}" type="text" list="position-options" value="{{ r.position_value }}" placeholder="Position" data-employee="{{ r.employee }}" data-url="{{ url_for('.update_employee_position', company=r.company_slug) }}" aria-label="Position for {{ r.employee }}"><span class="position-status"></span></td>
@@ -160,7 +165,7 @@
           <td class="num" id="ot-{{ loop.index }}">{{ fmt_hours(r.u_ot) }}</td>
           <td class="num" id="total-{{ loop.index }}">{{ fmt_hours(r.u_hours) }}</td>
           <td class="num" style="white-space:nowrap">{{ '—' if r.staffing is none else (r.staffing_label or money(r.staffing)) }}</td>
-          <td class="num gross-cell" id="gross-{{ loop.index }}">{{ '—' if r.u_gross is none else money(r.u_gross) }}<div class="gross-sub">{% if r.advance_total %}<span style="color:#f59e0b" title="Prepaid already paid in this period">Prepaid -{{ money(r.advance_total).replace('.00','') }}</span> · <span class="net-pay">Net {{ '—' if r.net_pay is none else money(r.net_pay).replace('.00','') }}</span>{% else %}&nbsp;{% endif %}</div></td>
+          <td class="num gross-cell" id="gross-{{ loop.index }}"><span id="gross-total-{{ loop.index }}">{{ '—' if r.gross_pay is none else money(r.gross_pay) }}</span><div class="gross-sub">{% if r.paid_gross is not none %}<span class="paid-gross">Paid <span id="gross-paid-{{ loop.index }}">{{ money(r.paid_gross).replace('.00','') }}</span></span> · <span class="left-gross">Left <span id="gross-left-{{ loop.index }}">{{ money(r.remaining_gross).replace('.00','') }}</span></span>{% else %}&nbsp;{% endif %}</div><div class="gross-sub">{% if r.advance_total %}<span style="color:#f59e0b" title="Prepaid already paid in this period">Prepaid -{{ money(r.advance_total).replace('.00','') }}</span> · <span class="net-pay">Net {{ '—' if r.net_pay is none else money(r.net_pay).replace('.00','') }}</span>{% else %}&nbsp;{% endif %}</div></td>
           <td class="num" style="white-space:nowrap">{{ '—' if r.billing is none else (r.billing_label or money(r.billing)) }}{% if r.billing_night is not none and r.billing is not none and r.billing_night != r.billing %} <span class="small muted" title="Night rate (7PM-7AM days)">/ {{ money(r.billing_night) }}N</span>{% endif %}</td>
           <td class="num">{{ '—' if r.billing_gross is none else money(r.billing_gross) }}</td>
           <td id="paid-summary-{{ loop.index }}" style="white-space:nowrap">{% if ps and ps.worked > 0 %}{% if ps.paid == ps.worked %}<span class="badge ok">Paid</span> <span class="small muted">{{ ps.paid }}/{{ ps.worked }}</span>{% elif ps.paid > 0 %}<span class="small">{{ ps.paid }}/{{ ps.worked }}</span>{% else %}<span class="small muted">0/{{ ps.worked }}</span>{% endif %}{% else %}<span class="small muted">—</span>{% endif %}</td>
@@ -264,7 +269,7 @@
           <td class="num" id="total-ot">{{ fmt_hours(unpaid_total_ot) }}</td>
           <td class="num" id="total-hours">{{ fmt_hours(unpaid_total_hours) }}</td>
           <td></td>
-          <td class="num" id="total-gross-pay">{{ money(unpaid_total) }}</td>
+          <td class="num gross-cell" id="total-gross-pay"><span id="total-gross-total">{{ money(paid_summary.total_gross) }}</span><div class="gross-sub"><span class="paid-gross">Paid <span id="total-gross-paid">{{ money(paid_summary.paid_gross).replace('.00','') }}</span></span> · <span class="left-gross">Left <span id="total-gross-left">{{ money(paid_summary.unpaid_gross).replace('.00','') }}</span></span></div><div class="gross-sub">&nbsp;</div></td>
           <td></td>
           <td class="num">{{ money(result.totals.total_billing_gross) }}</td>
           <td></td>
@@ -484,6 +489,10 @@ function moneyFmt(v){
   var s = Math.abs(v).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   return (neg ? '-$' : '$') + s;
 }
+function moneyShort(v){
+  if(v === null || v === undefined) return '—';
+  return moneyFmt(v).replace(/\.00$/, '');
+}
 function hoursFmt(v){
   if(v === null || v === undefined) return '—';
   var s = Number(v).toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
@@ -516,12 +525,15 @@ document.addEventListener('submit', function(ev){
       cell.innerHTML = paidFormHtml(form.action, emp, day, empIdx, 'Mark paid');
     }
     if(summary) summary.innerHTML = paidSummaryHtml(d.paid_count, d.worked);
-    // Gross Pay shows what is still owed, so a toggle moves it too:
-    // the employee's Gross Pay cell (here and in the Hours per Day
-    // table), the top Gross Pay stat, and the PAYROLL TOTAL row.
+    // Gross Pay shows total + Paid/Left together, so a toggle
+    // moves the split (total stays): the employee's Paid/Left
+    // subline, the top Gross Pay card, and the PAYROLL TOTAL row.
+    // The Hours per Day gross cell still shows what is owed.
     if(empIdx){
-      var grossCell = document.getElementById('gross-' + empIdx);
-      if(grossCell) grossCell.textContent = moneyFmt(d.unpaid_gross);
+      var grossPaid = document.getElementById('gross-paid-' + empIdx);
+      if(grossPaid) grossPaid.textContent = moneyShort(d.employee_paid_gross);
+      var grossLeft = document.getElementById('gross-left-' + empIdx);
+      if(grossLeft) grossLeft.textContent = moneyShort(d.unpaid_gross);
       var hoursGrossCell = document.getElementById('hours-gross-' + empIdx);
       if(hoursGrossCell) hoursGrossCell.textContent = moneyFmt(d.unpaid_gross);
       // Regular / Overtime / Total show the unpaid hours too.
@@ -538,10 +550,20 @@ document.addEventListener('submit', function(ev){
       var row = summary ? summary.closest('tr') : null;
       if(row) row.setAttribute('data-paid', String(d.paid_count));
     }
-    var statGross = document.getElementById('stat-gross-pay');
-    if(statGross) statGross.textContent = moneyFmt(d.unpaid_total);
-    var totalGross = document.getElementById('total-gross-pay');
-    if(totalGross) totalGross.textContent = moneyFmt(d.unpaid_total);
+    if(d.paid_summary){
+      var statGross = document.getElementById('stat-gross-pay');
+      if(statGross) statGross.textContent = moneyFmt(d.paid_summary.total_gross);
+      var statPaid = document.getElementById('stat-gross-paid');
+      if(statPaid) statPaid.textContent = moneyFmt(d.paid_summary.paid_gross);
+      var statRemaining = document.getElementById('stat-gross-remaining');
+      if(statRemaining) statRemaining.textContent = moneyFmt(d.paid_summary.unpaid_gross);
+      var totalGross = document.getElementById('total-gross-total');
+      if(totalGross) totalGross.textContent = moneyFmt(d.paid_summary.total_gross);
+      var totalPaid = document.getElementById('total-gross-paid');
+      if(totalPaid) totalPaid.textContent = moneyShort(d.paid_summary.paid_gross);
+      var totalLeft = document.getElementById('total-gross-left');
+      if(totalLeft) totalLeft.textContent = moneyShort(d.paid_summary.unpaid_gross);
+    }
     var statHours = document.getElementById('stat-total-hours');
     if(statHours) statHours.textContent = hoursFmt(d.unpaid_total_hours);
     var statReg = document.getElementById('stat-regular');
