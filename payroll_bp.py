@@ -365,6 +365,20 @@ def _unpaid_summary(result, paid_dates):
     }
 
 
+def _paid_remaining(total_gross, unpaid_days_gross, prepaid):
+    """(Paid, Remaining, excess_prepaid) for one row.
+
+    Paid = paid-marked days' Gross + prepaid, capped at period
+    Gross (user 2026-12-22: pressing Paid pays the Remaining
+    amount, so prepaid must not double-count past Gross).
+    Remaining = Gross - Paid, never negative. Prepaid beyond
+    the unpaid-days Gross is excess, flagged in Issues."""
+    paid_days = total_gross - unpaid_days_gross
+    paid = min(total_gross, paid_days + prepaid)
+    excess = max(0.0, prepaid - unpaid_days_gross)
+    return round(paid, 2), round(total_gross - paid, 2), round(excess, 2)
+
+
 def _paid_unpaid_summary(rows):
     """Paid vs unpaid employee split for the company page summary
     line. One count per row (a person in two combined companies
@@ -376,8 +390,8 @@ def _paid_unpaid_summary(rows):
     is also reported separately. Rows with no worked days are
     neither. Money combines Paid + Prepaid (user 2026-12-22):
     paid_gross = Gross Pay of the paid-marked days + prepaid
-    advances in the period; unpaid_gross = Remaining = period
-    Gross Pay - paid_gross (negative when prepaid overpays).
+    advances, capped per row at period Gross Pay (no double
+    count); unpaid_gross = Remaining = Gross - Paid (>= 0).
     paid_days_gross keeps the paid-marked-days part on its own
     (Undo All confirm). The two combined figures add up to the
     period Gross Pay. No-rate rows count as employees but add
@@ -411,8 +425,10 @@ def _paid_unpaid_summary(rows):
             prepaid = r.get("advance_total") or 0.0
             paid_days_gross += total_gross - owed
             prepaid_total += prepaid
-            paid_gross += (total_gross - owed) + prepaid
-            unpaid_gross += owed - prepaid
+            _paid, _rem, _excess = _paid_remaining(
+                total_gross, owed, prepaid)
+            paid_gross += _paid
+            unpaid_gross += _rem
     return {
         "paid_employees": paid_employees,
         "unpaid_employees": unpaid_employees,
@@ -1882,8 +1898,8 @@ def _issues_for(included, rows, start, end):
     included companies (primary + Combine-with), shown as a
     warning card on the company page (user 2026-12-22, replacing
     the removed Rate Variance card: show problems the same way).
-    Checks: hours with no rate, a day over 16h, negative
-    Remaining (prepaid overpaid), duplicate same-day entries,
+    Checks: hours with no rate, a day over 16h, excess prepaid
+    (more than the unpaid-days Gross), duplicate entries,
     clock-out at/before clock-in with no overnight date, and
     future-dated entries. Missing clock times are NOT flagged
     (manual/sheet entries legitimately have none)."""
@@ -1898,13 +1914,13 @@ def _issues_for(included, rows, start, end):
                 "No rate",
                 f"{_fmt_hours(r['total_hours'])}h in period, "
                 "pay/billing blank — add a rate under Rates")
-        rem = r.get("remaining_gross")
-        if rem is not None and rem < -0.005:
+        excess = r.get("excess_prepaid")
+        if excess is not None and excess > 0.005:
             add(r["employee"], r.get("company_name") or "", "",
-                "Negative Remaining",
-                f"Remaining {_money(rem)} — prepaid "
-                f"{_money(r.get('advance_total') or 0)} is more than "
-                "what is left to pay")
+                "Excess prepaid",
+                f"Prepaid {_money(r.get('advance_total') or 0)} is "
+                f"{_money(excess)} more than the unpaid Gross Pay "
+                "left to pay")
     today = datetime.now(ZoneInfo("America/Phoenix")).date().isoformat()
     for co in included:
         entries = resolve_aliases(
@@ -2032,16 +2048,18 @@ def _company_page_data(co, start, end):
         # Paid / Remaining split of the period Gross Pay, shown
         # together in the Gross Pay cell (total on top). Paid and
         # Prepaid are combined (user 2026-12-22): Paid = paid-
-        # marked days + prepaid advances; Remaining = Gross - Paid
-        # (negative when prepaid overpays). u_gross stays the
-        # unpaid-days figure for the Hours per Day table.
+        # marked days + prepaid, capped at Gross so pressing Paid
+        # (paying the Remaining) never double-counts prepaid;
+        # Remaining = Gross - Paid >= 0, excess prepaid flagged
+        # in Issues. u_gross stays the unpaid-days figure.
         _prepaid = r.get("advance_total") or 0.0
-        r["remaining_gross"] = (None if r["u_gross"] is None
-                                else round(r["u_gross"] - _prepaid, 2))
-        r["paid_gross"] = (None if r.get("gross_pay") is None
-                           or r["u_gross"] is None
-                           else round(r["gross_pay"] - r["u_gross"]
-                                      + _prepaid, 2))
+        if r.get("gross_pay") is None or r["u_gross"] is None:
+            r["paid_gross"] = r["remaining_gross"] = None
+            r["excess_prepaid"] = None
+        else:
+            (r["paid_gross"], r["remaining_gross"],
+             r["excess_prepaid"]) = _paid_remaining(
+                 r["gross_pay"], r["u_gross"], _prepaid)
     return {"result": result, "unpaid": unpaid, "paid_dates": paid_dates}
 
 
@@ -2250,6 +2268,15 @@ def toggle_paid(company):
         _u["total_ot"] = round(_u["total_ot"] + _cu["total_ot"], 2)
         _u["total_hours"] = round(_u["total_hours"] + _cu["total_hours"], 2)
     if request.headers.get("X-Requested-With") == "fetch":
+        _emp_gross = next((r.get("gross_pay") for r in _result["rows"]
+                           if r["employee"] == employee), None)
+        _emp_prepaid = sum(float(a.get("amount") or 0)
+                           for a in _advances_for(co["name"], employee,
+                                                  start, end))
+        _emp_paid = _emp_remaining = None
+        if _emp_gross is not None and _u["gross"].get(employee) is not None:
+            _emp_paid, _emp_remaining, _ = _paid_remaining(
+                _emp_gross, _u["gross"][employee], _emp_prepaid)
         _summary_rows = []
         for _c in _page_companies(co):
             _summary_rows.extend(
@@ -2262,25 +2289,12 @@ def toggle_paid(company):
             "paid_count": len(paid_dates),
             "worked": len(worked_dates),
             "unpaid_gross": _u["gross"].get(employee),
-            "employee_remaining_gross": (
-                None if _u["gross"].get(employee) is None else round(
-                    _u["gross"][employee]
-                    - sum(float(a.get("amount") or 0)
-                          for a in _advances_for(co["name"], employee,
-                                                 start, end)), 2)),
+            "employee_remaining_gross": _emp_remaining,
             "total_gross": next(
                 (r.get("gross_pay") for r in _result["rows"]
                  if r["employee"] == employee), None),
-            # Paid includes prepaid advances (combined display).
-            "employee_paid_gross": (
-                None if _u["gross"].get(employee) is None else round(
-                    (next((r.get("gross_pay") or 0
-                           for r in _result["rows"]
-                           if r["employee"] == employee), 0)
-                     - _u["gross"][employee]
-                     + sum(float(a.get("amount") or 0)
-                           for a in _advances_for(co["name"], employee,
-                                                  start, end))), 2)),
+            # Paid includes prepaid, capped at Gross.
+            "employee_paid_gross": _emp_paid,
             "unpaid_total": _u["gross_total"],
             "unpaid_reg": _u["reg"].get(employee),
             "unpaid_ot": _u["ot"].get(employee),
