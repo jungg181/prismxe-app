@@ -65,6 +65,11 @@ DB_PATH = os.path.join(BASE_DIR, "data_payroll.json")
 # so the 1-minute cron sees the flag, syncs the tracker Job Names
 # and removes it.
 FLAG_PATH = os.path.join(BASE_DIR, ".job_names_sync_requested")
+# "Backup now" also drops this flag — the app has no Google auth, so
+# XE's 1-minute cron sees it, pulls the backup ZIP from the server and
+# uploads JSON+CSV to the user's Google Drive folder (PrismXE Data /
+# PrismXE_Backups/YYYY/MM), then removes the flag.
+BACKUP_FLAG_PATH = os.path.join(BASE_DIR, ".payroll_backup_requested")
 COLLECTIONS = ["companies", "rates", "entries", "expenses", "settings",
                "aliases", "variances", "jobsites", "jobsite_costs",
                "invoices", "payroll_review_tokens", "payroll_corrections",
@@ -1368,6 +1373,21 @@ def _record_backup():
     return ts
 
 
+def _request_drive_backup(start, end):
+    """Queue a Google Drive upload: XE's cron picks up this flag,
+    pulls the backup and files it into Drive. Never raises — the
+    download still works if the flag write fails."""
+    try:
+        with open(BACKUP_FLAG_PATH, "w") as f:
+            f.write(json.dumps({
+                "requested_at": datetime.now(PHOENIX).isoformat(
+                    timespec="seconds"),
+                "from": start.isoformat(), "to": end.isoformat(),
+            }))
+    except Exception as e:  # noqa: BLE001
+        print(f"payroll drive backup flag failed: {e}", flush=True)
+
+
 @bp.get("/backup.json")
 def backup_json():
     ts = datetime.now(PHOENIX).strftime("%Y-%m-%d_%H%M")
@@ -1391,8 +1411,9 @@ def backup_csv():
 
 @bp.get("/backup.zip")
 def backup_zip():
-    """Backup now: JSON (restore) + CSV (summary) in one download.
-    Also POSTs to the Drive Apps Script webhook when configured."""
+    """Backup now: JSON (restore) + CSV (summary) in one download,
+    plus a flag queuing the Google Drive upload (XE cron). Also POSTs
+    to the Drive Apps Script webhook when configured."""
     start, end = _period_args()
     now = datetime.now(PHOENIX)
     ts = now.strftime("%Y-%m-%d_%H%M")
@@ -1406,6 +1427,7 @@ def backup_zip():
         z.writestr(f"PrismXE_Backups/{now.year}/{now.month:02d}/"
                    f"payroll_{start.isoformat()}.csv", csv_text)
     _record_backup()
+    _request_drive_backup(start, end)
     if PAYROLL_BACKUP_URL:
         try:
             req = urllib.request.Request(
