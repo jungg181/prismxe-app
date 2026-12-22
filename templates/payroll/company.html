@@ -25,7 +25,7 @@
       {% for c in companies %}{% if c.slug != company.slug %}
       <label style="display:inline-flex;align-items:center;gap:6px;font-size:14px;white-space:nowrap"><input type="checkbox" name="combine" value="{{ c.slug }}"{% if c.slug in combine_slugs %} checked{% endif %} class="combine-box" onchange="syncCombineAll()" style="width:auto;height:18px;margin:0;flex:none"> {{ c.name }}</label>
       {% endif %}{% endfor %}
-      <label style="display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600;margin-left:auto;white-space:nowrap"><input type="checkbox" id="combine-all" onchange="toggleCombineAll(this)" style="width:auto;height:18px;margin:0;flex:none"> Select All</label>
+      <label style="display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600;white-space:nowrap"><input type="checkbox" id="combine-all" onchange="toggleCombineAll(this)" style="width:auto;height:18px;margin:0;flex:none"> Select All</label>
     </div>
     <script>
     function syncCombineAll(){var b=document.querySelectorAll('.combine-box'),a=document.getElementById('combine-all');if(!a||!b.length)return;var n=0;b.forEach(function(x){if(x.checked)n++});a.checked=(n===b.length);a.indeterminate=(n>0&&n<b.length);}
