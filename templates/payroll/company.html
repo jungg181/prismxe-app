@@ -51,10 +51,10 @@
 
 {% if result.rows %}
 <div class="stat-row">
-  <div class="stat"><div class="k">Total Hours</div><div class="v" id="stat-total-hours">{{ fmt_hours(unpaid_total_hours) }}</div><div class="stat-sub">&nbsp;</div><div class="stat-sub">&nbsp;</div></div>
-  <div class="stat"><div class="k">Regular</div><div class="v" id="stat-regular">{{ fmt_hours(unpaid_total_reg) }}</div><div class="stat-sub">&nbsp;</div><div class="stat-sub">&nbsp;</div></div>
-  <div class="stat"><div class="k">Overtime</div><div class="v" id="stat-overtime">{{ fmt_hours(unpaid_total_ot) }}</div><div class="stat-sub">&nbsp;</div><div class="stat-sub">&nbsp;</div></div>
-  <div class="stat"><div class="k">Gross Pay</div><div class="money-stack stat-stack"><span class="money-label">Gross</span><span class="money-amount stat-gross-amount" id="stat-gross-pay">{{ money(paid_summary.total_gross) }}</span><span class="money-label paid-gross">Paid</span><span class="money-amount paid-gross" id="stat-gross-paid">{{ money(paid_summary.paid_gross) }}</span><span class="money-label remaining">Remaining</span><span class="money-amount remaining" id="stat-gross-remaining">{{ money(paid_summary.unpaid_gross) }}</span></div></div>
+  <div class="stat stat-total"><div class="k">Total Hours</div><div class="v" id="stat-total-hours">{{ fmt_hours(unpaid_total_hours) }}</div><div class="stat-sub">&nbsp;</div><div class="stat-sub">&nbsp;</div></div>
+  <div class="stat stat-regular"><div class="k">Regular</div><div class="v" id="stat-regular">{{ fmt_hours(unpaid_total_reg) }}</div><div class="stat-sub">&nbsp;</div><div class="stat-sub">&nbsp;</div></div>
+  <div class="stat stat-overtime"><div class="k">Overtime</div><div class="v" id="stat-overtime">{{ fmt_hours(unpaid_total_ot) }}</div><div class="stat-sub">&nbsp;</div><div class="stat-sub">&nbsp;</div></div>
+  <div class="stat stat-gross"><div class="k">Gross Pay</div><div class="money-stack stat-stack"><span class="money-label">Gross</span><span class="money-amount stat-gross-amount" id="stat-gross-pay">{{ money(paid_summary.total_gross) }}</span><span class="money-label paid-gross">Paid</span><span class="money-amount paid-gross" id="stat-gross-paid">{{ money(paid_summary.paid_gross) }}</span><span class="money-label remaining">Remaining</span><span class="money-amount remaining" id="stat-gross-remaining">{{ money(paid_summary.unpaid_gross) }}</span></div></div>
   <div class="stat billing-stat"><div class="k">Billing</div><div class="v"><span class="billing-mask">******</span><span class="billing-real" style="display:none">{{ money(result.totals.total_billing_gross) }}</span></div><div class="stat-sub">&nbsp;</div><div class="stat-sub">&nbsp;</div></div>
 </div>
 
@@ -175,6 +175,24 @@
        every amount right-aligned so decimals line up. Three lines
        always three lines (Gross/Paid/Remaining); Paid combines
        paid-marked days + prepaid advances (2026-12-22). */
+    /* Stat cards: centered titles, big centered numbers, one
+       accent color per card (top bar + title dot + soft tint).
+       Grid stretch keeps every card the same height. */
+    .stat-row .stat{--accent:#1abb9c;--accent-ink:#2dd4b8;position:relative;overflow:hidden;text-align:center;padding:18px 14px 14px;border-radius:10px;box-shadow:var(--shadow-card);background:linear-gradient(165deg,color-mix(in srgb,var(--accent) 16%,var(--bg-surface-secondary)),var(--bg-surface-secondary) 58%)}
+    .stat-row .stat::before{content:"";position:absolute;top:0;left:0;right:0;height:3px;background:linear-gradient(90deg,transparent,var(--accent),transparent)}
+    .stat-row .stat-regular{--accent:#2f9be8;--accent-ink:#5db9f5}
+    .stat-row .stat-overtime{--accent:#f59f00;--accent-ink:#fbbf24}
+    .stat-row .stat-gross{--accent:#2fb344;--accent-ink:#4ade80}
+    .stat-row .billing-stat{--accent:#e0527a;--accent-ink:#f27ba0}
+    [data-theme="light"] .stat-row .stat{--accent-ink:#0d7a63}
+    [data-theme="light"] .stat-row .stat-regular{--accent-ink:#0b6cb4}
+    [data-theme="light"] .stat-row .stat-overtime{--accent-ink:#b45309}
+    [data-theme="light"] .stat-row .stat-gross{--accent-ink:#15803d}
+    [data-theme="light"] .stat-row .billing-stat{--accent-ink:#be2a55}
+    .stat-row .stat .k{display:flex;align-items:center;justify-content:center;gap:7px;font-size:.8rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--text-muted)}
+    .stat-row .stat .k::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent);flex:none}
+    .stat-row .stat .v{margin-top:8px;font-size:2.15rem;font-weight:800;line-height:1.15;letter-spacing:-.01em;color:var(--accent-ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+    .stat-row .billing-stat .billing-mask{letter-spacing:5px}
     .stat-sub{min-height:1.35em;line-height:1.35;white-space:nowrap;font-size:.85rem;color:var(--text-muted)}
     .money-stack{display:grid;grid-template-columns:76px 118px;grid-auto-rows:20px;column-gap:8px;justify-content:end;align-items:center;white-space:nowrap;line-height:20px}
     .money-stack .money-label{text-align:left;font-size:.85rem;color:var(--text-muted)}
@@ -182,9 +200,12 @@
     .money-stack .gross-amount{font-weight:700}
     .money-stack .paid-gross{color:#4ade80}
     .money-stack .left-gross,.money-stack .remaining{color:#fbbf24;font-weight:700}
-    .stat-stack{grid-template-columns:82px 132px;grid-auto-rows:26px;justify-content:start}
-    .stat-stack .money-amount{font-size:.92rem}
-    .stat-stack .stat-gross-amount{font-size:1.25rem;font-weight:600;line-height:1.2}
+    .stat-stack{grid-template-columns:84px 140px;grid-auto-rows:30px;justify-content:center;margin-top:6px}
+    .stat-stack .money-label{font-size:.88rem;font-weight:600}
+    .stat-stack .money-amount{font-size:1.05rem;font-weight:700}
+    .stat-stack .stat-gross-amount{font-size:1.55rem;font-weight:800;line-height:1.15;color:var(--accent-ink,#4ade80)}
+    [data-theme="light"] .stat-stack .paid-gross{color:#15803d}
+    [data-theme="light"] .stat-stack .remaining{color:#b45309}
     /* Paid state by color: green filled = paid, amber outline =
        unpaid, amber filled = partly paid. Same fixed width. */
     .paid-btn{width:104px;padding:7px 4px;border-radius:999px;font-weight:700;font-size:.82rem;cursor:pointer;border:2px solid transparent;white-space:nowrap}
