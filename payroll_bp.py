@@ -4786,6 +4786,9 @@ def rates():
                     if "effective_from" in request.form:
                         r["effective_from"] = _effective_from_value(
                             request.form.get("effective_from"))
+                    if "start_date" in request.form:
+                        r["start_date"] = _effective_from_value(
+                            request.form.get("start_date"))
                     save_db()
                     flash(f"Rate updated for {r['name']} ({r['company']}).")
                     break
@@ -4806,9 +4809,11 @@ def rates():
                     "payroll_company_" + str(r.get("id")))
                 ef = request.form.get(
                     "effective_from_" + str(r.get("id")))
+                sd = request.form.get(
+                    "start_date_" + str(r.get("id")))
                 if (sid is None and bid is None and bnight is None
                         and sh is None and po is None and pc is None
-                        and ef is None):
+                        and ef is None and sd is None):
                     continue
                 try:
                     r["staffing"] = float(sid) if sid not in (None, "") else None
@@ -4832,6 +4837,8 @@ def rates():
                     r["payroll_company"] = _payroll_company_value(pc)
                 if ef is not None:
                     r["effective_from"] = _effective_from_value(ef)
+                if sd is not None:
+                    r["start_date"] = _effective_from_value(sd)
                 updated += 1
             if updated:
                 save_db()
@@ -4863,6 +4870,8 @@ def rates():
                         request.form.get("payroll_company")),
                     "effective_from": _effective_from_value(
                         request.form.get("effective_from")),
+                    "start_date": _effective_from_value(
+                        request.form.get("start_date")),
                 })
                 save_db()
                 flash(f"Rate added for {name} ({comp}).")
@@ -4947,6 +4956,9 @@ def company_rates(company):
                     if "effective_from" in request.form:
                         r["effective_from"] = _effective_from_value(
                             request.form.get("effective_from"))
+                    if "start_date" in request.form:
+                        r["start_date"] = _effective_from_value(
+                            request.form.get("start_date"))
                     save_db()
                     flash(f"Rate updated for {r['name']} ({co['name']}).")
                     break
@@ -4969,9 +4981,11 @@ def company_rates(company):
                     "payroll_company_" + str(r.get("id")))
                 ef = request.form.get(
                     "effective_from_" + str(r.get("id")))
+                sd = request.form.get(
+                    "start_date_" + str(r.get("id")))
                 if (sid is None and bid is None and bnight is None
                         and sh is None and po is None and pc is None
-                        and ef is None):
+                        and ef is None and sd is None):
                     continue
                 try:
                     r["staffing"] = float(sid) if sid not in (None, "") else None
@@ -4995,6 +5009,8 @@ def company_rates(company):
                     r["payroll_company"] = _payroll_company_value(pc)
                 if ef is not None:
                     r["effective_from"] = _effective_from_value(ef)
+                if sd is not None:
+                    r["start_date"] = _effective_from_value(sd)
                 updated += 1
             if updated:
                 save_db()
@@ -5025,6 +5041,8 @@ def company_rates(company):
                         request.form.get("payroll_company")),
                     "effective_from": _effective_from_value(
                         request.form.get("effective_from")),
+                    "start_date": _effective_from_value(
+                        request.form.get("start_date")),
                 })
                 save_db()
                 flash(f"Rate added for {name} ({co['name']}).")
