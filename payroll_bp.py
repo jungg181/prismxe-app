@@ -4075,11 +4075,43 @@ def _timesheets_pdf_bytes(co, start, end, result):
 
 
 
+def _daily_detail_for(co, employee, start, end):
+    """Worked-day entries for one employee in a period, oldest
+    first, for the pay stub's daily time detail table. Alias-
+    resolved so an as-entered name lands on the canonical
+    employee; 0h accidental-tap days are left out."""
+    entries = resolve_aliases(
+        [e for e in DB.get("entries", [])
+         if e.get("company") == co["name"]],
+        DB.get("aliases", []), co["name"])
+    out = []
+    for e in entries:
+        day = e.get("date") or ""
+        if ((e.get("employee") or "") != employee
+                or not (start.isoformat() <= day <= end.isoformat())):
+            continue
+        try:
+            hours = float(e.get("payroll_hours") or 0)
+        except (TypeError, ValueError):
+            hours = 0.0
+        if hours <= 0:
+            continue
+        out.append(e)
+    out.sort(key=lambda e: (
+        e.get("date") or "",
+        _clock_minutes(e.get("clock_in") or "") is None,
+        _clock_minutes(e.get("clock_in") or "") or 0,
+        e.get("id") or ""))
+    return out
+
+
 def _pay_stub_pdf_bytes(co, start, end, rows):
-    """Employee pay stub PDF (Letter portrait, one page per
-    employee): what the worker earned this period and what they
-    take home after advances already paid. Worker pay only --
-    billing (client charge) rates never appear here."""
+    """Employee pay stub PDF (Letter portrait, one stub per
+    employee): summary (hours, worker rates, Gross Pay, advances,
+    NET PAY) on top, then a daily time detail table (date, clock
+    in/out, meal, hours) that flows to page 2 when the period has
+    many worked days. Worker pay only -- billing (client charge)
+    rates never appear here."""
     from fpdf import FPDF
 
     LEFT, RIGHT, TOP = 15.0, 200.9, 14.0
@@ -4124,6 +4156,42 @@ def _pay_stub_pdf_bytes(co, start, end, rows):
                      align="L" if i == 0 else "R")
             x += w
         return y + h
+
+    # Daily detail: Date | Clock In | Clock Out | Meal | Hours
+    DCOLS = [42.0, 38.0, 42.0, 28.0, W - 42.0 - 38.0 - 42.0 - 28.0]
+    DALIGN = ["L", "C", "C", "C", "R"]
+    PAGE_BOTTOM = 268.0
+
+    def drow(y, vals, bold=False, fill=None, size=9.5, h=7.0):
+        x = LEFT
+        pdf.set_text_color(0, 0, 0)
+        for i, (w, v) in enumerate(zip(DCOLS, vals)):
+            if fill:
+                pdf.set_fill_color(*fill)
+                pdf.rect(x, y, w, h, style="F")
+            pdf.rect(x, y, w, h)
+            txt = _pdf_text(v)
+            # Auto-adjust: shrink the font until the text fits its
+            # cell (floor 7pt), then truncate cleanly -- never
+            # overlap the neighbouring column.
+            fs = size
+            pdf.set_font("helvetica", "B" if bold else "", fs)
+            while txt and fs > 7 and \
+                    pdf.get_string_width(txt) > w - 3:
+                fs -= 0.5
+                pdf.set_font("helvetica", "B" if bold else "", fs)
+            while txt and pdf.get_string_width(txt) > w - 3:
+                txt = txt[:-4].rstrip() + "..." if len(txt) > 4 else ""
+            pdf.set_xy(x + 1.5, y)
+            pdf.cell(w - 3, h, txt, align=DALIGN[i])
+            x += w
+        return y + h
+
+    def clock_txt(value):
+        txt = _norm_clock(str(value or "").strip())
+        if "T" in txt:  # legacy ISO datetime: keep the time part
+            txt = txt.split("T", 1)[1][:5]
+        return txt or "-"
 
     for r in rows:
         pdf.add_page()
@@ -4216,7 +4284,88 @@ def _pay_stub_pdf_bytes(co, start, end, rows):
             pdf.set_text_color(*MUTED)
             pdf.cell(W, 5, "Rate not set yet - pay amount to be "
                            "confirmed.")
-        y += 14
+            y += 5
+
+        # ---- Daily time detail ----
+        def detail_header(y, continued=False):
+            pdf.set_xy(LEFT, y)
+            pdf.set_font("helvetica", "B", 11)
+            pdf.set_text_color(0, 0, 0)
+            pdf.cell(W, 6, "Daily Time Detail"
+                     + (" (continued)" if continued else ""))
+            y += 7
+            return drow(y, ["Date", "Clock In", "Clock Out",
+                            "Meal", "Hours"],
+                        bold=True, fill=HDR_FILL, size=10)
+
+        def new_detail_page():
+            pdf.add_page()
+            yy = TOP
+            pdf.set_xy(LEFT, yy)
+            pdf.set_font("helvetica", "B", 13)
+            pdf.set_text_color(0, 0, 0)
+            pdf.cell(W, 7, _pdf_text(r["employee"]))
+            yy += 8
+            pdf.set_xy(LEFT, yy)
+            pdf.set_font("helvetica", "", 9.5)
+            pdf.set_text_color(*MUTED)
+            pdf.cell(W, 5, _pdf_text(
+                f"{co['name']}  |  Pay Period: "
+                f"{mdy(start)} - {mdy(end)}"))
+            return detail_header(yy + 9, continued=True)
+
+        y += 10
+        if y + 7 + 7 + 7 > PAGE_BOTTOM:
+            y = new_detail_page()
+        else:
+            y = detail_header(y)
+        detail = _daily_detail_for(co, r["employee"], start, end)
+        detail_total = 0.0
+        if not detail:
+            if y + 7 > PAGE_BOTTOM:
+                y = new_detail_page()
+            y = drow(y, ["No daily time entries in this period.",
+                         "", "", "", ""])
+        for e in detail:
+            if y + 7 > PAGE_BOTTOM:
+                y = new_detail_page()
+            day = _parse_date(e.get("date"), None)
+            date_txt = (f"{day.strftime('%a')} {mdy(day)}"
+                        if day else str(e.get("date") or ""))
+            out_txt = clock_txt(e.get("clock_out"))
+            out_day = _parse_date(e.get("clock_out_date"), None)
+            if out_day is not None and day is not None \
+                    and out_day != day:
+                if (out_day - day).days == 1:
+                    out_txt += " (+1d)"
+                else:
+                    out_txt += f" ({out_day.strftime('%m/%d')})"
+            try:
+                e_hours = float(e.get("payroll_hours") or 0)
+            except (TypeError, ValueError):
+                e_hours = 0.0
+            detail_total += e_hours
+            meal_txt = "-"
+            try:
+                gross_h = float(e.get("gross_hours"))
+            except (TypeError, ValueError):
+                gross_h = None
+            if gross_h is not None and gross_h - e_hours > 0.005:
+                meal_txt = f"{hrs(round(gross_h - e_hours, 2))}h"
+            elif e.get("meal_break"):
+                meal_txt = "1h"
+            y = drow(y, [date_txt, clock_txt(e.get("clock_in")),
+                         out_txt, meal_txt, hrs(e_hours)])
+        if y + 7 > PAGE_BOTTOM:
+            y = new_detail_page()
+        y = drow(y, ["Total", "", "", "",
+                     hrs(round(detail_total, 2))],
+                 bold=True, fill=HDR_FILL, size=10)
+
+        y += 10
+        if y + 5 > PAGE_BOTTOM:
+            pdf.add_page()
+            y = TOP
         pdf.set_xy(LEFT, y)
         pdf.set_font("helvetica", "", 9)
         pdf.set_text_color(*MUTED)
