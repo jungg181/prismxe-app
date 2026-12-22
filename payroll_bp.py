@@ -4882,7 +4882,7 @@ def rates():
                     effective_from=eff))
                 save_db()
                 flash(f"Rate change added for {src['name']} "
-                      f"from {eff} — edit the new row, then Save all.")
+                      f"from {eff} — edit the new row, then Save.")
             else:
                 flash("Pick a From date for the rate change.")
         elif action == "delete":
@@ -4892,7 +4892,10 @@ def rates():
             if len(DB["rates"]) < before:
                 save_db()
                 flash("Rate removed.")
-        return redirect(url_for(".rates"))
+        # Stay on the employee who was being edited (picker page).
+        back = (request.form.get("return_employee") or "").strip()
+        return redirect(url_for(".rates", employee=back) if back
+                        else url_for(".rates"))
     grouped = {}
     for r in _annotated_rates(sorted(
             DB["rates"],
@@ -5040,7 +5043,7 @@ def company_rates(company):
                     effective_from=eff))
                 save_db()
                 flash(f"Rate change added for {src['name']} "
-                      f"from {eff} — edit the new row, then Save all.")
+                      f"from {eff} — edit the new row, then Save.")
             else:
                 flash("Pick a From date for the rate change.")
         elif action == "delete":
@@ -5052,7 +5055,12 @@ def company_rates(company):
             if len(DB["rates"]) < before:
                 save_db()
                 flash("Rate removed.")
-        return redirect(url_for(".company_rates", company=co["slug"]))
+        # Stay on the employee who was being edited (picker page).
+        back = (request.form.get("return_employee") or "").strip()
+        return redirect(url_for(".company_rates", company=co["slug"],
+                                employee=back) if back
+                        else url_for(".company_rates",
+                                     company=co["slug"]))
     rows = _annotated_rates(sorted(
         (r for r in DB["rates"] if r.get("company") == co["name"]),
         key=lambda x: ((x.get("name") or "").lower(),
