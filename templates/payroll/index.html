@@ -45,7 +45,7 @@ details.accordion summary{cursor:pointer;font-weight:600}
   <button class="btn secondary small" type="button" onclick="openModal('restore-modal')">📥 Restore</button>
   <span class="small muted">Last backup: {{ last_backup_at[:16].replace('T', ' ') if last_backup_at else 'never' }}</span>
   <span class="spacer"></span>
-  <span class="small muted">{% if drive_backup_configured %}Google Drive backup: on{% else %}Google Drive backup: not connected — Backup now downloads JSON + CSV{% endif %}</span>
+  <span class="small muted">Google Drive backup: Backup now queues an upload to Drive (PrismXE Data / PrismXE_Backups) and downloads JSON + CSV</span>
 </div>
 
 <div class="card">
