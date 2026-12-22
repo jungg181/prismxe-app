@@ -392,6 +392,7 @@ def _paid_unpaid_summary(rows):
         "partial_employees": partial_employees,
         "paid_gross": round(paid_gross, 2),
         "unpaid_gross": round(unpaid_gross, 2),
+        "total_gross": round(paid_gross + unpaid_gross, 2),
     }
 
 
@@ -1912,6 +1913,12 @@ def _company_page_data(co, start, end):
         r["u_ot"] = unpaid["ot"].get(emp, 0)
         r["u_hours"] = unpaid["hours"].get(emp, 0)
         r["u_gross"] = unpaid["gross"].get(emp)
+        # Paid / remaining split of the period Gross Pay, shown
+        # together in the Gross Pay cell (total on top).
+        r["remaining_gross"] = r["u_gross"]
+        r["paid_gross"] = (None if r.get("gross_pay") is None
+                           or r["u_gross"] is None
+                           else round(r["gross_pay"] - r["u_gross"], 2))
     return {"result": result, "unpaid": unpaid, "paid_dates": paid_dates}
 
 
@@ -2092,6 +2099,15 @@ def toggle_paid(company):
             "paid_count": len(paid_dates),
             "worked": len(worked_dates),
             "unpaid_gross": _u["gross"].get(employee),
+            "total_gross": next(
+                (r.get("gross_pay") for r in _result["rows"]
+                 if r["employee"] == employee), None),
+            "employee_paid_gross": (
+                None if _u["gross"].get(employee) is None else round(
+                    (next((r.get("gross_pay") or 0
+                           for r in _result["rows"]
+                           if r["employee"] == employee), 0)
+                     - _u["gross"][employee]), 2)),
             "unpaid_total": _u["gross_total"],
             "unpaid_reg": _u["reg"].get(employee),
             "unpaid_ot": _u["ot"].get(employee),
