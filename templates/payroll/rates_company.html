@@ -18,6 +18,31 @@
   <option value="Supervisor"></option>
 </datalist>
 
+
+<div class="btn-row" style="margin:0 0 12px;align-items:center;gap:8px">
+  <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+    <input type="checkbox" id="hide-inactive" checked style="width:auto;height:18px">
+    Hide inactive employees
+  </label>
+  <span class="muted small" id="inactive-count"></span>
+</div>
+<script>
+(function(){
+  var box = document.getElementById('hide-inactive');
+  var label = document.getElementById('inactive-count');
+  function apply(){
+    var rows = document.querySelectorAll('tr.inactive-row');
+    rows.forEach(function(r){ r.style.display = box.checked ? 'none' : ''; });
+    label.textContent = rows.length
+      ? (box.checked ? rows.length + ' inactive hidden'
+                     : rows.length + ' inactive shown')
+      : '';
+  }
+  box.addEventListener('change', apply);
+  document.addEventListener('DOMContentLoaded', apply);
+})();
+</script>
+
 <div class="card">
   <form id="save-all" method="post" action="{{ url_for('.company_rates', company=company.slug) }}">
     <input type="hidden" name="action" value="update_all">
@@ -32,7 +57,7 @@
       <thead><tr><th>Employee</th><th>Shift</th><th>Position</th><th>Payroll Company</th><th class="num">Staffing Rate</th><th class="num">Billing (Day)</th><th class="num">Billing (Night)</th><th></th></tr></thead>
       <tbody>
         {% for r in rates %}
-        <tr>
+        <tr{% if not r.active %} class="inactive-row" style="display:none"{% endif %}>
           <td><a href="{{ url_for('.employee_page', company=company.slug, name=r.name) }}">{{ r.name }}</a></td>
           <td><input name="shift_{{ r.id }}" form="save-all" type="text" list="shift-list" value="{{ r.shift or '' }}" aria-label="Shift for {{ r.name }}" style="width:100%"></td>
           <td><input name="position_{{ r.id }}" form="save-all" type="text" list="position-list" value="{{ r.position or '' }}" aria-label="Position for {{ r.name }}" style="width:100%"></td>
@@ -68,8 +93,8 @@
       <colgroup><col style="width:300px"><col style="width:110px"><col style="width:180px"><col style="width:180px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:150px"></colgroup>
       <thead><tr><th>Employee</th><th>Shift</th><th>Position</th><th>Payroll Company</th><th class="num">Staffing Rate</th><th class="num">Billing (Day)</th><th class="num">Billing (Night)</th><th></th></tr></thead>
       <tbody>
-        {% for name in missing %}
-        <tr>
+        {% for m in missing %}{% set name = m.name %}
+        <tr{% if not m.active %} class="inactive-row" style="display:none"{% endif %}>
           <td>{{ name }}</td>
           <td><input name="shift" form="add-{{ loop.index }}" type="text" list="shift-list" aria-label="Shift for {{ name }}" style="width:100%"></td>
           <td><input name="position" form="add-{{ loop.index }}" type="text" list="position-list" aria-label="Position for {{ name }}" style="width:100%"></td>
