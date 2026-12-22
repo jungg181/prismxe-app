@@ -41,6 +41,7 @@ import re
 import secrets
 import urllib.request
 import uuid
+import zipfile
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -73,6 +74,11 @@ COLLECTIONS = ["companies", "rates", "entries", "expenses", "settings",
 # payroll emails used (sender info@prismxe.com) — the URL lives in
 # CM_SHEETS_URL; there is no separate payroll Apps Script project.
 PAYROLL_SHEETS_URL = os.environ.get("CM_SHEETS_URL", "")
+# Optional Google Drive backup webhook (Apps Script web app URL).
+# The app has no Google OAuth; when this env var is set, "Backup now"
+# also POSTs the backup JSON+CSV there for filing into Drive. When it
+# is not set, backup is download-only and the UI says so.
+PAYROLL_BACKUP_URL = os.environ.get("PAYROLL_BACKUP_URL", "")
 BASE_URL = os.environ.get("BASE_URL", "https://app.prismxe.com")
 
 
@@ -1227,10 +1233,52 @@ def _norm_header(name):
 
 
 # ------------------------------------------------------------------- home
+def _week_segments(start, end):
+    """Split [start, end] at Mon-Sun week boundaries.
+    Returns [(seg_start, seg_end, week_monday), ...]."""
+    segs = []
+    d = start
+    while d <= end:
+        monday = d - timedelta(days=d.weekday())
+        seg_end = min(end, monday + timedelta(days=6))
+        segs.append((d, seg_end, monday))
+        d = seg_end + timedelta(days=1)
+    return segs
+
+
+def _company_period_stats(co, start, end):
+    """Total hours + settled/unpaid badge for one company in a period.
+    Settled = every worked employee-day in the period has a paid
+    marker. Alias-aware so short-name entries match canonical names."""
+    entries = resolve_aliases(
+        [e for e in DB.get("entries", []) if e.get("company") == co["name"]],
+        DB.get("aliases", []), co["name"])
+    total = 0.0
+    worked = set()
+    for e in entries:
+        d = e.get("date") or ""
+        if start.isoformat() <= d <= end.isoformat():
+            hrs = float(e.get("payroll_hours") or 0)
+            total += hrs
+            if hrs > 0:
+                worked.add((e.get("employee") or "", d))
+    paid = {(m.get("employee") or "", m.get("date"))
+            for m in DB.get("paid_markers", [])
+            if m.get("company") == co["name"]}
+    unpaid_days = len(worked - paid)
+    return {
+        "total_hours": round(total, 2),
+        "worked_days": len(worked),
+        "unpaid_days": unpaid_days,
+        "settled": bool(worked) and unpaid_days == 0,
+    }
+
+
 @bp.get("/")
 def index():
     today = datetime.now(PHOENIX).date()
     monday = today - timedelta(days=today.weekday())
+    start, end = _period_args()
     # Company status filter: Active (default) / Inactive / ALL.
     # Companies without an "active" flag count as active.
     status = (request.args.get("status") or "active").strip().lower()
@@ -1243,13 +1291,277 @@ def index():
         companies = [c for c in _all if not c.get("active", True)]
     else:
         companies = list(_all)
+    cards = []
+    for c in companies:
+        card = dict(c)
+        card["stats"] = _company_period_stats(c, start, end)
+        cards.append(card)
+    segments = _week_segments(start, end)
+    # Yellow banner when the period does not align to whole Mon-Sun
+    # weeks (starts mid-week, ends mid-week, or spans a boundary
+    # unevenly) so the OT split is visible before settling.
+    aligned = (start.weekday() == 0 and end.weekday() == 6)
+    presets = {
+        "this_week": (monday, monday + timedelta(days=6)),
+        "last_week": (monday - timedelta(days=7), monday - timedelta(days=1)),
+        "last_2_weeks": (monday - timedelta(days=7),
+                         monday + timedelta(days=6)),
+    }
+    settings = DB.get("settings") or {}
     return render_template(
         "payroll/index.html",
-        companies=companies,
+        companies=cards,
         status=status,
-        default_from=monday.isoformat(),
-        default_to=(monday + timedelta(days=6)).isoformat(),
+        default_from=start.isoformat(),
+        default_to=end.isoformat(),
+        presets={k: (a.isoformat(), b.isoformat())
+                 for k, (a, b) in presets.items()},
+        week_segments=[(a.isoformat(), b.isoformat(), m.isoformat())
+                       for a, b, m in segments],
+        period_aligned=aligned,
+        last_backup_at=settings.get("last_backup_at") or "",
+        drive_backup_configured=bool(PAYROLL_BACKUP_URL),
     )
+
+
+# ------------------------------------------------------------- backup
+def _backup_payload():
+    """Full payroll data for restore: every collection, untouched."""
+    return {
+        "_backup": {
+            "app": "prismxe-payroll",
+            "version": 1,
+            "created_at": datetime.now(PHOENIX).isoformat(timespec="seconds"),
+        },
+        "data": {k: v for k, v in DB.items()},
+    }
+
+
+def _backup_csv(start, end):
+    """Human-readable period summary: one row per company/employee."""
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["Company", "Employee", "Period From", "Period To",
+                "Total Hours", "Regular Hours", "Overtime Hours",
+                "Gross Pay", "Billing"])
+    for co in DB.get("companies", []):
+        result = _payroll_for(co, start, end)
+        for r in result["rows"]:
+            if not r.get("total_hours"):
+                continue
+            w.writerow([co["name"], r["employee"], start.isoformat(),
+                        end.isoformat(), r["total_hours"],
+                        r["reg_hours"], r["ot_hours"],
+                        "" if r.get("gross_pay") is None else r["gross_pay"],
+                        "" if r.get("billing_gross") is None else r["billing_gross"]])
+    return out.getvalue()
+
+
+def _record_backup():
+    ts = datetime.now(PHOENIX).isoformat(timespec="seconds")
+    DB.setdefault("settings", {})["last_backup_at"] = ts
+    save_db()
+    return ts
+
+
+@bp.get("/backup.json")
+def backup_json():
+    ts = datetime.now(PHOENIX).strftime("%Y-%m-%d_%H%M")
+    _record_backup()
+    return Response(
+        json.dumps(_backup_payload(), ensure_ascii=False, indent=2),
+        mimetype="application/json",
+        headers={"Content-Disposition":
+                 f'attachment; filename="backup_{ts}.json"'})
+
+
+@bp.get("/backup.csv")
+def backup_csv():
+    start, end = _period_args()
+    _record_backup()
+    return Response(
+        _backup_csv(start, end), mimetype="text/csv",
+        headers={"Content-Disposition":
+                 f'attachment; filename="payroll_{start.isoformat()}.csv"'})
+
+
+@bp.get("/backup.zip")
+def backup_zip():
+    """Backup now: JSON (restore) + CSV (summary) in one download.
+    Also POSTs to the Drive Apps Script webhook when configured."""
+    start, end = _period_args()
+    now = datetime.now(PHOENIX)
+    ts = now.strftime("%Y-%m-%d_%H%M")
+    payload = _backup_payload()
+    csv_text = _backup_csv(start, end)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(f"PrismXE_Backups/{now.year}/{now.month:02d}/"
+                   f"backup_{ts}.json",
+                   json.dumps(payload, ensure_ascii=False, indent=2))
+        z.writestr(f"PrismXE_Backups/{now.year}/{now.month:02d}/"
+                   f"payroll_{start.isoformat()}.csv", csv_text)
+    _record_backup()
+    if PAYROLL_BACKUP_URL:
+        try:
+            req = urllib.request.Request(
+                PAYROLL_BACKUP_URL,
+                data=json.dumps({
+                    "action": "payroll_backup",
+                    "folder": f"PrismXE_Backups/{now.year}/{now.month:02d}",
+                    "json_name": f"backup_{ts}.json",
+                    "json": payload,
+                    "csv_name": f"payroll_{start.isoformat()}.csv",
+                    "csv": csv_text,
+                }).encode("utf-8"),
+                headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                resp.read()
+        except Exception as e:  # noqa: BLE001 - download still works
+            print(f"payroll drive backup failed: {e}", flush=True)
+    buf.seek(0)
+    return send_file(buf, mimetype="application/zip", as_attachment=True,
+                     download_name=f"prismxe_payroll_backup_{ts}.zip")
+
+
+# ------------------------------------------------------------- restore
+_RESTORE_COLLECTIONS = ["companies", "rates", "entries", "expenses",
+                        "aliases", "variances", "jobsites",
+                        "jobsite_costs", "invoices",
+                        "payroll_review_tokens", "payroll_corrections",
+                        "paid_markers"]
+
+
+def _restore_data(raw):
+    """Validate an uploaded backup; return its data dict or raise."""
+    if not isinstance(raw, dict):
+        raise ValueError("Backup file is not a JSON object.")
+    data = raw.get("data") if isinstance(raw.get("data"), dict) else raw
+    if not isinstance(data, dict) or not any(
+            isinstance(data.get(c), list) for c in _RESTORE_COLLECTIONS):
+        raise ValueError("No payroll collections found in this file.")
+    for c in _RESTORE_COLLECTIONS:
+        if c in data and not isinstance(data[c], list):
+            raise ValueError(f"Collection {c} is not a list.")
+        for row in data.get(c, []):
+            if not isinstance(row, dict):
+                raise ValueError(f"Collection {c} has a non-object row.")
+    return data
+
+
+def _restore_preview(data):
+    dates = sorted(e.get("date") for e in data.get("entries", [])
+                   if e.get("date"))
+    return {
+        "companies": len(data.get("companies", [])),
+        "rates": len(data.get("rates", [])),
+        "entries": len(data.get("entries", [])),
+        "paid_markers": len(data.get("paid_markers", [])),
+        "period_from": dates[0] if dates else "",
+        "period_to": dates[-1] if dates else "",
+    }
+
+
+def _row_key(coll, row):
+    if coll == "companies":
+        return ("slug", (row.get("slug") or "").lower()) \
+            if row.get("slug") else None
+    if row.get("id"):
+        return ("id", row["id"])
+    if coll == "paid_markers":
+        return ("paid", row.get("company"), row.get("employee"),
+                row.get("date"))
+    if coll == "aliases":
+        return ("alias", row.get("company"), row.get("alias"))
+    return None
+
+
+def _restore_merge(data):
+    """Upsert merge: existing rows updated by key, new rows added,
+    NOTHING deleted. Returns {collection: (added, updated)}."""
+    summary = {}
+    for coll in _RESTORE_COLLECTIONS:
+        rows = data.get(coll)
+        if not rows:
+            continue
+        existing = DB.setdefault(coll, [])
+        index = {}
+        for row in existing:
+            k = _row_key(coll, row)
+            if k:
+                index[k] = row
+        added = updated = 0
+        for row in rows:
+            k = _row_key(coll, row)
+            if k and k in index:
+                index[k].update(row)
+                updated += 1
+            else:
+                new_row = dict(row)
+                existing.append(new_row)
+                if k:
+                    index[k] = new_row
+                added += 1
+        summary[coll] = (added, updated)
+    if isinstance(data.get("settings"), dict):
+        DB.setdefault("settings", {}).update(data["settings"])
+    if isinstance(data.get("job_names"), list):
+        names = DB.setdefault("job_names", [])
+        for n in data["job_names"]:
+            if n not in names:
+                names.append(n)
+    if isinstance(data.get("employee_status"), dict):
+        DB.setdefault("employee_status", {}).update(
+            data["employee_status"])
+    save_db()
+    return summary
+
+
+@bp.post("/restore/preview")
+def restore_preview():
+    f = request.files.get("backup_file")
+    if f is None or not f.filename:
+        return jsonify({"ok": False, "error": "Choose a backup JSON file."}), 400
+    try:
+        raw = json.loads(f.read().decode("utf-8"))
+        data = _restore_data(raw)
+    except (ValueError, UnicodeDecodeError) as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    token = secrets.token_hex(16)
+    path = os.path.join(BASE_DIR, f".restore_pending_{token}.json")
+    with open(path, "w") as fh:
+        json.dump(data, fh, ensure_ascii=False)
+    return jsonify({"ok": True, "token": token,
+                    "preview": _restore_preview(data)})
+
+
+@bp.post("/restore/confirm")
+def restore_confirm():
+    token = (request.form.get("token") or "").strip()
+    if not re.fullmatch(r"[0-9a-f]{32}", token):
+        flash("Restore session expired. Upload the backup again.")
+        return redirect(url_for(".index"))
+    path = os.path.join(BASE_DIR, f".restore_pending_{token}.json")
+    if not os.path.exists(path):
+        flash("Restore session expired. Upload the backup again.")
+        return redirect(url_for(".index"))
+    try:
+        with open(path) as fh:
+            data = _restore_data(json.load(fh))
+    except (ValueError, OSError) as e:
+        flash(f"Restore failed: {e}")
+        return redirect(url_for(".index"))
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    summary = _restore_merge(data)
+    parts = [f"{c}: +{a} new, {u} updated"
+             for c, (a, u) in summary.items() if a or u]
+    flash("Restore merged (nothing deleted). " +
+          ("; ".join(parts) if parts else "No changes."))
+    return redirect(url_for(".index"))
 
 
 @bp.post("/companies/<slug>/toggle-active")
