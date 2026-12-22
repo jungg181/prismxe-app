@@ -96,8 +96,6 @@
       <input type="hidden" name="action" value="undo"><input type="hidden" name="paid_date" class="paid-date-field" value="{{ paid_today }}">
       <button id="undo-all-paid-btn" class="btn secondary small" type="submit"{{ ' disabled' if not paid_summary.paid_days }}>Undo All</button>
     </form>
-    <span style="float:right"><label class="muted" for="paid-date-picker">Paid date</label>
-    <input type="date" id="paid-date-picker" value="{{ paid_today }}" title="Date the money was given — recorded on every Paid mark" style="width:160px"></span>
   </p>
   <div id="add-employee-form" style="display:none;margin-bottom:12px">
     <p class="small muted">Adds a rate row for {{ company.name }} — name, staffing (worker pay) and billing (client charge) rates, plus optional shift, position and employee ID. A new employee has no time entries yet, so they will not appear in the table below until hours are added; see them under <a href="{{ url_for('.company_rates', company=company.slug) }}">Rates</a>.</p>
@@ -210,11 +208,27 @@
     body.show-billing #emp-table th.billing-col,
     body.show-billing #emp-table td.billing-col{display:table-cell}
     body.show-billing #emp-table col.billing-col{display:table-column}
+    /* Paid date picker: its own header row directly above the
+       Paid column, never floating at the far right. The picker
+       cell starts at the Paid column's left edge and spans Paid +
+       the actions column (label + date input are wider than the
+       125px Paid column alone). The empty Billing cells in this
+       row carry .billing-col, so hiding/showing Billing shifts
+       the picker together with the Paid column — it stays
+       aligned above Paid in both states. */
+    #emp-table tr.paid-date-row > th{background:transparent;border-bottom:none;padding:0 12px 8px;text-align:left}
+    #emp-table .paid-date-cell{display:flex;align-items:center;gap:8px;white-space:nowrap}
+    #emp-table .paid-date-cell label{color:var(--text-muted);font-size:.85rem;font-weight:600}
+    #paid-date-picker{width:150px;min-height:36px;box-sizing:border-box;padding:6px 8px;font-size:.9rem}
   </style>
   <div class="table-scroll">
     <table id="emp-table">
       <colgroup><col style="width:330px"><col style="width:150px"><col style="width:140px"><col style="width:230px"><col class="billing-col" style="width:180px"><col class="billing-col" style="width:130px"><col style="width:125px"><col style="width:355px"></colgroup>
-      <thead><tr>
+      <thead><tr class="paid-date-row">
+        <th></th><th></th><th></th><th></th>
+        <th class="billing-col"></th><th class="billing-col"></th>
+        <th colspan="2"><span class="paid-date-cell"><label for="paid-date-picker">Paid date</label><input type="date" id="paid-date-picker" value="{{ paid_today }}" title="Date the money was given — recorded on every Paid mark"></span></th>
+      </tr><tr>
         <th>Employee</th><th>Hours</th>
         <th class="num">Staffing Rate</th><th class="num">Gross Pay</th>
         <th class="num billing-col">Billing Rate</th><th class="num billing-col">Billing Gross</th><th>Paid</th><th></th>
