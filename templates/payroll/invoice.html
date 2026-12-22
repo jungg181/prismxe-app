@@ -28,12 +28,20 @@
     <input type="hidden" name="from" value="{{ start }}">
     <input type="hidden" name="to" value="{{ end }}">
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-      <span class="muted small">Combine with</span>
+      <span class="muted small" style="width:96px;flex:none">Combine with</span>
       {% for c in companies %}
       {% if c.slug != company.slug %}
-      <label class="small" style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap"><input type="checkbox" name="combine" value="{{ c.slug }}"{% if c.slug in combine_cos | map(attribute='slug') | list %} checked{% endif %} style="width:auto;height:16px;margin:0"> {{ c.name }}</label>
+      <label class="small" style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap;width:168px;flex:none;font-size:14px"><input type="checkbox" name="combine" value="{{ c.slug }}"{% if c.slug in combine_cos | map(attribute='slug') | list %} checked{% endif %} class="combine-box" onchange="syncCombineAll()" style="width:auto;height:18px;margin:0;flex:none"> {{ c.name }}</label>
       {% endif %}
       {% endfor %}
+      <label style="display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600;margin-left:auto;white-space:nowrap"><input type="checkbox" id="combine-all" onchange="toggleCombineAll(this)" style="width:auto;height:18px;margin:0;flex:none"> Select All</label>
+    </div>
+    <script>
+    function syncCombineAll(){var b=document.querySelectorAll('.combine-box'),a=document.getElementById('combine-all');if(!a||!b.length)return;var n=0;b.forEach(function(x){if(x.checked)n++});a.checked=(n===b.length);a.indeterminate=(n>0&&n<b.length);}
+    function toggleCombineAll(a){document.querySelectorAll('.combine-box').forEach(function(x){x.checked=a.checked});a.indeterminate=false;}
+    syncCombineAll();
+    </script>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px">
       <button class="btn secondary" type="submit">Show Invoice</button>
       {% if combine_cos %}
       <a class="btn secondary" href="{{ url_for('.invoice', company=company.slug, **{'from': start, 'to': end}) }}">Single company only</a>
