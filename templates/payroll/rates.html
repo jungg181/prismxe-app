@@ -1,10 +1,27 @@
 {% extends "payroll/base.html" %}
 {% block title %}Rates{% endblock %}
 {% block content %}
+<style>main{max-width:1720px}
+/* One employee at a time per company: pick a name, edit only their
+   rate rows in a wrapping grid — no wide table, no horizontal
+   scroll, nothing truncated ("7PM-7AM" always fully visible). */
+.emp-picker{width:340px;max-width:100%}
+.emp-section{border-top:1px solid var(--border-color);padding:14px 0 6px}
+.emp-section h3{margin:0 0 10px;font-size:1.05rem}
+.rate-row{border:1px solid var(--border-color-light);border-radius:var(--radius-sm);
+  padding:12px;margin-bottom:12px;background:var(--bg-surface-secondary)}
+.rate-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,200px));gap:12px}
+.rate-grid label{margin:0 0 4px}
+.rate-grid input,.rate-grid select{width:100%;box-sizing:border-box;padding:10px 8px}
+.rate-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.rate-actions input[type=date]{width:170px}
+</style>
 <h1>Rates</h1>
-<p class="sub">Staffing Rate = worker pay per hour. Billing Rate = client charge per hour. Night Billing = client charge for days worked 7PM–7AM (by clock-in time); blank = day Billing + $4 for 7AM–7PM/7PM–7AM rotation workers. Lookup is by name + company, exact match. Seeded from PrismXe Info (read 2026-11-05). Shift and Position show on the Payroll Recap PDF (night shifts are highlighted). <strong>From</strong> = rate applies from that date (blank = from the start). For a raise, use <strong>Add change</strong> on the row, pick the start date, then edit the new row.</p>
+<p class="sub">Pick an employee in each company, edit only their rates, then Save. Staffing Rate = worker pay per hour. Billing Rate = client charge per hour. Night Billing = client charge for days worked 7PM–7AM (by clock-in time); blank = day Billing + $4 for 7AM–7PM/7PM–7AM rotation workers. Lookup is by name + company, exact match. Shift and Position show on the Payroll Recap PDF (night shifts are highlighted). <strong>From</strong> = rate applies from that date (blank = from the start). For a raise, use <strong>Add change</strong>, pick the start date, then edit the new row.</p>
 
 <datalist id="shift-list">
+  <option value="7AM-7PM"></option>
+  <option value="7PM-7AM"></option>
   <option value="4AM-12PM"></option>
   <option value="12PM-8PM"></option>
   <option value="8PM-4AM (Night)"></option>
@@ -15,8 +32,8 @@
   <option value="Foreman"></option>
   <option value="Helper"></option>
   <option value="Supervisor"></option>
+  <option value="Manager"></option>
 </datalist>
-
 
 <div class="btn-row" style="margin:0 0 12px;align-items:center;gap:8px">
   <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
@@ -25,69 +42,63 @@
   </label>
   <span class="muted small" id="inactive-count"></span>
 </div>
-<script>
-(function(){
-  var box = document.getElementById('hide-inactive');
-  var label = document.getElementById('inactive-count');
-  function apply(){
-    var rows = document.querySelectorAll('tr.inactive-row');
-    rows.forEach(function(r){ r.style.display = box.checked ? 'none' : ''; });
-    label.textContent = rows.length
-      ? (box.checked ? rows.length + ' inactive hidden'
-                     : rows.length + ' inactive shown')
-      : '';
-  }
-  box.addEventListener('change', apply);
-  document.addEventListener('DOMContentLoaded', apply);
-})();
-</script>
 
 {% for comp, rows in grouped.items() %}
 {% set group_idx = loop.index %}
-<div class="card">
+<div class="card rates-company" data-company="{{ comp }}">
   <h2 style="margin-top:0">{{ comp }}</h2>
   <form id="save-all-{{ group_idx }}" method="post" action="{{ url_for('.rates') }}">
     <input type="hidden" name="action" value="update_all">
+    <input type="hidden" name="return_employee" class="return-employee" value="">
   </form>
-  <div class="btn-row" style="margin-bottom:12px">
-    <button class="btn" type="submit" form="save-all-{{ group_idx }}">Save all</button>
-    <span class="muted">Edits to every row below are saved together — no need to press Save on each row.</span>
+  <div class="btn-row" style="margin-bottom:6px;align-items:center;gap:8px">
+    <label style="margin:0">Employee</label>
+    <select class="emp-picker" aria-label="Pick an employee to edit in {{ comp }}">
+      {% for name, erows in rows|groupby('name') %}
+      <option value="{{ name }}" data-active="{{ 1 if erows[0].active else 0 }}">{{ name }}{% if not erows[0].active %} (inactive){% endif %}</option>
+      {% endfor %}
+      <option value="__all">Show all employees</option>
+    </select>
+    <button class="btn" type="submit" form="save-all-{{ group_idx }}" data-save-btn>Save</button>
+    <span class="muted" data-save-note>Only the selected employee is saved — everyone else stays untouched.</span>
   </div>
-  <div class="table-scroll">
-    <table style="table-layout:fixed">
-      <colgroup><col><col style="width:150px"><col style="width:130px"><col style="width:110px"><col style="width:170px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:300px"></colgroup>
-      <thead><tr><th>Employee</th><th>From</th><th>Shift</th><th>Position</th><th>Payroll Company</th><th class="num">Staffing Rate</th><th class="num">Billing (Day)</th><th class="num">Billing (Night)</th><th></th></tr></thead>
-      <tbody>
-        {% for r in rows %}
-        <tr{% if not r.active %} class="inactive-row" style="display:none"{% endif %}>
-          <td>{{ r.name }}</td>
-          <td><input name="effective_from_{{ r.id }}" form="save-all-{{ group_idx }}" type="date" value="{{ r.effective_from or '' }}" aria-label="Effective from for {{ r.name }}" style="width:140px"></td>
-          <td><input name="shift_{{ r.id }}" form="save-all-{{ group_idx }}" type="text" list="shift-list" value="{{ r.shift or '' }}" aria-label="Shift for {{ r.name }}" style="width:100%"></td>
-          <td><input name="position_{{ r.id }}" form="save-all-{{ group_idx }}" type="text" list="position-list" value="{{ r.position or '' }}" aria-label="Position for {{ r.name }}" style="width:100%"></td>
-          <td><select name="payroll_company_{{ r.id }}" form="save-all-{{ group_idx }}" aria-label="Payroll Company for {{ r.name }}" style="width:100%"><option value="">Default routing</option>{% for c in companies %}<option value="{{ c.name }}"{% if r.payroll_company == c.name %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></td>
-          <td><input name="staffing_{{ r.id }}" form="save-all-{{ group_idx }}" type="number" step="0.01" min="0" value="{{ r.staffing if r.staffing is not none else '' }}" aria-label="Staffing rate for {{ r.name }}" style="width:100%;text-align:right"></td>
-          <td><input name="billing_{{ r.id }}" form="save-all-{{ group_idx }}" type="number" step="0.01" min="0" value="{{ r.billing if r.billing is not none else '' }}" aria-label="Day billing rate for {{ r.name }}" style="width:100%;text-align:right"></td>
-          <td><input name="billing_night_{{ r.id }}" form="save-all-{{ group_idx }}" type="number" step="0.01" min="0" value="{{ r.billing_night if r.billing_night is not none else '' }}" aria-label="Night billing rate for {{ r.name }}" style="width:100%;text-align:right"></td>
-          <td style="white-space:nowrap">
-            <form class="inline-form" method="post" action="{{ url_for('.rates') }}">
-              <input type="hidden" name="action" value="add_change">
-              <input type="hidden" name="id" value="{{ r.id }}">
-              <input type="date" name="effective_from" required aria-label="Rate change start date for {{ r.name }}" style="width:140px">
-              <button class="btn secondary small" type="submit">Add change</button>
-            </form>
-            <form class="inline-form" method="post" action="{{ url_for('.rates') }}" onsubmit="return confirm('Remove the rate for {{ r.name }} ({{ r.company }})?')">
-              <input type="hidden" name="action" value="delete">
-              <input type="hidden" name="id" value="{{ r.id }}">
-              <button class="btn danger small" type="submit">Remove</button>
-            </form>
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
+
+  {% for name, erows in rows|groupby('name') %}
+  <section class="emp-section{% if not erows[0].active %} inactive-section{% endif %}" data-employee="{{ name }}" data-active="{{ 1 if erows[0].active else 0 }}">
+    <h3>{{ name }}{% if not erows[0].active %} <span class="muted small">(inactive)</span>{% endif %}</h3>
+    {% for r in erows %}
+    <div class="rate-row">
+      <div class="rate-grid">
+        <div><label>From</label><input name="effective_from_{{ r.id }}" form="save-all-{{ group_idx }}" type="date" value="{{ r.effective_from or '' }}" aria-label="Effective from for {{ r.name }}"></div>
+        <div><label>Shift</label><input name="shift_{{ r.id }}" form="save-all-{{ group_idx }}" type="text" list="shift-list" value="{{ r.shift or '' }}" aria-label="Shift for {{ r.name }}"></div>
+        <div><label>Position</label><input name="position_{{ r.id }}" form="save-all-{{ group_idx }}" type="text" list="position-list" value="{{ r.position or '' }}" aria-label="Position for {{ r.name }}"></div>
+        <div><label>Payroll Company</label><select name="payroll_company_{{ r.id }}" form="save-all-{{ group_idx }}" aria-label="Payroll Company for {{ r.name }}"><option value="">Default routing</option>{% for c in companies %}<option value="{{ c.name }}"{% if r.payroll_company == c.name %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></div>
+        <div><label>Staffing Rate ($/h)</label><input name="staffing_{{ r.id }}" form="save-all-{{ group_idx }}" type="number" step="0.01" min="0" value="{{ r.staffing if r.staffing is not none else '' }}" aria-label="Staffing rate for {{ r.name }}" style="text-align:right"></div>
+        <div><label>Billing — Day ($/h)</label><input name="billing_{{ r.id }}" form="save-all-{{ group_idx }}" type="number" step="0.01" min="0" value="{{ r.billing if r.billing is not none else '' }}" aria-label="Day billing rate for {{ r.name }}" style="text-align:right"></div>
+        <div><label>Billing — Night ($/h)</label><input name="billing_night_{{ r.id }}" form="save-all-{{ group_idx }}" type="number" step="0.01" min="0" value="{{ r.billing_night if r.billing_night is not none else '' }}" aria-label="Night billing rate for {{ r.name }}" style="text-align:right"></div>
+      </div>
+      <div class="rate-actions">
+        <form class="inline-form" method="post" action="{{ url_for('.rates') }}">
+          <input type="hidden" name="action" value="add_change">
+          <input type="hidden" name="id" value="{{ r.id }}">
+          <input type="hidden" name="return_employee" class="return-employee" value="">
+          <input type="date" name="effective_from" required aria-label="Rate change start date for {{ r.name }}">
+          <button class="btn secondary small" type="submit">Add change</button>
+        </form>
+        <form class="inline-form" method="post" action="{{ url_for('.rates') }}" onsubmit="return confirm('Remove the rate for {{ r.name }} ({{ r.company }})?')">
+          <input type="hidden" name="action" value="delete">
+          <input type="hidden" name="id" value="{{ r.id }}">
+          <input type="hidden" name="return_employee" class="return-employee" value="">
+          <button class="btn danger small" type="submit">Remove</button>
+        </form>
+      </div>
+    </div>
+    {% endfor %}
+  </section>
+  {% endfor %}
+
   <div class="btn-row" style="margin-top:12px">
-    <button class="btn" type="submit" form="save-all-{{ group_idx }}">Save all</button>
+    <button class="btn" type="submit" form="save-all-{{ group_idx }}" data-save-btn>Save</button>
   </div>
 </div>
 {% endfor %}
@@ -110,4 +121,69 @@
     <div class="btn-row" style="margin-top:12px"><button class="btn" type="submit">Add Rate</button></div>
   </form>
 </div>
+
+<script>
+(function(){
+  var hideBox = document.getElementById('hide-inactive');
+  var countLabel = document.getElementById('inactive-count');
+  var wanted = new URLSearchParams(window.location.search).get('employee');
+
+  function applyCard(card){
+    var picker = card.querySelector('.emp-picker');
+    var sections = Array.prototype.slice.call(card.querySelectorAll('.emp-section'));
+    var sel = picker.value;
+    var showAll = sel === '__all';
+    sections.forEach(function(s){
+      var isSel = showAll || s.dataset.employee === sel;
+      var inactiveHidden = hideBox.checked && s.dataset.active !== '1' && !(!showAll && isSel);
+      s.style.display = (isSel && !inactiveHidden) ? '' : 'none';
+      // Only the selected employee's fields submit on Save; everyone
+      // else's rows are disabled, so the server leaves them untouched.
+      // In Show-all mode every field submits, as Save all did before.
+      s.querySelectorAll('input,select,button').forEach(function(el){
+        el.disabled = !(showAll || isSel);
+      });
+    });
+    Array.prototype.forEach.call(picker.options, function(o){
+      o.hidden = hideBox.checked && o.dataset.active === '0' && o.value !== sel;
+    });
+    card.querySelectorAll('.return-employee').forEach(function(el){
+      el.value = showAll ? '' : sel;
+    });
+    card.querySelectorAll('[data-save-btn]').forEach(function(b){
+      b.textContent = showAll ? 'Save all' : 'Save';
+    });
+    card.querySelector('[data-save-note]').textContent = showAll
+      ? 'Edits to every employee below are saved together.'
+      : 'Only ' + sel + ' is saved — everyone else stays untouched.';
+  }
+  function applyAll(){
+    document.querySelectorAll('.rates-company').forEach(applyCard);
+    var n = document.querySelectorAll('.emp-section[data-active="0"]').length;
+    countLabel.textContent = n
+      ? (hideBox.checked ? n + ' inactive hidden' : n + ' inactive shown') : '';
+  }
+  document.querySelectorAll('.rates-company').forEach(function(card){
+    var picker = card.querySelector('.emp-picker');
+    var names = Array.prototype.map.call(picker.options, function(o){ return o.value; });
+    if (wanted && names.indexOf(wanted) >= 0) {
+      picker.value = wanted;
+    } else {
+      var firstActive = Array.prototype.filter.call(picker.options, function(o){
+        return o.value !== '__all' && o.dataset.active === '1';
+      })[0];
+      if (firstActive) picker.value = firstActive.value;
+    }
+    picker.addEventListener('change', function(){
+      applyCard(card);
+      var url = new URL(window.location.href);
+      if (picker.value === '__all') { url.searchParams.delete('employee'); }
+      else { url.searchParams.set('employee', picker.value); }
+      window.history.replaceState(null, '', url);
+    });
+  });
+  hideBox.addEventListener('change', applyAll);
+  applyAll();
+})();
+</script>
 {% endblock %}
