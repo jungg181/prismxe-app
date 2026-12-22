@@ -24,6 +24,9 @@ Rules (same as the manual Import from App):
   correction can rewrite the matching Patrol punches
   (see reverse_sync_patrol_punches in payroll_import_app.py).
 - Open shifts (still clocked in) are skipped.
+- Rows dated before an employee's `start_date` (rate-row field,
+  e.g. started working with us 2026-12-17) are never imported, so
+  deleted pre-start entries stay deleted.
 - Days whose punch pairs total 0.0h (accidental taps only) are
   skipped, never imported (user decision 2026-11-25).
 - Entries are stored under the CANONICAL rate-row name so payroll
@@ -115,6 +118,9 @@ def main():
             entries.append(e)
         n_zero = sum(1 for s in preview["skipped"]
                      if (s.get("reason") or "").startswith("0.0 hours"))
+        n_before_start = sum(
+            1 for s in preview["skipped"]
+            if (s.get("reason") or "").startswith("before start date"))
         summary["companies"][company] = {
             "source": source,
             "added": len(to_add),
@@ -122,7 +128,9 @@ def main():
             "unmatched_rows": len(unmatched),
             "unmatched_names": sorted({(u.get("employee") or "")
                                        for u in unmatched}),
-            "open_shifts_skipped": len(preview["skipped"]) - n_zero,
+            "open_shifts_skipped": (len(preview["skipped"]) - n_zero
+                                    - n_before_start),
+            "before_start_date_skipped": n_before_start,
             "zero_hour_rows_skipped": n_zero,
             "added_rows": [{"employee": a["employee"], "date": a["date"],
                             "hours": a["payroll_hours"]} for a in to_add],
