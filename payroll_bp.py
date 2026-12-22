@@ -3635,6 +3635,18 @@ def delete_expense(company, exp_id):
 
 
 # ------------------------------------------------------------------- rates
+
+def _rate_row_active(row):
+    """Active/Inactive for a rate row, same store as employees page."""
+    return _person_active({"name": row.get("name") or "",
+                           "employee_id": row.get("employee_id")})
+
+
+def _annotated_rates(rows):
+    """Copies of rate rows with an `active` flag for templates
+    (copies so the flag never persists into DB on save)."""
+    return [dict(r, active=_rate_row_active(r)) for r in rows]
+
 @bp.route("/rates", methods=["GET", "POST"])
 def rates():
     if request.method == "POST":
@@ -3745,11 +3757,15 @@ def rates():
                 flash("Rate removed.")
         return redirect(url_for(".rates"))
     grouped = {}
-    for r in sorted(DB["rates"],
-                    key=lambda x: ((x.get("company") or ""),
-                                   (x.get("name") or "").lower())):
+    for r in _annotated_rates(sorted(
+            DB["rates"],
+            key=lambda x: ((x.get("company") or ""),
+                           (x.get("name") or "").lower()))):
         grouped.setdefault(r.get("company") or "", []).append(r)
+    inactive_count = sum(1 for rows_ in grouped.values()
+                         for r in rows_ if not r["active"])
     return render_template("payroll/rates.html", grouped=grouped,
+                           inactive_count=inactive_count,
                            companies=DB.get("companies", []),
                            prefill_name=request.args.get("name") or "",
                            prefill_company=request.args.get("company") or "")
@@ -3873,9 +3889,9 @@ def company_rates(company):
                 save_db()
                 flash("Rate removed.")
         return redirect(url_for(".company_rates", company=co["slug"]))
-    rows = sorted((r for r in DB["rates"]
-                   if r.get("company") == co["name"]),
-                  key=lambda x: (x.get("name") or "").lower())
+    rows = _annotated_rates(sorted(
+        (r for r in DB["rates"] if r.get("company") == co["name"]),
+        key=lambda x: (x.get("name") or "").lower()))
     # Employees who have payroll entries for this company but no rate
     # row at all — they never show up in the rates list, so the user
     # cannot tell who is missing a rate. List them here with an
@@ -3891,9 +3907,15 @@ def company_rates(company):
                           if e.get("company") == co["name"]
                           and (e.get("employee") or "").strip()})
     rated = {(r.get("name") or "").strip() for r in rows}
-    missing = [n for n in entry_names if n not in rated]
+    missing = [{"name": n,
+                "active": _person_active({"name": n,
+                                          "employee_id": None})}
+               for n in entry_names if n not in rated]
+    inactive_count = (sum(1 for r in rows if not r["active"])
+                      + sum(1 for m in missing if not m["active"]))
     return render_template("payroll/rates_company.html", company=co,
                            rates=rows, missing=missing,
+                           inactive_count=inactive_count,
                            companies=sorted(
                                DB.get("companies", []),
                                key=lambda c: (c.get("name") or "").lower()),
