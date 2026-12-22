@@ -4273,16 +4273,16 @@ def _pay_stub_pdf_bytes(co, start, end, rows):
             pdf.set_xy(LEFT, y)
             pdf.set_font("helvetica", "B", 9)
             pdf.set_text_color(0, 0, 0)
-            pdf.cell(W, 5, "Less: Advance already paid")
+            pdf.cell(W, 5, "Less: Prepaid")
             y += 6
             for a in advs:
                 d = _parse_date(a.get("date"), None)
-                label = f"Advance {mdy(d) if d else a.get('date')}"
+                label = f"Prepaid {mdy(d) if d else a.get('date')}"
                 if (a.get("note") or "").strip():
                     label += f" - {a['note'].strip()}"
                 y = row(y, [label, "", "",
                             "-" + money(float(a.get("amount") or 0))])
-            y = row(y, ["Total Advance", "", "",
+            y = row(y, ["Total Prepaid", "", "",
                         "-" + money(adv_total)], bold=True)
         y += 6
         net = r.get("net_pay")
@@ -4521,7 +4521,7 @@ def add_advance(company):
     except (TypeError, ValueError):
         amount = 0.0
     if not employee or day is None or amount <= 0:
-        flash("Advance needs an employee, a date and an amount "
+        flash("Prepaid needs an employee, a date and an amount "
               "over $0.")
     else:
         DB.setdefault("advances", []).append({
@@ -4535,7 +4535,7 @@ def add_advance(company):
                 timespec="seconds"),
         })
         save_db()
-        flash(f"Advance {_money(amount)} recorded for {employee} "
+        flash(f"Prepaid {_money(amount)} recorded for {employee} "
               f"on {day.isoformat()}.")
     return redirect(url_for(".company_payroll", company=co["slug"],
                             combine=[c["slug"] for c in
@@ -4557,7 +4557,7 @@ def delete_advance(company, adv_id):
     if len(kept) != len(advs):
         DB["advances"] = kept
         save_db()
-        flash("Advance deleted.")
+        flash("Prepaid deleted.")
     return redirect(url_for(".company_payroll", company=co["slug"],
                             combine=[c["slug"] for c in
                                      _combine_companies(co)],
