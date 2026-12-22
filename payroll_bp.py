@@ -4139,7 +4139,7 @@ def _pay_stub_pdf_bytes(co, start, end, rows):
     # Description | Hours | Rate | Amount
     COLS = [86.0, 28.0, 32.0, W - 86.0 - 28.0 - 32.0]
 
-    def row(y, vals, bold=False, fill=None, size=10, h=8.0):
+    def row(y, vals, bold=False, fill=None, size=8.5, h=6.5):
         x = LEFT
         pdf.set_font("helvetica", "B" if bold else "", size)
         pdf.set_text_color(0, 0, 0)
@@ -4162,7 +4162,7 @@ def _pay_stub_pdf_bytes(co, start, end, rows):
     DALIGN = ["L", "C", "C", "C", "R"]
     PAGE_BOTTOM = 268.0
 
-    def drow(y, vals, bold=False, fill=None, size=9.5, h=7.0):
+    def drow(y, vals, bold=False, fill=None, size=8, h=5.8):
         x = LEFT
         pdf.set_text_color(0, 0, 0)
         for i, (w, v) in enumerate(zip(DCOLS, vals)):
@@ -4176,7 +4176,7 @@ def _pay_stub_pdf_bytes(co, start, end, rows):
             # overlap the neighbouring column.
             fs = size
             pdf.set_font("helvetica", "B" if bold else "", fs)
-            while txt and fs > 7 and \
+            while txt and fs > 6 and \
                     pdf.get_string_width(txt) > w - 3:
                 fs -= 0.5
                 pdf.set_font("helvetica", "B" if bold else "", fs)
@@ -4200,10 +4200,10 @@ def _pay_stub_pdf_bytes(co, start, end, rows):
         if os.path.exists(logo_path):
             pdf.image(logo_path, x=LEFT, y=y, w=40)
         pdf.set_xy(LEFT, y + 1)
-        pdf.set_font("helvetica", "B", 20)
+        pdf.set_font("helvetica", "B", 15)
         pdf.set_text_color(*NAVY)
-        pdf.cell(W, 9, "PAY STUB", align="R")
-        y += 16
+        pdf.cell(W, 7, "PAY STUB", align="R")
+        y += 13
         pdf.set_draw_color(*NAVY)
         pdf.set_line_width(0.5)
         pdf.line(LEFT, y, RIGHT, y)
@@ -4211,23 +4211,23 @@ def _pay_stub_pdf_bytes(co, start, end, rows):
         pdf.set_draw_color(0, 0, 0)
         y += 6
         pdf.set_xy(LEFT, y)
-        pdf.set_font("helvetica", "B", 16)
+        pdf.set_font("helvetica", "B", 12.5)
         pdf.set_text_color(0, 0, 0)
-        pdf.cell(W, 8, _pdf_text(r["employee"]))
-        y += 9
+        pdf.cell(W, 6.5, _pdf_text(r["employee"]))
+        y += 7.5
         info = [("Company", co["name"]),
                 ("Pay Period", f"{mdy(start)} - {mdy(end)}")]
         if r.get("position"):
             info.append(("Position", r["position"]))
         for label, val in info:
             pdf.set_xy(LEFT, y)
-            pdf.set_font("helvetica", "", 10)
+            pdf.set_font("helvetica", "", 8.5)
             pdf.set_text_color(*MUTED)
-            pdf.cell(32, 6, label + ":")
-            pdf.set_font("helvetica", "B", 10)
+            pdf.cell(32, 5, label + ":")
+            pdf.set_font("helvetica", "B", 8.5)
             pdf.set_text_color(0, 0, 0)
-            pdf.cell(W - 32, 6, _pdf_text(val))
-            y += 6.5
+            pdf.cell(W - 32, 5, _pdf_text(val))
+            y += 5.5
         y += 5
         y = row(y, ["Description", "Hours", "Rate", "Amount"],
                 bold=True, fill=HDR_FILL)
@@ -4260,10 +4260,10 @@ def _pay_stub_pdf_bytes(co, start, end, rows):
         if advs:
             y += 4
             pdf.set_xy(LEFT, y)
-            pdf.set_font("helvetica", "B", 11)
+            pdf.set_font("helvetica", "B", 9)
             pdf.set_text_color(0, 0, 0)
-            pdf.cell(W, 6, "Less: Advance already paid")
-            y += 7
+            pdf.cell(W, 5, "Less: Advance already paid")
+            y += 6
             for a in advs:
                 d = _parse_date(a.get("date"), None)
                 label = f"Advance {mdy(d) if d else a.get('date')}"
@@ -4276,58 +4276,58 @@ def _pay_stub_pdf_bytes(co, start, end, rows):
         y += 6
         net = r.get("net_pay")
         y = row(y, ["NET PAY", "", "", money(net)], bold=True,
-                fill=NET_FILL, size=14, h=12.0)
+                fill=NET_FILL, size=11, h=9.5)
         if gross is None:
             y += 6
             pdf.set_xy(LEFT, y)
-            pdf.set_font("helvetica", "", 9)
+            pdf.set_font("helvetica", "", 7.5)
             pdf.set_text_color(*MUTED)
-            pdf.cell(W, 5, "Rate not set yet - pay amount to be "
+            pdf.cell(W, 4.5, "Rate not set yet - pay amount to be "
                            "confirmed.")
             y += 5
 
         # ---- Daily time detail ----
         def detail_header(y, continued=False):
             pdf.set_xy(LEFT, y)
-            pdf.set_font("helvetica", "B", 11)
+            pdf.set_font("helvetica", "B", 9)
             pdf.set_text_color(0, 0, 0)
-            pdf.cell(W, 6, "Daily Time Detail"
+            pdf.cell(W, 5, "Daily Time Detail"
                      + (" (continued)" if continued else ""))
-            y += 7
+            y += 6
             return drow(y, ["Date", "Clock In", "Clock Out",
                             "Meal", "Hours"],
-                        bold=True, fill=HDR_FILL, size=10)
+                        bold=True, fill=HDR_FILL, size=8.5)
 
         def new_detail_page():
             pdf.add_page()
             yy = TOP
             pdf.set_xy(LEFT, yy)
-            pdf.set_font("helvetica", "B", 13)
+            pdf.set_font("helvetica", "B", 10.5)
             pdf.set_text_color(0, 0, 0)
-            pdf.cell(W, 7, _pdf_text(r["employee"]))
-            yy += 8
+            pdf.cell(W, 6, _pdf_text(r["employee"]))
+            yy += 7
             pdf.set_xy(LEFT, yy)
-            pdf.set_font("helvetica", "", 9.5)
+            pdf.set_font("helvetica", "", 8)
             pdf.set_text_color(*MUTED)
             pdf.cell(W, 5, _pdf_text(
                 f"{co['name']}  |  Pay Period: "
                 f"{mdy(start)} - {mdy(end)}"))
-            return detail_header(yy + 9, continued=True)
+            return detail_header(yy + 8, continued=True)
 
         y += 10
-        if y + 7 + 7 + 7 > PAGE_BOTTOM:
+        if y + 6 + 5.8 + 5.8 > PAGE_BOTTOM:
             y = new_detail_page()
         else:
             y = detail_header(y)
         detail = _daily_detail_for(co, r["employee"], start, end)
         detail_total = 0.0
         if not detail:
-            if y + 7 > PAGE_BOTTOM:
+            if y + 5.8 > PAGE_BOTTOM:
                 y = new_detail_page()
             y = drow(y, ["No daily time entries in this period.",
                          "", "", "", ""])
         for e in detail:
-            if y + 7 > PAGE_BOTTOM:
+            if y + 5.8 > PAGE_BOTTOM:
                 y = new_detail_page()
             day = _parse_date(e.get("date"), None)
             date_txt = (f"{day.strftime('%a')} {mdy(day)}"
@@ -4356,20 +4356,20 @@ def _pay_stub_pdf_bytes(co, start, end, rows):
                 meal_txt = "1h"
             y = drow(y, [date_txt, clock_txt(e.get("clock_in")),
                          out_txt, meal_txt, hrs(e_hours)])
-        if y + 7 > PAGE_BOTTOM:
+        if y + 5.8 > PAGE_BOTTOM:
             y = new_detail_page()
         y = drow(y, ["Total", "", "", "",
                      hrs(round(detail_total, 2))],
-                 bold=True, fill=HDR_FILL, size=10)
+                 bold=True, fill=HDR_FILL, size=8.5)
 
         y += 10
         if y + 5 > PAGE_BOTTOM:
             pdf.add_page()
             y = TOP
         pdf.set_xy(LEFT, y)
-        pdf.set_font("helvetica", "", 9)
+        pdf.set_font("helvetica", "", 7.5)
         pdf.set_text_color(*MUTED)
-        pdf.cell(W, 5, _pdf_text(
+        pdf.cell(W, 4.5, _pdf_text(
             f"{INVOICE_COMPANY_NAME}  |  {INVOICE_CONTACT_EMAIL}"))
     return bytes(pdf.output())
 
