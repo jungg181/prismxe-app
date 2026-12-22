@@ -25,22 +25,12 @@
 
 <div class="card">
   <form method="get" action="{{ url_for('.invoice', company=company.slug) }}" class="top-form">
-    <section class="tf-sec">
+    <section class="tf-sec tf-period-sec">
       <p class="tf-title">Period</p>
       <div class="tf-period">
         <div><label for="from">From</label><input type="date" id="from" name="from" value="{{ start }}" required></div>
         <div><label for="to">To</label><input type="date" id="to" name="to" value="{{ end }}" required></div>
       </div>
-    </section>
-    <section class="tf-sec">
-      <p class="tf-title">Combine with</p>
-      <div class="tf-checks">
-      {% for c in companies %}{% if c.slug != company.slug %}
-      <label><input type="checkbox" name="combine" value="{{ c.slug }}"{% if c.slug in combine_cos | map(attribute='slug') | list %} checked{% endif %} class="combine-box" onchange="syncCombineAll()" style="width:auto;height:18px;margin:0;flex:none"> {{ c.name }}</label>
-      {% endif %}{% endfor %}
-      <label style="font-weight:600"><input type="checkbox" id="combine-all" onchange="toggleCombineAll(this)" style="width:auto;height:18px;margin:0;flex:none"> Select All</label>
-      </div>
-      <p class="small muted" style="margin:10px 0 0">Checked companies merge into one invoice; the number stays the {{ company.name }} number.</p>
     </section>
     <section class="tf-sec tf-actions-sec">
       <p class="tf-title">Actions</p>
@@ -49,6 +39,16 @@
       {% if combine_cos %}<a class="btn secondary" href="{{ url_for('.invoice', company=company.slug, **{'from': start, 'to': end}) }}">Single company</a>{% endif %}
       <a class="btn secondary" href="{{ url_for('.company_payroll', company=company.slug, **{'from': start, 'to': end}) }}">Back to Payroll</a>
       </div>
+    </section>
+    <section class="tf-sec tf-combine-sec">
+      <p class="tf-title">Combine with</p>
+      <div class="tf-checks">
+      {% for c in companies %}{% if c.slug != company.slug %}
+      <label><input type="checkbox" name="combine" value="{{ c.slug }}"{% if c.slug in combine_cos | map(attribute='slug') | list %} checked{% endif %} class="combine-box" onchange="syncCombineAll()" style="width:auto;height:18px;margin:0;flex:none"> {{ c.name }}</label>
+      {% endif %}{% endfor %}
+      <label style="font-weight:600"><input type="checkbox" id="combine-all" onchange="toggleCombineAll(this)" style="width:auto;height:18px;margin:0;flex:none"> Select All</label>
+      </div>
+      <p class="small muted" style="margin:10px 0 0">Checked companies merge into one invoice; the number stays the {{ company.name }} number.</p>
     </section>
   </form>
   <script>
