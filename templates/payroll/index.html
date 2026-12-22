@@ -86,10 +86,10 @@ details.accordion summary{cursor:pointer;font-weight:600}
     <details class="card-menu">
       <summary title="More">⋮</summary>
       <div class="menu-box">
-        <form class="inline-form" method="post" action="{{ url_for('.toggle_company_active', slug=c.slug, status=status, **{'from': default_from, 'to': default_to}) }}">
+        <form class="inline-form" data-ajax data-toggle-active method="post" action="{{ url_for('.toggle_company_active', slug=c.slug, status=status, **{'from': default_from, 'to': default_to}) }}">
           <button class="btn secondary small" type="submit">{{ 'Set Inactive' if c.get('active', True) else 'Set Active' }}</button>
         </form>
-        <form class="inline-form" method="post" action="{{ url_for('.delete_company', slug=c.slug) }}" onsubmit="return confirmRemove('{{ c.name }}')">
+        <form class="inline-form" data-ajax data-ajax-remove=".company-card" data-confirm="Remove {{ c.name }}? This only works if it has no entries or rates." method="post" action="{{ url_for('.delete_company', slug=c.slug) }}">
           <button class="btn danger small" type="submit">Remove</button>
         </form>
       </div>
