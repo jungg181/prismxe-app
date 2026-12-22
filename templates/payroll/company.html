@@ -1,17 +1,7 @@
 {% extends "payroll/base.html" %}
 {% block title %}{{ company.name }} Payroll{% endblock %}
 {% block content %}
-<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-  <h1>{{ company.name }} Payroll</h1>
-  <div style="display:flex;align-items:center;gap:8px">
-    <label class="muted small" for="company-switch">Company</label>
-    <select id="company-switch" style="width:auto;min-width:180px" onchange="if(this.value) window.location.href=this.value" aria-label="Switch company">
-      {% for c in companies %}
-      <option value="{{ url_for('.company_payroll', company=c.slug, **{'from': start, 'to': end}) }}"{% if c.slug == company.slug %} selected{% endif %}>{{ c.name }}</option>
-      {% endfor %}
-    </select>
-  </div>
-</div>
+<h1>{{ company.name }} Payroll</h1>
 <p class="sub">{{ start }} → {{ end }} · Overtime: hours over 40 in a Mon–Sun week at 1.5×{% if combine_cos %} · Combined with {{ combine_cos|map(attribute='name')|join(', ') }}{% endif %}</p>
 
 <div class="card">
@@ -21,6 +11,14 @@
       <div class="tf-period">
         <div><label for="from">From</label><input type="date" id="from" name="from" value="{{ start }}" required></div>
         <div><label for="to">To</label><input type="date" id="to" name="to" value="{{ end }}" required></div>
+      </div>
+      <div style="margin-top:12px">
+        <label for="company-switch" style="margin:0 0 4px">Company</label>
+        <select id="company-switch" style="width:100%" onchange="if(this.value) window.location.href=this.value" aria-label="Switch company">
+          {% for c in companies %}
+          <option value="{{ url_for('.company_payroll', company=c.slug, **{'from': start, 'to': end}) }}"{% if c.slug == company.slug %} selected{% endif %}>{{ c.name }}</option>
+          {% endfor %}
+        </select>
       </div>
     </section>
     <section class="tf-sec tf-actions-sec">
