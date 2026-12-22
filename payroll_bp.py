@@ -1301,11 +1301,15 @@ def index():
     # weeks (starts mid-week, ends mid-week, or spans a boundary
     # unevenly) so the OT split is visible before settling.
     aligned = (start.weekday() == 0 and end.weekday() == 6)
+    _last_day = calendar.monthrange(today.year, today.month)[1]
     presets = {
         "this_week": (monday, monday + timedelta(days=6)),
         "last_week": (monday - timedelta(days=7), monday - timedelta(days=1)),
         "last_2_weeks": (monday - timedelta(days=14),
                          monday - timedelta(days=1)),
+        "first_half": (today.replace(day=1), today.replace(day=15)),
+        "second_half": (today.replace(day=16),
+                        today.replace(day=_last_day)),
     }
     settings = DB.get("settings") or {}
     return render_template(
