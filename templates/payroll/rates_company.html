@@ -3,7 +3,7 @@
 {% block content %}
 <style>main{max-width:1720px}</style>
 <h1>Rates — {{ company.name }}</h1>
-<p class="sub">Payroll Company routes the employee's auto-synced hours to that company (e.g. FireWatcher); leave it on Default routing for the normal clock-in pick. Staffing Rate = worker pay per hour. Billing Rate = client charge per hour. Night Billing = client charge for night-shift workers (7PM–7AM); leave it blank to use the day Billing Rate. Lookup is by name + company, exact match. Seeded from PrismXe Info (read 2026-11-05). Shift and Position show on the Payroll Recap PDF (night shifts are highlighted).</p>
+<p class="sub">Payroll Company routes the employee's auto-synced hours to that company (e.g. FireWatcher); leave it on Default routing for the normal clock-in pick. Staffing Rate = worker pay per hour. Billing Rate = client charge per hour. Night Billing = client charge for days worked 7PM–7AM (by clock-in time); blank = day Billing + $4 for 7AM–7PM/7PM–7AM rotation workers. Lookup is by name + company, exact match. Seeded from PrismXe Info (read 2026-11-05). Shift and Position show on the Payroll Recap PDF (night shifts are highlighted).</p>
 
 <datalist id="shift-list">
   <option value="4AM-12PM"></option>
