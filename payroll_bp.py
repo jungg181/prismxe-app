@@ -3004,9 +3004,9 @@ def _hours_pdf_bytes(co, start, end, result):
     ROW_H = 8.0
     TITLE_H = 8.0
     # Column widths (mm). Day columns fill the remaining width.
-    NAME_W = 33.0
-    SHIFT_W = 24.0
-    POS_W = 14.0
+    NAME_W = 31.0
+    SHIFT_W = 20.0
+    POS_W = 24.0  # fits 'Helper -> Foreman' at 7pt (20.8mm)
     WTOTAL_W = 17.0
     REG_W = 16.0
     OT_W = 16.0
@@ -3079,8 +3079,17 @@ def _hours_pdf_bytes(co, start, end, result):
         txt = _pdf_text(txt)
         if not txt:
             return
-        pdf.set_font("helvetica", "B" if bold else "", size)
         pdf.set_text_color(*color)
+        # Never overlap neighbour columns: shrink font, then
+        # truncate with ellipsis if still too wide.
+        while size > 5:
+            pdf.set_font("helvetica", "B" if bold else "", size)
+            if pdf.get_string_width(txt) <= w - 1.5:
+                break
+            size -= 0.5
+        pdf.set_font("helvetica", "B" if bold else "", size)
+        while txt and pdf.get_string_width(txt) > w - 1.5:
+            txt = txt[:-4].rstrip() + "..." if len(txt) > 4 else ""
         tw = pdf.get_string_width(txt)
         if align == "R":
             tx = x + w - 1.0 - tw
@@ -3466,9 +3475,9 @@ def _hours_xlsx_bytes(co, start, end, company_results):
         c_invot = c_invreg + 1
         c_invtot = c_invot + 1
         ncols = c_invtot
-        # PDF column widths (mm): NAME 33 SHIFT 24 POS 14 day 12.6
+        # PDF column widths (mm): NAME 31 SHIFT 20 POS 24 day ~12
         # WTOTAL 17 REG/OT 16 INVREG/INVOT 16 INVTOT 19.
-        widths = {c_name: 19, c_shift: 14, c_pos: 9,
+        widths = {c_name: 18, c_shift: 12, c_pos: 16,
                   c_wtotal: 10.5, c_reg: 10, c_ot: 10,
                   c_invreg: 10, c_invot: 10, c_invtot: 12}
         if combined:
@@ -3797,8 +3806,17 @@ def _timesheets_pdf_bytes(co, start, end, result):
         txt = _pdf_text(txt)
         if not txt:
             return
-        pdf.set_font("helvetica", "B" if bold else "", size)
         pdf.set_text_color(*color)
+        # Never overlap neighbour columns: shrink font, then
+        # truncate with ellipsis if still too wide.
+        while size > 5:
+            pdf.set_font("helvetica", "B" if bold else "", size)
+            if pdf.get_string_width(txt) <= w - 1.5:
+                break
+            size -= 0.5
+        pdf.set_font("helvetica", "B" if bold else "", size)
+        while txt and pdf.get_string_width(txt) > w - 1.5:
+            txt = txt[:-4].rstrip() + "..." if len(txt) > 4 else ""
         tw = pdf.get_string_width(txt)
         if align == "R":
             tx = x + w - 1.5 - tw
