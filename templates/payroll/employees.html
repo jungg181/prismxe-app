@@ -47,6 +47,14 @@
   <option value="Supervisor"></option>
 </datalist>
 
+<div id="company-filter" style="display:flex;align-items:center;gap:8px;margin:0 0 .6rem;flex-wrap:wrap">
+  <span class="small muted">Company:</span>
+  <button class="btn small" data-company="all" onclick="filterCompany('all')">ALL companies</button>
+  {% for c in companies %}
+  <button class="btn secondary small" data-company="{{ c.slug }}" onclick="filterCompany('{{ c.slug }}')">{{ c.name }} ({{ by_company[c.name]|length }})</button>
+  {% endfor %}
+</div>
+
 <div id="emp-filter" style="display:flex;align-items:center;gap:8px;margin:0 0 .6rem">
   <span class="small muted">Employees:</span>
   <button class="btn small" data-filter="active" onclick="filterEmployees('active')">Active</button>
@@ -55,8 +63,8 @@
 </div>
 
 {% for c in companies %}
-<div class="card emp-company">
-  <h2 style="margin-top:0"><a href="{{ url_for('.company_payroll', company=c.slug) }}">{{ c.name }}</a></h2>
+<div class="card emp-company" data-company="{{ c.slug }}">
+  <h2 style="margin-top:0"><a href="?company={{ c.slug }}" onclick="filterCompany('{{ c.slug }}');return false" title="Show only {{ c.name }}">{{ c.name }}</a> <span class="small muted">({{ by_company[c.name]|length }})</span> <a class="small" href="{{ url_for('.company_payroll', company=c.slug) }}">Payroll</a></h2>
   {% if by_company[c.name] %}
   <div class="table-scroll">
     <table class="emp-table">
@@ -88,28 +96,58 @@
 </div>
 {% endfor %}
 <script>
-// Employees filter: only one of Active / Inactive / ALL at a time,
-// Active is the default (same as the payroll index). Non-matching
-// employee rows are hidden completely; a company card with no
-// matching rows is hidden too (under ALL, empty companies still
-// show their "No employees" line).
-var empFilter = 'active';
-function filterEmployees(status){
-  empFilter = status;
+// Employees filters: company (ALL companies / one company) and
+// status (Active / Inactive / ALL) apply together. Clicking a
+// company button or a company section header shows only that
+// company. ?company=<slug> deep-links the company selection.
+var empStatus = 'active';
+var empCompany = 'all';
+function applyEmpFilters(){
   document.querySelectorAll('#emp-filter .btn').forEach(function(b){
-    b.classList.toggle('secondary', b.dataset.filter !== status);
+    b.classList.toggle('secondary', b.dataset.filter !== empStatus);
+  });
+  document.querySelectorAll('#company-filter .btn').forEach(function(b){
+    b.classList.toggle('secondary', b.dataset.company !== empCompany);
   });
   document.querySelectorAll('.emp-company').forEach(function(card){
+    var companyMatch = (empCompany === 'all' || card.dataset.company === empCompany);
     var rows = card.querySelectorAll('tbody tr');
     var shown = 0;
     rows.forEach(function(tr){
-      var match = (status === 'all' || tr.dataset.active === (status === 'active' ? 'true' : 'false'));
+      var match = companyMatch &&
+        (empStatus === 'all' || tr.dataset.active === (empStatus === 'active' ? 'true' : 'false'));
       tr.style.display = match ? '' : 'none';
       if (match) shown++;
     });
-    card.style.display = (rows.length === 0) ? (status === 'all' ? '' : 'none') : (shown ? '' : 'none');
+    if (!companyMatch) {
+      card.style.display = 'none';
+    } else if (rows.length === 0) {
+      // Empty company: show its "No employees" line under ALL
+      // companies + ALL status, or when picked directly.
+      card.style.display = (empCompany !== 'all' || empStatus === 'all') ? '' : 'none';
+    } else {
+      card.style.display = shown ? '' : 'none';
+    }
   });
 }
-filterEmployees('active');
+function filterEmployees(status){
+  empStatus = status;
+  applyEmpFilters();
+}
+function filterCompany(slug){
+  empCompany = slug;
+  applyEmpFilters();
+  var url = new URL(window.location.href);
+  if (slug === 'all') { url.searchParams.delete('company'); }
+  else { url.searchParams.set('company', slug); }
+  window.history.replaceState(null, '', url);
+}
+(function(){
+  var slug = new URLSearchParams(window.location.search).get('company');
+  if (slug && document.querySelector('#company-filter .btn[data-company="' + slug + '"]')) {
+    empCompany = slug;
+  }
+  applyEmpFilters();
+})();
 </script>
 {% endblock %}
