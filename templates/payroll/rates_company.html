@@ -5,7 +5,15 @@
 /* One employee at a time: pick a name, edit only their rate rows in a
    wrapping grid — no wide table, no horizontal scroll, nothing
    truncated ("7PM-7AM" always fully visible). */
-.emp-picker{width:340px;max-width:100%}
+.emp-search{width:340px;max-width:100%}
+.emp-list-row{display:grid;grid-template-columns:minmax(180px,1.4fr) repeat(5,minmax(90px,1fr)) 110px;
+  gap:8px;align-items:center;padding:8px 4px;cursor:pointer}
+.emp-list-row:hover{background:var(--bg-surface-secondary)}
+.emp-list-head{font-size:.82rem;font-weight:600;color:var(--text-secondary);cursor:default}
+.emp-list-head:hover{background:none}
+.emp-panel{padding:6px 4px 10px}
+@media (max-width:860px){.emp-list-row{grid-template-columns:minmax(140px,1.4fr) repeat(2,minmax(80px,1fr)) 90px}
+  .emp-list-row .hide-sm{display:none}}
 .emp-section{border-top:1px solid var(--border-color);padding:14px 0 6px}
 .emp-section h3{margin:0 0 10px;font-size:1.05rem}
 .rate-row{border:1px solid var(--border-color-light);border-radius:var(--radius-sm);
@@ -17,7 +25,7 @@
 .rate-actions input[type=date]{width:170px}
 </style>
 <h1>Rates — {{ company.name }}</h1>
-<p class="sub">Pick an employee, edit only their rates, then Save. Payroll Company routes the employee's auto-synced hours to that company (e.g. FireWatcher); leave it on Default routing for the normal clock-in pick. Staffing Rate = worker pay per hour. Billing Rate = client charge per hour. Night Billing = client charge for days worked 7PM–7AM (by clock-in time); blank = day Billing + $4 for 7AM–7PM/7PM–7AM rotation workers. Lookup is by name + company, exact match. Shift and Position show on the Payroll Recap PDF (night shifts are highlighted). <strong>From</strong> = rate applies from that date (blank = from the start). For a raise or position change, use <strong>Add change</strong>, pick the start date, then edit the new row — days before keep the old rate.</p>
+<p class="sub">Everyone is listed below — click an employee (or Edit) to change their rates right there, then Save. Payroll Company routes the employee's auto-synced hours to that company (e.g. FireWatcher); leave it on Default routing for the normal clock-in pick. Staffing Rate = worker pay per hour. Billing Rate = client charge per hour. Night Billing = client charge for days worked 7PM–7AM (by clock-in time); blank = day Billing + $4 for 7AM–7PM/7PM–7AM rotation workers. Lookup is by name + company, exact match. Shift and Position show on the Payroll Recap PDF (night shifts are highlighted). <strong>From</strong> = rate applies from that date (blank = from the start). For a raise or position change, use <strong>Add change</strong>, pick the start date, then edit the new row — days before keep the old rate.</p>
 
 <datalist id="shift-list">
   <option value="7AM-7PM"></option>
@@ -36,16 +44,8 @@
 </datalist>
 
 <div class="btn-row" style="margin:0 0 12px;align-items:center;gap:8px">
-  <label for="employee-picker" style="margin:0">Employee</label>
-  <select id="employee-picker" class="emp-picker" aria-label="Pick an employee to edit">
-    {% for name, rows in rates|groupby('name') %}
-    <option value="{{ name }}" data-active="{{ 1 if rows[0].active else 0 }}">{{ name }}{% if not rows[0].active %} (inactive){% endif %}</option>
-    {% endfor %}
-    {% for m in missing %}
-    <option value="{{ m.name }}" data-active="{{ 1 if m.active else 0 }}">{{ m.name }} (no rate yet){% if not m.active %} (inactive){% endif %}</option>
-    {% endfor %}
-    <option value="__all">Show all employees</option>
-  </select>
+  <label for="employee-search" style="margin:0">Search</label>
+  <input id="employee-search" class="emp-search" type="search" placeholder="Employee name" aria-label="Search employees">
   <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
     <input type="checkbox" id="hide-inactive" checked style="width:auto;height:18px">
     Hide inactive employees
@@ -58,14 +58,14 @@
     <input type="hidden" name="action" value="update_all">
     <input type="hidden" name="return_employee" class="return-employee" value="">
   </form>
-  <div class="btn-row" style="margin-bottom:6px">
-    <button class="btn" type="submit" form="save-all" id="save-btn">Save</button>
-    <span class="muted" id="save-note">Only the selected employee is saved — everyone else stays untouched.</span>
-  </div>
+  <p class="muted" style="margin:0 0 6px">Click an employee to edit. Saving updates only that employee — everyone else stays untouched.</p>
+  <div class="emp-list-row emp-list-head"><span>Employee</span><span class="hide-sm">Position</span><span class="hide-sm">Shift</span><span>Staffing</span><span class="hide-sm">Billing Day</span><span class="hide-sm">Billing Night</span><span></span></div>
 
   {% for name, rows in rates|groupby('name') %}
   <section class="emp-section{% if not rows[0].active %} inactive-section{% endif %}" data-employee="{{ name }}" data-active="{{ 1 if rows[0].active else 0 }}">
-    <h3><a href="{{ url_for('.employee_page', company=company.slug, name=name) }}">{{ name }}</a>{% if not rows[0].active %} <span class="muted small">(inactive)</span>{% endif %}</h3>
+    {% set latest = rows|last %}
+    <div class="emp-list-row" data-edit-toggle role="button" tabindex="0" aria-label="Edit {{ name }}"><span><a href="{{ url_for('.employee_page', company=company.slug, name=name) }}" onclick="event.stopPropagation()">{{ name }}</a></span><span class="hide-sm">{{ latest.get('position') or "—" }}</span><span class="hide-sm">{{ latest.get('shift') or "—" }}</span><span>{{ ("$%.2f"|format(latest.get('staffing'))) if latest.get('staffing') is not none else "—" }}</span><span class="hide-sm">{{ ("$%.2f"|format(latest.get('billing'))) if latest.get('billing') is not none else "—" }}</span><span class="hide-sm">{{ ("$%.2f"|format(latest.get('billing_night'))) if latest.get('billing_night') is not none else "—" }}</span><button class="btn secondary small" type="button" data-edit-btn>Edit</button></div>
+    <div class="emp-panel" hidden>
     {% for r in rows %}
     <div class="rate-row">
       <div class="rate-grid">
@@ -82,8 +82,11 @@
           <input type="hidden" name="action" value="add_change">
           <input type="hidden" name="id" value="{{ r.id }}">
           <input type="hidden" name="return_employee" class="return-employee" value="">
-          <input type="date" name="effective_from" required aria-label="Rate change start date for {{ r.name }}">
+          <label style="margin:0">New rate from:
+            <input type="date" name="effective_from" required aria-label="New rate start date for {{ r.name }}">
+          </label>
           <button class="btn secondary small" type="submit">Add change</button>
+          <span class="muted small">Raise / position change starting that date — earlier days keep the old rate.</span>
         </form>
         <form class="inline-form" method="post" action="{{ url_for('.company_rates', company=company.slug) }}" onsubmit="return confirm('Remove the rate for {{ r.name }} ({{ company.name }})?')">
           <input type="hidden" name="action" value="delete">
@@ -94,6 +97,8 @@
       </div>
     </div>
     {% endfor %}
+    <div class="btn-row"><button class="btn" type="submit" form="save-all" data-panel-save>Save</button></div>
+    </div>
   </section>
   {% else %}
   <p class="muted">No rates yet for {{ company.name }}. Add one below.</p>
@@ -102,7 +107,8 @@
   {% if missing %}
   {% for m in missing %}{% set name = m.name %}
   <section class="emp-section{% if not m.active %} inactive-section{% endif %}" data-employee="{{ name }}" data-active="{{ 1 if m.active else 0 }}">
-    <h3>{{ name }} <span class="badge">no rate yet</span>{% if not m.active %} <span class="muted small">(inactive)</span>{% endif %}</h3>
+    <div class="emp-list-row" data-edit-toggle role="button" tabindex="0" aria-label="Edit {{ name }}"><span>{{ name }} <span class="badge">no rate yet</span></span><span class="hide-sm">—</span><span class="hide-sm">—</span><span>—</span><span class="hide-sm">—</span><span class="hide-sm">—</span><button class="btn secondary small" type="button" data-edit-btn>Edit</button></div>
+    <div class="emp-panel" hidden>
     <p class="sub">Has payroll entries for {{ company.name }} but no rate row, so pay shows $0. Fill in a rate to add it.</p>
     <div class="rate-row">
       <div class="rate-grid">
@@ -122,13 +128,11 @@
         </form>
       </div>
     </div>
+    </div>
   </section>
   {% endfor %}
   {% endif %}
 
-  <div class="btn-row" style="margin-top:12px">
-    <button class="btn" type="submit" form="save-all" id="save-btn-2">Save</button>
-  </div>
 </div>
 
 <div class="card">
@@ -154,64 +158,60 @@
 
 <script>
 (function(){
-  var picker = document.getElementById('employee-picker');
+  var search = document.getElementById('employee-search');
   var hideBox = document.getElementById('hide-inactive');
   var countLabel = document.getElementById('inactive-count');
   var sections = Array.prototype.slice.call(document.querySelectorAll('.emp-section'));
 
-  function inactiveCount(){
-    return sections.filter(function(s){ return s.dataset.active !== '1'; }).length;
-  }
-  function apply(){
-    var sel = picker.value;
-    var showAll = sel === '__all';
-    sections.forEach(function(s){
-      var isSel = showAll || s.dataset.employee === sel;
-      var inactiveHidden = hideBox.checked && s.dataset.active !== '1' && !(!showAll && isSel);
-      var visible = isSel && !inactiveHidden;
-      s.style.display = visible ? '' : 'none';
-      // Only the selected employee's fields submit on Save; everyone
-      // else's rows are disabled, so the server leaves them untouched.
-      // In Show-all mode every field submits, as Save all did before.
-      s.querySelectorAll('input,select,button').forEach(function(el){
-        el.disabled = !(showAll || isSel);
+  function setPanel(section, open){
+    var panel = section.querySelector('.emp-panel');
+    panel.hidden = !open;
+    section.querySelector('[data-edit-btn]').textContent = open ? 'Close' : 'Edit';
+    // Only the open employee's fields submit on Save; everyone else's
+    // are disabled, so the server leaves them untouched.
+    panel.querySelectorAll('input,select,button').forEach(function(el){
+      el.disabled = !open;
+    });
+    if (open) {
+      section.querySelectorAll('.return-employee').forEach(function(el){
+        el.value = section.dataset.employee;
       });
+      var url = new URL(window.location.href);
+      url.searchParams.set('employee', section.dataset.employee);
+      window.history.replaceState(null, '', url);
+    }
+  }
+  function applyFilter(){
+    var q = (search.value || '').trim().toLowerCase();
+    sections.forEach(function(s){
+      var match = !q || s.dataset.employee.toLowerCase().indexOf(q) >= 0;
+      var inactiveHidden = hideBox.checked && s.dataset.active !== '1'
+        && s.querySelector('.emp-panel').hidden;
+      s.style.display = (match && !inactiveHidden) ? '' : 'none';
     });
-    // Hide inactive names from the picker while the toggle is on
-    // (the selected name always stays available).
-    Array.prototype.forEach.call(picker.options, function(o){
-      o.hidden = hideBox.checked && o.dataset.active === '0' && o.value !== sel;
-    });
-    var n = inactiveCount();
+    var n = sections.filter(function(s){ return s.dataset.active !== '1'; }).length;
     countLabel.textContent = n
       ? (hideBox.checked ? n + ' inactive hidden' : n + ' inactive shown') : '';
-    document.querySelectorAll('.return-employee').forEach(function(el){
-      el.value = showAll ? '' : sel;
+  }
+  sections.forEach(function(s){
+    setPanel(s, false);
+    s.querySelector('[data-edit-toggle]').addEventListener('click', function(){
+      var opening = s.querySelector('.emp-panel').hidden;
+      sections.forEach(function(other){ if (other !== s) setPanel(other, false); });
+      setPanel(s, opening);
+      applyFilter();
     });
-    document.getElementById('save-btn').textContent = showAll ? 'Save all' : 'Save';
-    document.getElementById('save-btn-2').textContent = showAll ? 'Save all' : 'Save';
-    document.getElementById('save-note').textContent = showAll
-      ? 'Edits to every employee below are saved together.'
-      : 'Only ' + sel + ' is saved — everyone else stays untouched.';
-    var url = new URL(window.location.href);
-    if (showAll) { url.searchParams.delete('employee'); }
-    else { url.searchParams.set('employee', sel); }
-    window.history.replaceState(null, '', url);
-  }
-  // Initial selection: ?employee=<name> deep link, else first active.
+  });
+  search.addEventListener('input', applyFilter);
+  hideBox.addEventListener('change', applyFilter);
+  // ?employee=<name> (e.g. after Save) reopens that employee's panel.
   var wanted = new URLSearchParams(window.location.search).get('employee');
-  var names = Array.prototype.map.call(picker.options, function(o){ return o.value; });
-  if (wanted && names.indexOf(wanted) >= 0) {
-    picker.value = wanted;
-  } else {
-    var firstActive = Array.prototype.filter.call(picker.options, function(o){
-      return o.value !== '__all' && o.dataset.active === '1';
-    })[0];
-    if (firstActive) picker.value = firstActive.value;
+  if (wanted) {
+    sections.forEach(function(s){
+      if (s.dataset.employee === wanted) setPanel(s, true);
+    });
   }
-  picker.addEventListener('change', apply);
-  hideBox.addEventListener('change', apply);
-  apply();
+  applyFilter();
 })();
 </script>
 {% endblock %}
