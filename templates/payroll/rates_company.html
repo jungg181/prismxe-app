@@ -54,7 +54,7 @@
 </div>
 
 <div class="card">
-  <form id="save-all" method="post" action="{{ url_for('.company_rates', company=company.slug) }}">
+  <form id="save-all" data-ajax-save method="post" action="{{ url_for('.company_rates', company=company.slug) }}">
     <input type="hidden" name="action" value="update_all">
     <input type="hidden" name="return_employee" class="return-employee" value="">
   </form>
