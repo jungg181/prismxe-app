@@ -370,10 +370,14 @@ def _paid_unpaid_summary(rows):
     partial_employees = 0
     paid_gross = 0.0
     unpaid_gross = 0.0
+    total_paid_days = 0
+    total_worked_days = 0
     for r in rows:
         info = r.get("paid_info") or {}
         paid_days = info.get("paid") or 0
         worked_days = info.get("worked") or 0
+        total_paid_days += paid_days
+        total_worked_days += worked_days
         if worked_days > 0:
             if paid_days >= worked_days:
                 paid_employees += 1
@@ -393,6 +397,9 @@ def _paid_unpaid_summary(rows):
         "paid_gross": round(paid_gross, 2),
         "unpaid_gross": round(unpaid_gross, 2),
         "total_gross": round(paid_gross + unpaid_gross, 2),
+        "paid_days": total_paid_days,
+        "worked_days": total_worked_days,
+        "unpaid_days": total_worked_days - total_paid_days,
     }
 
 
@@ -2121,6 +2128,75 @@ def toggle_paid(company):
     return redirect(url_for(".company_payroll", company=co["slug"],
                             **{"from": start.isoformat(),
                                "to": end.isoformat()}))
+
+
+@bp.post("/<company>/paid/all")
+def bulk_paid(company):
+    """Mark (or undo) EVERY worked day in the selected period as
+    paid, in one click. Covers the primary company plus any
+    Combine-with companies on the page. With an `employee` field
+    (the per-employee Paid button) only that employee's days in
+    that row's company change. Only days with payroll_hours > 0
+    in the period are touched; existing markers are kept."""
+    co = find_company(company)
+    if co is None:
+        return "Unknown company", 404
+    start, end = _period_args()
+    action = (request.form.get("action") or "mark").strip()
+    employee = (request.form.get("employee") or "").strip()
+    if employee:
+        # The row may belong to a combined company; the form posts
+        # to the primary company (so the redirect stays on this
+        # page) and names the row's company separately.
+        row_co = find_company(request.form.get("row_company") or "")
+        included = [row_co or co]
+    else:
+        included = [co] + _combine_companies(co)
+    markers = DB.setdefault("paid_markers", [])
+    existing = {(m.get("company"), m.get("employee"), m.get("date"))
+                for m in markers}
+    now = datetime.now(PHOENIX).isoformat(timespec="seconds")
+    changed = 0
+    for c in included:
+        worked = set()
+        for e in resolve_aliases(
+                [x for x in DB.get("entries", [])
+                 if x.get("company") == c["name"]],
+                DB.get("aliases", []), c["name"]):
+            emp = e.get("employee") or ""
+            d = e.get("date") or ""
+            if (emp and (e.get("payroll_hours") or 0) > 0
+                    and start.isoformat() <= d <= end.isoformat()
+                    and (not employee or emp == employee)):
+                worked.add((c["name"], emp, d))
+        if action == "undo":
+            keep = []
+            for m in markers:
+                key = (m.get("company"), m.get("employee"),
+                       m.get("date"))
+                if key in worked:
+                    changed += 1
+                else:
+                    keep.append(m)
+            markers[:] = keep
+        else:
+            for cname, emp, d in sorted(worked):
+                if (cname, emp, d) not in existing:
+                    markers.append({
+                        "id": "paid-" + uuid.uuid4().hex[:8],
+                        "company": cname, "employee": emp,
+                        "date": d, "paid_at": now})
+                    existing.add((cname, emp, d))
+                    changed += 1
+    save_db()
+    who = employee or "everyone"
+    flash(f"{changed} day(s) for {who} marked "
+          f"{'unpaid' if action == 'undo' else 'paid'} "
+          f"({start.isoformat()} to {end.isoformat()}).")
+    return redirect(url_for(
+        ".company_payroll", company=co["slug"],
+        combine=[c["slug"] for c in _combine_companies(co)],
+        **{"from": start.isoformat(), "to": end.isoformat()}))
 
 
 @bp.post("/<company>/entries/<entry_id>/hours")
