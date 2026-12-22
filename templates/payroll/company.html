@@ -55,7 +55,7 @@
   <div class="stat"><div class="k">Regular</div><div class="v" id="stat-regular">{{ fmt_hours(unpaid_total_reg) }}</div><div class="stat-sub">&nbsp;</div><div class="stat-sub">&nbsp;</div></div>
   <div class="stat"><div class="k">Overtime</div><div class="v" id="stat-overtime">{{ fmt_hours(unpaid_total_ot) }}</div><div class="stat-sub">&nbsp;</div><div class="stat-sub">&nbsp;</div></div>
   <div class="stat"><div class="k">Gross Pay</div><div class="money-stack stat-stack"><span class="money-label">Gross</span><span class="money-amount stat-gross-amount" id="stat-gross-pay">{{ money(paid_summary.total_gross) }}</span><span class="money-label paid-gross">Paid</span><span class="money-amount paid-gross" id="stat-gross-paid">{{ money(paid_summary.paid_gross) }}</span><span class="money-label remaining">Remaining</span><span class="money-amount remaining" id="stat-gross-remaining">{{ money(paid_summary.unpaid_gross) }}</span></div></div>
-  <div class="stat"><div class="k">Billing</div><div class="v">{{ money(result.totals.total_billing_gross) }}</div><div class="stat-sub">&nbsp;</div><div class="stat-sub">&nbsp;</div></div>
+  <div class="stat billing-stat" style="display:none"><div class="k">Billing</div><div class="v">{{ money(result.totals.total_billing_gross) }}</div><div class="stat-sub">&nbsp;</div><div class="stat-sub">&nbsp;</div></div>
 </div>
 
 <div class="card">
@@ -78,6 +78,7 @@
       <option value="gross-desc">Gross Pay (High → Low)</option>
       <option value="gross-asc">Gross Pay (Low → High)</option>
     </select>
+    <button class="btn secondary small" type="button" id="billing-toggle" onclick="toggleBilling()" title="Billing Rate / Billing Gross are hidden by default">Show Billing</button>
     </div>
   </div>
   <p id="paid-summary-line" class="small" style="margin:0 0 10px">
@@ -199,14 +200,24 @@
     .paid-day-btn{border-radius:999px;font-weight:700}
     .paid-day-btn.is-paid{background:#16a34a;color:#fff;border-color:#16a34a}
     .paid-day-btn.is-unpaid{background:transparent;color:#fbbf24;border:2px solid #f59e0b}
+    /* Billing Rate / Billing Gross + Billing stat card: hidden by
+       default on every page load (workers walk by the screen);
+       the Show Billing button reveals them for this view only.
+       The shown state is never saved, so a reload hides them. */
+    .billing-stat{display:none}
+    body.show-billing .billing-stat{display:block !important}
+    #emp-table .billing-col{display:none}
+    body.show-billing #emp-table th.billing-col,
+    body.show-billing #emp-table td.billing-col{display:table-cell}
+    body.show-billing #emp-table col.billing-col{display:table-column}
   </style>
   <div class="table-scroll">
     <table id="emp-table">
-      <colgroup><col style="width:330px"><col style="width:150px"><col style="width:140px"><col style="width:230px"><col style="width:180px"><col style="width:130px"><col style="width:125px"><col style="width:355px"></colgroup>
+      <colgroup><col style="width:330px"><col style="width:150px"><col style="width:140px"><col style="width:230px"><col class="billing-col" style="width:180px"><col class="billing-col" style="width:130px"><col style="width:125px"><col style="width:355px"></colgroup>
       <thead><tr>
         <th>Employee</th><th>Hours</th>
         <th class="num">Staffing Rate</th><th class="num">Gross Pay</th>
-        <th class="num">Billing Rate</th><th class="num">Billing Gross</th><th>Paid</th><th></th>
+        <th class="num billing-col">Billing Rate</th><th class="num billing-col">Billing Gross</th><th>Paid</th><th></th>
       </tr></thead>
       <tbody>
         {% for r in result.rows %}
@@ -216,8 +227,8 @@
           <td class="hours-cell"><div class="hours-line"><span class="hours-label">Regular</span><span id="reg-{{ loop.index }}">{{ fmt_hours(r.u_reg) }}</span></div><div class="hours-line"><span class="hours-label">Overtime</span><span id="ot-{{ loop.index }}">{{ fmt_hours(r.u_ot) }}</span></div><div class="hours-line is-total"><span class="hours-label">Total</span><span id="total-{{ loop.index }}">{{ fmt_hours(r.u_hours) }}</span></div></td>
           <td class="num" style="white-space:nowrap">{{ '—' if r.staffing is none else (r.staffing_label or money(r.staffing)) }}</td>
           <td class="num gross-cell" id="gross-{{ loop.index }}"><div class="money-stack" id="gross-stack-{{ loop.index }}"><span class="money-label">Gross</span><span class="money-amount gross-amount" id="gross-total-{{ loop.index }}">{{ '—' if r.gross_pay is none else money(r.gross_pay) }}</span>{% if r.paid_gross is not none %}<span class="money-label paid-gross" title="Paid days + prepaid">Paid</span><span class="money-amount paid-gross" id="gross-paid-{{ loop.index }}">{{ money(r.paid_gross) }}</span><span class="money-label left-gross">Remaining</span><span class="money-amount left-gross" id="gross-left-{{ loop.index }}">{{ money(r.remaining_gross) }}</span>{% else %}<span class="money-label">&nbsp;</span><span class="money-amount">&nbsp;</span><span class="money-label">&nbsp;</span><span class="money-amount">&nbsp;</span>{% endif %}</div></td>
-          <td class="num" style="white-space:nowrap">{{ '—' if r.billing is none else (r.billing_label or money(r.billing)) }}{% if r.billing_night is not none and r.billing is not none and r.billing_night != r.billing %} <span class="small muted" title="Night rate (7PM-7AM days)">/ {{ money(r.billing_night) }}N</span>{% endif %}</td>
-          <td class="num">{{ '—' if r.billing_gross is none else money(r.billing_gross) }}</td>
+          <td class="num billing-col" style="white-space:nowrap">{{ '—' if r.billing is none else (r.billing_label or money(r.billing)) }}{% if r.billing_night is not none and r.billing is not none and r.billing_night != r.billing %} <span class="small muted" title="Night rate (7PM-7AM days)">/ {{ money(r.billing_night) }}N</span>{% endif %}</td>
+          <td class="num billing-col">{{ '—' if r.billing_gross is none else money(r.billing_gross) }}</td>
           <td id="paid-summary-{{ loop.index }}" style="white-space:nowrap" data-emp-name="{{ r.employee }}" data-row-company="{{ r.company_slug }}" data-bulk-url="{{ url_for('.bulk_paid', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}">{% if ps and ps.worked > 0 %}<form class="bulk-paid-form" method="post" action="{{ url_for('.bulk_paid', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}" style="display:inline"><input type="hidden" name="employee" value="{{ r.employee }}"><input type="hidden" name="row_company" value="{{ r.company_slug }}"><input type="hidden" name="action" value="{{ 'undo' if ps.paid == ps.worked else 'mark' }}"><input type="hidden" name="paid_date" class="paid-date-field" value="{{ paid_today }}"><button class="paid-btn {{ 'is-paid' if ps.paid == ps.worked else ('is-partial' if ps.paid > 0 else 'is-unpaid') }}" type="submit" title="{{ 'All ' ~ ps.worked ~ ' day(s) paid — click to undo' if ps.paid == ps.worked else 'Click to mark all ' ~ ps.worked ~ ' day(s) in this period paid' }}">{{ '● Paid' if ps.paid == ps.worked else ('◐ ' ~ ps.paid ~ '/' ~ ps.worked if ps.paid > 0 else '○ Unpaid') }}</button></form>{% else %}<span class="small muted">—</span>{% endif %}</td>
           <td style="white-space:nowrap">{% if r.no_rate %}<span class="badge">No rate</span> {% endif %}{% if r.day_list %}<button class="btn secondary small" type="button" onclick="var el=document.getElementById('days-{{ loop.index }}');var open=el.style.display==='none';el.style.display=open?'':'none';this.textContent=open?'▾ Days':'▸ Days';if(open){var sc=this.closest('.table-scroll');if(sc)sc.scrollLeft=0;}">▸ Days</button> {% endif %}<a class="btn secondary small" href="{{ url_for('.pay_stub_pdf', company=r.company_slug, employee=r.employee, **{'from': start, 'to': end}) }}" title="Pay stub PDF for {{ r.employee }}">Pay Stub</a> <button class="btn secondary small" id="prepaid-btn-{{ loop.index }}" type="button" onclick="var el=document.getElementById('adv-{{ loop.index }}');el.style.display=el.style.display==='none'?'':'none';">Prepaid{% if r.advance_total %} {{ money(r.advance_total).replace('.00','') }}{% endif %}</button></td>
         </tr>
@@ -314,8 +325,8 @@
           <td class="hours-cell"><div class="hours-line"><span class="hours-label">Regular</span><span id="total-reg">{{ fmt_hours(unpaid_total_reg) }}</span></div><div class="hours-line"><span class="hours-label">Overtime</span><span id="total-ot">{{ fmt_hours(unpaid_total_ot) }}</span></div><div class="hours-line is-total"><span class="hours-label">Total</span><span id="total-hours">{{ fmt_hours(unpaid_total_hours) }}</span></div></td>
           <td></td>
           <td class="num gross-cell" id="total-gross-pay"><div class="money-stack"><span class="money-label">Gross</span><span class="money-amount gross-amount" id="total-gross-total">{{ money(paid_summary.total_gross) }}</span><span class="money-label paid-gross">Paid</span><span class="money-amount paid-gross" id="total-gross-paid">{{ money(paid_summary.paid_gross) }}</span><span class="money-label left-gross">Remaining</span><span class="money-amount left-gross" id="total-gross-left">{{ money(paid_summary.unpaid_gross) }}</span></div></td>
-          <td></td>
-          <td class="num">{{ money(result.totals.total_billing_gross) }}</td>
+          <td class="billing-col"></td>
+          <td class="num billing-col">{{ money(result.totals.total_billing_gross) }}</td>
           <td></td>
           <td></td>
         </tr>
@@ -910,6 +921,11 @@ document.addEventListener('submit', function(ev){
 // each employee's Days detail row follows its main row. Filtering
 // closes every Days list (the user re-opens the one they want) and
 // resets its toggle button so it reads closed.
+function toggleBilling(){
+  var shown = document.body.classList.toggle('show-billing');
+  var btn = document.getElementById('billing-toggle');
+  if(btn) btn.textContent = shown ? 'Hide Billing' : 'Show Billing';
+}
 function filterByPaid(mode){
   var table = document.getElementById('emp-table');
   if(!table) return;
