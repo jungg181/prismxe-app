@@ -1977,7 +1977,7 @@ def _company_page_data(co, start, end):
                 and m.get("date")
                 and start.isoformat() <= m.get("date") <= end.isoformat()):
             emp = m.get("employee") or ""
-            paid_at = m.get("paid_at") or ""
+            paid_at = m.get("paid_on") or m.get("paid_at") or ""
             paid_dates.setdefault(emp, {})[m.get("date")] = (
                 paid_at[5:10] if len(paid_at) >= 10 else paid_at)
     from datetime import timedelta as _td, date as _date
@@ -2117,6 +2117,7 @@ def company_payroll(company):
         issues=_issues_for(included, rows, start, end),
         companies=DB.get("companies", []),
         position_options=position_options,
+        paid_today=datetime.now(PHOENIX).date().isoformat(),
         money=_money, fmt_hours=_fmt_hours)
 
 
@@ -2181,6 +2182,19 @@ def _paid_redirect(co, start, end):
         **{"from": start.isoformat(), "to": end.isoformat()}))
 
 
+def _paid_date_arg():
+    """Chosen Paid date from the page picker (paid_date field):
+    strict YYYY-MM-DD, anything else falls back to today
+    (Phoenix) — the day the money was handed over."""
+    raw = (request.form.get("paid_date") or "").strip()
+    if len(raw) == 10:
+        try:
+            return date.fromisoformat(raw)
+        except ValueError:
+            pass
+    return datetime.now(PHOENIX).date()
+
+
 @bp.post("/<company>/paid")
 def toggle_paid(company):
     """Mark (or unmark) one DAY as paid for one employee.
@@ -2212,12 +2226,14 @@ def toggle_paid(company):
         paid = want.strip() in ("1", "true", "yes")
     else:
         paid = not existing
+    paid_on = _paid_date_arg()
     if paid and not existing:
         markers.append({
             "id": "paid-" + uuid.uuid4().hex[:8],
             "company": co["name"],
             "employee": employee,
             "date": day.isoformat(),
+            "paid_on": paid_on.isoformat(),
             "paid_at": datetime.now(PHOENIX).isoformat(timespec="seconds"),
         })
     elif not paid:
@@ -2284,8 +2300,7 @@ def toggle_paid(company):
         return jsonify({
             "ok": True, "paid": paid,
             "paid_summary": _paid_unpaid_summary(_summary_rows),
-            "paid_date": (datetime.now(PHOENIX).strftime("%m-%d")
-                          if paid else ""),
+            "paid_date": (paid_on.strftime("%m-%d") if paid else ""),
             "paid_count": len(paid_dates),
             "worked": len(worked_dates),
             "unpaid_gross": _u["gross"].get(employee),
@@ -2334,6 +2349,7 @@ def bulk_paid(company):
     existing = {(m.get("company"), m.get("employee"), m.get("date"))
                 for m in markers}
     now = datetime.now(PHOENIX).isoformat(timespec="seconds")
+    paid_on = _paid_date_arg().isoformat()
     changed = 0
     for c in included:
         worked = set()
@@ -2363,7 +2379,8 @@ def bulk_paid(company):
                     markers.append({
                         "id": "paid-" + uuid.uuid4().hex[:8],
                         "company": cname, "employee": emp,
-                        "date": d, "paid_at": now})
+                        "date": d, "paid_on": paid_on,
+                        "paid_at": now})
                     existing.add((cname, emp, d))
                     changed += 1
     save_db()
