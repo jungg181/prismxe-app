@@ -13,6 +13,8 @@
 .company-card .company-text strong{font-size:1.05rem}
 .company-card .company-text span{color:var(--muted);font-size:.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .company-card .card-stats{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:.92rem}
+.company-card .open-btn{margin-left:auto;background:var(--primary);color:#06231d;border-radius:var(--radius-sm);padding:8px 18px;font-weight:700;font-size:.9rem;white-space:nowrap}
+.company-card a.card-main:hover .open-btn{background:var(--brand-strong)}
 .badge-settled{background:var(--green-bg);color:var(--green);border-radius:10px;padding:2px 9px;font-size:.8rem;font-weight:600}
 .badge-unpaid{background:var(--amber-bg);color:var(--amber);border-radius:10px;padding:2px 9px;font-size:.8rem;font-weight:600}
 .badge-nohours{background:var(--hover-bg);color:var(--muted);border-radius:10px;padding:2px 9px;font-size:.8rem}
@@ -102,6 +104,7 @@ details.accordion summary{cursor:pointer;font-weight:600}
         {% if c.stats.worked_days == 0 %}<span class="badge-nohours">No hours</span>
         {% elif c.stats.settled %}<span class="badge-settled">Settled</span>
         {% else %}<span class="badge-unpaid">Unpaid · {{ c.stats.unpaid_days }} day{{ 's' if c.stats.unpaid_days != 1 }}</span>{% endif %}
+        <span class="open-btn">Open →</span>
       </span>
     </a>
     <div class="btn-row" style="flex-wrap:nowrap">
