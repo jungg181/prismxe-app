@@ -1304,8 +1304,8 @@ def index():
     presets = {
         "this_week": (monday, monday + timedelta(days=6)),
         "last_week": (monday - timedelta(days=7), monday - timedelta(days=1)),
-        "last_2_weeks": (monday - timedelta(days=7),
-                         monday + timedelta(days=6)),
+        "last_2_weeks": (monday - timedelta(days=14),
+                         monday - timedelta(days=1)),
     }
     settings = DB.get("settings") or {}
     return render_template(
