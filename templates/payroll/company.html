@@ -78,7 +78,6 @@
       <option value="gross-desc">Gross Pay (High → Low)</option>
       <option value="gross-asc">Gross Pay (Low → High)</option>
     </select>
-    <button class="btn secondary small" type="button" id="billing-toggle" onclick="toggleBilling()" title="Billing Rate / Billing Gross are masked by default">Show Billing</button>
     </div>
   </div>
   <p id="paid-summary-line" class="small" style="margin:0 0 10px">
@@ -209,25 +208,24 @@
     .billing-mask{letter-spacing:2px}
     body.show-billing .billing-mask{display:none}
     body.show-billing .billing-real{display:inline !important}
-    /* Paid date picker: its own header row directly above the
-       Paid column, never floating at the far right. The picker
-       cell starts at the Paid column's left edge and spans Paid +
-       the actions column (label + date input are wider than the
-       125px Paid column alone). It is a real table cell after
-       the Billing columns, so it stays aligned above Paid
-       whether Billing numbers are masked or shown. */
-    #emp-table tr.paid-date-row > th{background:transparent;border-bottom:none;padding:0 12px 8px;text-align:left}
-    #emp-table .paid-date-cell{display:flex;align-items:center;gap:8px;white-space:nowrap}
-    #emp-table .paid-date-cell label{color:var(--text-muted);font-size:.85rem;font-weight:600}
-    #paid-date-picker{width:150px;min-height:36px;box-sizing:border-box;padding:6px 8px;font-size:.9rem}
+    /* Controls header row: Show/Hide Billing button centered
+       over the Billing Rate + Billing Gross columns, Paid date
+       picker centered within the 125px Paid column. Real table
+       cells, so alignment holds masked or shown. */
+    #emp-table tr.paid-date-row > th{background:transparent;border-bottom:none;padding:0 12px 8px;text-align:left;vertical-align:bottom}
+    #emp-table tr.paid-date-row > th.billing-toggle-cell{text-align:center;padding-left:0;padding-right:0}
+    #emp-table tr.paid-date-row > th.paid-date-th{padding-left:2px;padding-right:2px}
+    #emp-table .paid-date-cell{display:flex;flex-direction:column;align-items:center;gap:2px;white-space:nowrap}
+    #emp-table .paid-date-cell label{color:var(--text-muted);font-size:.8rem;font-weight:600}
+    #paid-date-picker{width:121px;min-height:32px;box-sizing:border-box;padding:4px 2px;font-size:.85rem;text-align:center}
   </style>
   <div class="table-scroll">
     <table id="emp-table">
       <colgroup><col style="width:330px"><col style="width:150px"><col style="width:140px"><col style="width:230px"><col class="billing-col" style="width:180px"><col class="billing-col" style="width:130px"><col style="width:125px"><col style="width:355px"></colgroup>
       <thead><tr class="paid-date-row">
         <th></th><th></th><th></th><th></th>
-        <th class="billing-col"></th><th class="billing-col"></th>
-        <th colspan="2"><span class="paid-date-cell"><label for="paid-date-picker">Paid date</label><input type="date" id="paid-date-picker" value="{{ paid_today }}" title="Date the money was given — recorded on every Paid mark"></span></th>
+        <th class="billing-col billing-toggle-cell" colspan="2"><button class="btn secondary small" type="button" id="billing-toggle" onclick="toggleBilling()" title="Billing Rate / Billing Gross are masked by default">Show Billing</button></th>
+        <th class="paid-date-th"><span class="paid-date-cell"><label for="paid-date-picker">Paid date</label><input type="date" id="paid-date-picker" value="{{ paid_today }}" title="Date the money was given — recorded on every Paid mark"></span></th><th></th>
       </tr><tr>
         <th>Employee</th><th>Hours</th>
         <th class="num">Staffing Rate</th><th class="num">Gross Pay</th>
