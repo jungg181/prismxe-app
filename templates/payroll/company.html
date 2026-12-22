@@ -1,9 +1,6 @@
 {% extends "payroll/base.html" %}
 {% block title %}{{ company.name }} Payroll{% endblock %}
 {% block content %}
-<h1>{{ company.name }} Payroll</h1>
-<p class="sub">{{ start }} → {{ end }} · Overtime: hours over 40 in a Mon–Sun week at 1.5×{% if combine_cos %} · Combined with {{ combine_cos|map(attribute='name')|join(', ') }}{% endif %}</p>
-
 <div class="card">
   <form method="get" action="{{ url_for('.company_payroll', company=company.slug) }}" class="top-form">
     <section class="tf-sec tf-period-sec">
