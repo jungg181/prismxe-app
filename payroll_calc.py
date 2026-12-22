@@ -39,6 +39,22 @@ def _money(value):
     return round(float(value) + 0.0, 2)
 
 
+def _rate_short(value):
+    """Compact rate for mixed-rate labels: $35, $35.50 (no trailing
+    .00) so '$35→$50/$54N' fits its column without overlapping."""
+    v = float(value)
+    return f"${v:,.0f}" if v == int(v) else f"${v:,.2f}"
+
+
+def _mixed_label(segments, key):
+    """'$35→$50' when the rate changed mid-period, else '' so the
+    page falls back to the normal $35.00 money format."""
+    vals = [_rate_short(seg[key]) for seg in segments
+            if seg[key] is not None
+            and (seg["reg_hours"] + seg["ot_hours"]) > 0]
+    return "→".join(vals) if len(set(vals)) > 1 else ""
+
+
 def _is_night_shift(shift):
     """True for a night shift: the text says 'night', or the shift
     spans midnight (starts PM, ends AM, e.g. '7PM-7AM'). Night-shift
@@ -521,14 +537,8 @@ def compute_payroll(entries, rates, company, start, end,
             "total_hours": round(reg + ot, 2),
             "staffing": staffing, "billing": billing,
             "billing_night": billing_night,
-            "staffing_label": " \u2192 ".join(
-                f"${seg['staffing']:.2f}" for seg in rate_segments
-                if seg["staffing"] is not None
-                and (seg["reg_hours"] + seg["ot_hours"]) > 0),
-            "billing_label": " \u2192 ".join(
-                f"${seg['billing']:.2f}" for seg in rate_segments
-                if seg["billing"] is not None
-                and (seg["reg_hours"] + seg["ot_hours"]) > 0),
+            "staffing_label": _mixed_label(rate_segments, "staffing"),
+            "billing_label": _mixed_label(rate_segments, "billing"),
             "rate_segments": rate_segments,
             "reg_day_hours": split["reg_day"],
             "reg_night_hours": split["reg_night"],
