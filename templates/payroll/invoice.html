@@ -164,7 +164,7 @@
       <tbody>
         {% for ex in inv.expenses %}
         <tr><td>{{ ex.description }}</td><td class="num">{{ money(ex.amount) }}</td>
-        <td><form class="inline-form" method="post" action="{{ url_for('.delete_expense', company=company.slug, exp_id=ex.id, **{'from': start, 'to': end}) }}"><button class="btn danger small" type="submit">Remove</button></form></td></tr>
+        <td><form class="inline-form" data-ajax data-ajax-remove="tr" method="post" action="{{ url_for('.delete_expense', company=company.slug, exp_id=ex.id, **{'from': start, 'to': end}) }}"><button class="btn danger small" type="submit">Remove</button></form></td></tr>
         {% endfor %}
       </tbody>
     </table>
