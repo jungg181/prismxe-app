@@ -148,28 +148,28 @@
     /* Position sits under the company name inside the Employee
        cell (compact input, same width in every row); the
        placeholder stays very faint so it never looks like a value. */
-    #emp-table input.position-input{width:240px;height:32px;box-sizing:border-box;padding:6px 8px;font-size:.85rem}
+    #emp-table input.position-input{width:240px;height:28px;box-sizing:border-box;padding:6px 8px;font-size:.85rem}
     /* Employee cell stack: name / company / position with the SAME
        4px gap between each part in every row. The name does not
        reserve a blank second line (that made the gap under a
        one-line name look bigger than under a two-line name);
-       row height stays uniform because the 5-line Gross stack
-       is taller than this cell either way. */
-    #emp-table .emp-company{font-size:.82rem;color:var(--text-muted);line-height:18px;height:18px;margin-top:4px;white-space:nowrap}
+       Prepaid/Net lines render only when the employee has a
+       prepaid this period, so no blank space sits under Position. */
+    #emp-table .emp-company{font-size:.82rem;color:var(--text-muted);line-height:16px;height:16px;margin-top:4px;white-space:nowrap}
     #emp-table .emp-position{display:flex;align-items:center;gap:6px;margin-top:4px}
     #emp-table .emp-position input.position-input{flex:0 1 240px;min-width:0}
     /* Hours cell: Regular on top, Overtime under it, Total last.
-       Every line is the same fixed 22px height, matching the
+       Every line is the same fixed 20px height, matching the
        Gross money-stack rows, so the vertical rhythm is even. */
-    #emp-table .hours-line{display:grid;grid-template-columns:64px 52px;column-gap:8px;justify-content:end;align-items:center;height:22px;line-height:22px;white-space:nowrap;text-align:right}
+    #emp-table .hours-line{display:grid;grid-template-columns:64px 52px;column-gap:8px;justify-content:end;align-items:center;height:20px;line-height:20px;white-space:nowrap;text-align:right}
     #emp-table .hours-line .hours-label{color:var(--text-muted);font-size:.85rem}
     #emp-table .hours-line.is-total{border-top:1px solid var(--border,#2a3548);box-sizing:border-box;font-weight:700}
     /* Employee names wrap to two lines instead of truncating with
        an ellipsis. All cells top-align so every stack in the row
        starts at the same height. */
-    #emp-table > tbody > tr > td{vertical-align:top}
-    #emp-table td.emp{white-space:normal;overflow-wrap:break-word;line-height:22px}
-    #emp-table td.emp a{display:block;line-height:22px;font-weight:700}
+    #emp-table > tbody > tr > td{vertical-align:top;padding-top:6px;padding-bottom:6px}
+    #emp-table td.emp{white-space:normal;overflow-wrap:break-word;line-height:20px}
+    #emp-table td.emp a{display:block;line-height:20px;font-weight:700}
     /* Rate cells never spill into the next column */
     #emp-table td.num{overflow:hidden;text-overflow:ellipsis}
     main{max-width:1720px}
@@ -177,11 +177,11 @@
     #emp-table .position-status{font-size:12px;margin-left:6px;white-space:nowrap}
     /* Money stacks (Gross Pay cell, PAYROLL TOTAL, top card):
        a narrow label column right next to a fixed amount column,
-       every amount right-aligned so decimals line up. Five
-       reserved lines in the table (Gross/Paid/Remaining/Prepaid/Net)
-       keep every row the same height; amounts always show cents. */
+       every amount right-aligned so decimals line up. Three lines
+       normally (Gross/Paid/Remaining); Prepaid/Net appear only
+       when present, never as blank reserved lines. */
     .stat-sub{min-height:1.35em;line-height:1.35;white-space:nowrap;font-size:.85rem;color:var(--text-muted)}
-    .money-stack{display:grid;grid-template-columns:76px 118px;grid-auto-rows:22px;column-gap:8px;justify-content:end;align-items:center;white-space:nowrap;line-height:22px}
+    .money-stack{display:grid;grid-template-columns:76px 118px;grid-auto-rows:20px;column-gap:8px;justify-content:end;align-items:center;white-space:nowrap;line-height:20px}
     .money-stack .money-label{text-align:left;font-size:.85rem;color:var(--text-muted)}
     .money-stack .money-amount{text-align:right;font-variant-numeric:tabular-nums}
     .money-stack .gross-amount{font-weight:700}
@@ -220,7 +220,7 @@
           <td class="emp" title="{{ r.employee }}"><a href="{{ url_for('.employee_page', company=r.company_slug, name=r.employee) }}">{{ r.employee }}</a><div class="emp-company">{{ r.company_name }}</div><div class="emp-position"><input class="position-input" title="{{ r.position_value }}" type="text" list="position-options" value="{{ r.position_value }}" placeholder="Position" data-employee="{{ r.employee }}" data-url="{{ url_for('.update_employee_position', company=r.company_slug) }}" aria-label="Position for {{ r.employee }}"><span class="position-status"></span></div></td>
           <td class="hours-cell"><div class="hours-line"><span class="hours-label">Regular</span><span id="reg-{{ loop.index }}">{{ fmt_hours(r.u_reg) }}</span></div><div class="hours-line"><span class="hours-label">Overtime</span><span id="ot-{{ loop.index }}">{{ fmt_hours(r.u_ot) }}</span></div><div class="hours-line is-total"><span class="hours-label">Total</span><span id="total-{{ loop.index }}">{{ fmt_hours(r.u_hours) }}</span></div></td>
           <td class="num" style="white-space:nowrap">{{ '—' if r.staffing is none else (r.staffing_label or money(r.staffing)) }}</td>
-          <td class="num gross-cell" id="gross-{{ loop.index }}"><div class="money-stack"><span class="money-label">Gross</span><span class="money-amount gross-amount" id="gross-total-{{ loop.index }}">{{ '—' if r.gross_pay is none else money(r.gross_pay) }}</span>{% if r.paid_gross is not none %}<span class="money-label paid-gross">Paid</span><span class="money-amount paid-gross" id="gross-paid-{{ loop.index }}">{{ money(r.paid_gross) }}</span><span class="money-label left-gross">Remaining</span><span class="money-amount left-gross" id="gross-left-{{ loop.index }}">{{ money(r.remaining_gross) }}</span>{% else %}<span class="money-label">&nbsp;</span><span class="money-amount">&nbsp;</span><span class="money-label">&nbsp;</span><span class="money-amount">&nbsp;</span>{% endif %}{% if r.advance_total %}<span class="money-label prepaid-amount" title="Prepaid already paid in this period">Prepaid</span><span class="money-amount prepaid-amount">-{{ money(r.advance_total) }}</span><span class="money-label net-pay">Net</span><span class="money-amount net-pay">{{ '—' if r.net_pay is none else money(r.net_pay) }}</span>{% else %}<span class="money-label">&nbsp;</span><span class="money-amount">&nbsp;</span><span class="money-label">&nbsp;</span><span class="money-amount">&nbsp;</span>{% endif %}</div></td>
+          <td class="num gross-cell" id="gross-{{ loop.index }}"><div class="money-stack"><span class="money-label">Gross</span><span class="money-amount gross-amount" id="gross-total-{{ loop.index }}">{{ '—' if r.gross_pay is none else money(r.gross_pay) }}</span>{% if r.paid_gross is not none %}<span class="money-label paid-gross">Paid</span><span class="money-amount paid-gross" id="gross-paid-{{ loop.index }}">{{ money(r.paid_gross) }}</span><span class="money-label left-gross">Remaining</span><span class="money-amount left-gross" id="gross-left-{{ loop.index }}">{{ money(r.remaining_gross) }}</span>{% else %}<span class="money-label">&nbsp;</span><span class="money-amount">&nbsp;</span><span class="money-label">&nbsp;</span><span class="money-amount">&nbsp;</span>{% endif %}{% if r.advance_total %}<span class="money-label prepaid-amount" title="Prepaid already paid in this period">Prepaid</span><span class="money-amount prepaid-amount">-{{ money(r.advance_total) }}</span><span class="money-label net-pay">Net</span><span class="money-amount net-pay">{{ '—' if r.net_pay is none else money(r.net_pay) }}</span>{% endif %}</div></td>
           <td class="num" style="white-space:nowrap">{{ '—' if r.billing is none else (r.billing_label or money(r.billing)) }}{% if r.billing_night is not none and r.billing is not none and r.billing_night != r.billing %} <span class="small muted" title="Night rate (7PM-7AM days)">/ {{ money(r.billing_night) }}N</span>{% endif %}</td>
           <td class="num">{{ '—' if r.billing_gross is none else money(r.billing_gross) }}</td>
           <td id="paid-summary-{{ loop.index }}" style="white-space:nowrap" data-emp-name="{{ r.employee }}" data-row-company="{{ r.company_slug }}" data-bulk-url="{{ url_for('.bulk_paid', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}">{% if ps and ps.worked > 0 %}<form method="post" action="{{ url_for('.bulk_paid', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}" style="display:inline"><input type="hidden" name="employee" value="{{ r.employee }}"><input type="hidden" name="row_company" value="{{ r.company_slug }}"><input type="hidden" name="action" value="{{ 'undo' if ps.paid == ps.worked else 'mark' }}"><button class="paid-btn {{ 'is-paid' if ps.paid == ps.worked else ('is-partial' if ps.paid > 0 else 'is-unpaid') }}" type="submit" title="{{ 'All ' ~ ps.worked ~ ' day(s) paid — click to undo' if ps.paid == ps.worked else 'Click to mark all ' ~ ps.worked ~ ' day(s) in this period paid' }}">{{ '● Paid' if ps.paid == ps.worked else ('◐ ' ~ ps.paid ~ '/' ~ ps.worked if ps.paid > 0 else '○ Unpaid') }}</button></form>{% else %}<span class="small muted">—</span>{% endif %}</td>
