@@ -5,7 +5,15 @@
 /* One employee at a time per company: pick a name, edit only their
    rate rows in a wrapping grid — no wide table, no horizontal
    scroll, nothing truncated ("7PM-7AM" always fully visible). */
-.emp-picker{width:340px;max-width:100%}
+.emp-search{width:340px;max-width:100%}
+.emp-list-row{display:grid;grid-template-columns:minmax(180px,1.4fr) repeat(5,minmax(90px,1fr)) 110px;
+  gap:8px;align-items:center;padding:8px 4px;cursor:pointer}
+.emp-list-row:hover{background:var(--bg-surface-secondary)}
+.emp-list-head{font-size:.82rem;font-weight:600;color:var(--text-secondary);cursor:default}
+.emp-list-head:hover{background:none}
+.emp-panel{padding:6px 4px 10px}
+@media (max-width:860px){.emp-list-row{grid-template-columns:minmax(140px,1.4fr) repeat(2,minmax(80px,1fr)) 90px}
+  .emp-list-row .hide-sm{display:none}}
 .emp-section{border-top:1px solid var(--border-color);padding:14px 0 6px}
 .emp-section h3{margin:0 0 10px;font-size:1.05rem}
 .rate-row{border:1px solid var(--border-color-light);border-radius:var(--radius-sm);
@@ -17,7 +25,7 @@
 .rate-actions input[type=date]{width:170px}
 </style>
 <h1>Rates</h1>
-<p class="sub">Pick an employee in each company, edit only their rates, then Save. Staffing Rate = worker pay per hour. Billing Rate = client charge per hour. Night Billing = client charge for days worked 7PM–7AM (by clock-in time); blank = day Billing + $4 for 7AM–7PM/7PM–7AM rotation workers. Lookup is by name + company, exact match. Shift and Position show on the Payroll Recap PDF (night shifts are highlighted). <strong>From</strong> = rate applies from that date (blank = from the start). For a raise, use <strong>Add change</strong>, pick the start date, then edit the new row.</p>
+<p class="sub">Everyone is listed below — click an employee (or Edit) to change their rates right there, then Save. Staffing Rate = worker pay per hour. Billing Rate = client charge per hour. Night Billing = client charge for days worked 7PM–7AM (by clock-in time); blank = day Billing + $4 for 7AM–7PM/7PM–7AM rotation workers. Lookup is by name + company, exact match. Shift and Position show on the Payroll Recap PDF (night shifts are highlighted). <strong>From</strong> = rate applies from that date (blank = from the start). For a raise, use <strong>Add change</strong>, pick the start date, then edit the new row.</p>
 
 <datalist id="shift-list">
   <option value="7AM-7PM"></option>
@@ -52,20 +60,17 @@
     <input type="hidden" name="return_employee" class="return-employee" value="">
   </form>
   <div class="btn-row" style="margin-bottom:6px;align-items:center;gap:8px">
-    <label style="margin:0">Employee</label>
-    <select class="emp-picker" aria-label="Pick an employee to edit in {{ comp }}">
-      {% for name, erows in rows|groupby('name') %}
-      <option value="{{ name }}" data-active="{{ 1 if erows[0].active else 0 }}">{{ name }}{% if not erows[0].active %} (inactive){% endif %}</option>
-      {% endfor %}
-      <option value="__all">Show all employees</option>
-    </select>
-    <button class="btn" type="submit" form="save-all-{{ group_idx }}" data-save-btn>Save</button>
-    <span class="muted" data-save-note>Only the selected employee is saved — everyone else stays untouched.</span>
+    <label style="margin:0">Search</label>
+    <input class="emp-search" type="search" placeholder="Employee name" aria-label="Search employees in {{ comp }}">
+    <span class="muted">Click an employee to edit; saving updates only them.</span>
   </div>
 
+  <div class="emp-list-row emp-list-head"><span>Employee</span><span class="hide-sm">Position</span><span class="hide-sm">Shift</span><span>Staffing</span><span class="hide-sm">Billing Day</span><span class="hide-sm">Billing Night</span><span></span></div>
   {% for name, erows in rows|groupby('name') %}
   <section class="emp-section{% if not erows[0].active %} inactive-section{% endif %}" data-employee="{{ name }}" data-active="{{ 1 if erows[0].active else 0 }}">
-    <h3>{{ name }}{% if not erows[0].active %} <span class="muted small">(inactive)</span>{% endif %}</h3>
+    {% set latest = erows|last %}
+    <div class="emp-list-row" data-edit-toggle role="button" tabindex="0" aria-label="Edit {{ name }}"><span>{{ name }}</span><span class="hide-sm">{{ latest.get('position') or "—" }}</span><span class="hide-sm">{{ latest.get('shift') or "—" }}</span><span>{{ ("$%.2f"|format(latest.get('staffing'))) if latest.get('staffing') is not none else "—" }}</span><span class="hide-sm">{{ ("$%.2f"|format(latest.get('billing'))) if latest.get('billing') is not none else "—" }}</span><span class="hide-sm">{{ ("$%.2f"|format(latest.get('billing_night'))) if latest.get('billing_night') is not none else "—" }}</span><button class="btn secondary small" type="button" data-edit-btn>Edit</button></div>
+    <div class="emp-panel" hidden>
     {% for r in erows %}
     <div class="rate-row">
       <div class="rate-grid">
@@ -82,8 +87,11 @@
           <input type="hidden" name="action" value="add_change">
           <input type="hidden" name="id" value="{{ r.id }}">
           <input type="hidden" name="return_employee" class="return-employee" value="">
-          <input type="date" name="effective_from" required aria-label="Rate change start date for {{ r.name }}">
+          <label style="margin:0">New rate from:
+            <input type="date" name="effective_from" required aria-label="New rate start date for {{ r.name }}">
+          </label>
           <button class="btn secondary small" type="submit">Add change</button>
+          <span class="muted small">Raise / position change starting that date — earlier days keep the old rate.</span>
         </form>
         <form class="inline-form" method="post" action="{{ url_for('.rates') }}" onsubmit="return confirm('Remove the rate for {{ r.name }} ({{ r.company }})?')">
           <input type="hidden" name="action" value="delete">
@@ -94,12 +102,11 @@
       </div>
     </div>
     {% endfor %}
+    <div class="btn-row"><button class="btn" type="submit" form="save-all-{{ group_idx }}" data-panel-save>Save</button></div>
+    </div>
   </section>
   {% endfor %}
 
-  <div class="btn-row" style="margin-top:12px">
-    <button class="btn" type="submit" form="save-all-{{ group_idx }}" data-save-btn>Save</button>
-  </div>
 </div>
 {% endfor %}
 
@@ -128,34 +135,32 @@
   var countLabel = document.getElementById('inactive-count');
   var wanted = new URLSearchParams(window.location.search).get('employee');
 
-  function applyCard(card){
-    var picker = card.querySelector('.emp-picker');
-    var sections = Array.prototype.slice.call(card.querySelectorAll('.emp-section'));
-    var sel = picker.value;
-    var showAll = sel === '__all';
-    sections.forEach(function(s){
-      var isSel = showAll || s.dataset.employee === sel;
-      var inactiveHidden = hideBox.checked && s.dataset.active !== '1' && !(!showAll && isSel);
-      s.style.display = (isSel && !inactiveHidden) ? '' : 'none';
-      // Only the selected employee's fields submit on Save; everyone
-      // else's rows are disabled, so the server leaves them untouched.
-      // In Show-all mode every field submits, as Save all did before.
-      s.querySelectorAll('input,select,button').forEach(function(el){
-        el.disabled = !(showAll || isSel);
+  function setPanel(section, open){
+    var panel = section.querySelector('.emp-panel');
+    panel.hidden = !open;
+    section.querySelector('[data-edit-btn]').textContent = open ? 'Close' : 'Edit';
+    // Only the open employee's fields submit on Save; everyone else's
+    // are disabled, so the server leaves them untouched.
+    panel.querySelectorAll('input,select,button').forEach(function(el){
+      el.disabled = !open;
+    });
+    if (open) {
+      section.querySelectorAll('.return-employee').forEach(function(el){
+        el.value = section.dataset.employee;
       });
+      var url = new URL(window.location.href);
+      url.searchParams.set('employee', section.dataset.employee);
+      window.history.replaceState(null, '', url);
+    }
+  }
+  function applyCard(card){
+    var q = (card.querySelector('.emp-search').value || '').trim().toLowerCase();
+    card.querySelectorAll('.emp-section').forEach(function(s){
+      var match = !q || s.dataset.employee.toLowerCase().indexOf(q) >= 0;
+      var inactiveHidden = hideBox.checked && s.dataset.active !== '1'
+        && s.querySelector('.emp-panel').hidden;
+      s.style.display = (match && !inactiveHidden) ? '' : 'none';
     });
-    Array.prototype.forEach.call(picker.options, function(o){
-      o.hidden = hideBox.checked && o.dataset.active === '0' && o.value !== sel;
-    });
-    card.querySelectorAll('.return-employee').forEach(function(el){
-      el.value = showAll ? '' : sel;
-    });
-    card.querySelectorAll('[data-save-btn]').forEach(function(b){
-      b.textContent = showAll ? 'Save all' : 'Save';
-    });
-    card.querySelector('[data-save-note]').textContent = showAll
-      ? 'Edits to every employee below are saved together.'
-      : 'Only ' + sel + ' is saved — everyone else stays untouched.';
   }
   function applyAll(){
     document.querySelectorAll('.rates-company').forEach(applyCard);
@@ -164,23 +169,18 @@
       ? (hideBox.checked ? n + ' inactive hidden' : n + ' inactive shown') : '';
   }
   document.querySelectorAll('.rates-company').forEach(function(card){
-    var picker = card.querySelector('.emp-picker');
-    var names = Array.prototype.map.call(picker.options, function(o){ return o.value; });
-    if (wanted && names.indexOf(wanted) >= 0) {
-      picker.value = wanted;
-    } else {
-      var firstActive = Array.prototype.filter.call(picker.options, function(o){
-        return o.value !== '__all' && o.dataset.active === '1';
-      })[0];
-      if (firstActive) picker.value = firstActive.value;
-    }
-    picker.addEventListener('change', function(){
-      applyCard(card);
-      var url = new URL(window.location.href);
-      if (picker.value === '__all') { url.searchParams.delete('employee'); }
-      else { url.searchParams.set('employee', picker.value); }
-      window.history.replaceState(null, '', url);
+    var sections = Array.prototype.slice.call(card.querySelectorAll('.emp-section'));
+    sections.forEach(function(s){
+      setPanel(s, false);
+      s.querySelector('[data-edit-toggle]').addEventListener('click', function(){
+        var opening = s.querySelector('.emp-panel').hidden;
+        sections.forEach(function(other){ if (other !== s) setPanel(other, false); });
+        setPanel(s, opening);
+        applyCard(card);
+      });
+      if (wanted && s.dataset.employee === wanted) setPanel(s, true);
     });
+    card.querySelector('.emp-search').addEventListener('input', function(){ applyCard(card); });
   });
   hideBox.addEventListener('change', applyAll);
   applyAll();
