@@ -92,13 +92,13 @@
     <span class="badge">Unpaid</span>
     <span id="paid-summary-unpaid">{{ paid_summary.unpaid_employees }} employee{{ 's' if paid_summary.unpaid_employees != 1 }} · {{ money(paid_summary.unpaid_gross) }} Gross Pay{% if paid_summary.partial_employees %} (incl. {{ paid_summary.partial_employees }} partially paid){% endif %}</span>
     &nbsp;&nbsp;
-    <form method="post" action="{{ url_for('.bulk_paid', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}" style="display:inline" onsubmit="return confirm('Mark ALL {{ paid_summary.unpaid_days }} unpaid day(s) in {{ period_label }} as paid? Remaining Gross Pay {{ money(paid_summary.unpaid_gross) }}.{% if combine_cos %} Includes combined companies.{% endif %}')">
+    <form class="bulk-paid-form" id="mark-all-paid-form" method="post" action="{{ url_for('.bulk_paid', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}" style="display:inline" data-period-label="{{ period_label }}" data-combine-note="{{ ' Includes combined companies.' if combine_cos else '' }}" data-confirm="Mark ALL {{ paid_summary.unpaid_days }} unpaid day(s) in {{ period_label }} as paid? Remaining Gross Pay {{ money(paid_summary.unpaid_gross) }}.{% if combine_cos %} Includes combined companies.{% endif %}">
       <input type="hidden" name="action" value="mark">
-      <button class="btn small paid-all-btn" type="submit"{{ ' disabled' if not paid_summary.unpaid_days }}>● Mark All Paid</button>
+      <button id="mark-all-paid-btn" class="btn small paid-all-btn" type="submit"{{ ' disabled' if not paid_summary.unpaid_days }}>● Mark All Paid</button>
     </form>
-    <form method="post" action="{{ url_for('.bulk_paid', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}" style="display:inline" onsubmit="return confirm('Undo ALL {{ paid_summary.paid_days }} paid day(s) in {{ period_label }}? Paid Gross Pay {{ money(paid_summary.paid_gross) }} goes back to unpaid.')">
+    <form class="bulk-paid-form" id="undo-all-paid-form" method="post" action="{{ url_for('.bulk_paid', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}" style="display:inline" data-period-label="{{ period_label }}" data-confirm="Undo ALL {{ paid_summary.paid_days }} paid day(s) in {{ period_label }}? Paid Gross Pay {{ money(paid_summary.paid_gross) }} goes back to unpaid.">
       <input type="hidden" name="action" value="undo">
-      <button class="btn secondary small" type="submit"{{ ' disabled' if not paid_summary.paid_days }}>Undo All</button>
+      <button id="undo-all-paid-btn" class="btn secondary small" type="submit"{{ ' disabled' if not paid_summary.paid_days }}>Undo All</button>
     </form>
   </p>
   <div id="add-employee-form" style="display:none;margin-bottom:12px">
@@ -220,27 +220,25 @@
           <td class="emp" title="{{ r.employee }}"><a href="{{ url_for('.employee_page', company=r.company_slug, name=r.employee) }}">{{ r.employee }}</a><div class="emp-company">{{ r.company_name }}</div><div class="emp-position"><input class="position-input" title="{{ r.position_value }}" type="text" list="position-options" value="{{ r.position_value }}" placeholder="Position" data-employee="{{ r.employee }}" data-url="{{ url_for('.update_employee_position', company=r.company_slug) }}" aria-label="Position for {{ r.employee }}"><span class="position-status"></span></div></td>
           <td class="hours-cell"><div class="hours-line"><span class="hours-label">Regular</span><span id="reg-{{ loop.index }}">{{ fmt_hours(r.u_reg) }}</span></div><div class="hours-line"><span class="hours-label">Overtime</span><span id="ot-{{ loop.index }}">{{ fmt_hours(r.u_ot) }}</span></div><div class="hours-line is-total"><span class="hours-label">Total</span><span id="total-{{ loop.index }}">{{ fmt_hours(r.u_hours) }}</span></div></td>
           <td class="num" style="white-space:nowrap">{{ '—' if r.staffing is none else (r.staffing_label or money(r.staffing)) }}</td>
-          <td class="num gross-cell" id="gross-{{ loop.index }}"><div class="money-stack"><span class="money-label">Gross</span><span class="money-amount gross-amount" id="gross-total-{{ loop.index }}">{{ '—' if r.gross_pay is none else money(r.gross_pay) }}</span>{% if r.paid_gross is not none %}<span class="money-label paid-gross">Paid</span><span class="money-amount paid-gross" id="gross-paid-{{ loop.index }}">{{ money(r.paid_gross) }}</span><span class="money-label left-gross">Remaining</span><span class="money-amount left-gross" id="gross-left-{{ loop.index }}">{{ money(r.remaining_gross) }}</span>{% else %}<span class="money-label">&nbsp;</span><span class="money-amount">&nbsp;</span><span class="money-label">&nbsp;</span><span class="money-amount">&nbsp;</span>{% endif %}{% if r.advance_total %}<span class="money-label prepaid-amount" title="Prepaid already paid in this period">Prepaid</span><span class="money-amount prepaid-amount">-{{ money(r.advance_total) }}</span><span class="money-label net-pay">Net</span><span class="money-amount net-pay">{{ '—' if r.net_pay is none else money(r.net_pay) }}</span>{% endif %}</div></td>
+          <td class="num gross-cell" id="gross-{{ loop.index }}"><div class="money-stack" id="gross-stack-{{ loop.index }}"><span class="money-label">Gross</span><span class="money-amount gross-amount" id="gross-total-{{ loop.index }}">{{ '—' if r.gross_pay is none else money(r.gross_pay) }}</span>{% if r.paid_gross is not none %}<span class="money-label paid-gross">Paid</span><span class="money-amount paid-gross" id="gross-paid-{{ loop.index }}">{{ money(r.paid_gross) }}</span><span class="money-label left-gross">Remaining</span><span class="money-amount left-gross" id="gross-left-{{ loop.index }}">{{ money(r.remaining_gross) }}</span>{% else %}<span class="money-label">&nbsp;</span><span class="money-amount">&nbsp;</span><span class="money-label">&nbsp;</span><span class="money-amount">&nbsp;</span>{% endif %}{% if r.advance_total %}<span class="money-label prepaid-amount" title="Prepaid already paid in this period">Prepaid</span><span class="money-amount prepaid-amount">-{{ money(r.advance_total) }}</span><span class="money-label net-pay">Net</span><span class="money-amount net-pay">{{ '—' if r.net_pay is none else money(r.net_pay) }}</span>{% endif %}</div></td>
           <td class="num" style="white-space:nowrap">{{ '—' if r.billing is none else (r.billing_label or money(r.billing)) }}{% if r.billing_night is not none and r.billing is not none and r.billing_night != r.billing %} <span class="small muted" title="Night rate (7PM-7AM days)">/ {{ money(r.billing_night) }}N</span>{% endif %}</td>
           <td class="num">{{ '—' if r.billing_gross is none else money(r.billing_gross) }}</td>
-          <td id="paid-summary-{{ loop.index }}" style="white-space:nowrap" data-emp-name="{{ r.employee }}" data-row-company="{{ r.company_slug }}" data-bulk-url="{{ url_for('.bulk_paid', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}">{% if ps and ps.worked > 0 %}<form method="post" action="{{ url_for('.bulk_paid', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}" style="display:inline"><input type="hidden" name="employee" value="{{ r.employee }}"><input type="hidden" name="row_company" value="{{ r.company_slug }}"><input type="hidden" name="action" value="{{ 'undo' if ps.paid == ps.worked else 'mark' }}"><button class="paid-btn {{ 'is-paid' if ps.paid == ps.worked else ('is-partial' if ps.paid > 0 else 'is-unpaid') }}" type="submit" title="{{ 'All ' ~ ps.worked ~ ' day(s) paid — click to undo' if ps.paid == ps.worked else 'Click to mark all ' ~ ps.worked ~ ' day(s) in this period paid' }}">{{ '● Paid' if ps.paid == ps.worked else ('◐ ' ~ ps.paid ~ '/' ~ ps.worked if ps.paid > 0 else '○ Unpaid') }}</button></form>{% else %}<span class="small muted">—</span>{% endif %}</td>
-          <td style="white-space:nowrap">{% if r.no_rate %}<span class="badge">No rate</span> {% endif %}{% if r.day_list %}<button class="btn secondary small" type="button" onclick="var el=document.getElementById('days-{{ loop.index }}');var open=el.style.display==='none';el.style.display=open?'':'none';this.textContent=open?'▾ Days':'▸ Days';if(open){var sc=this.closest('.table-scroll');if(sc)sc.scrollLeft=0;}">▸ Days</button> {% endif %}<a class="btn secondary small" href="{{ url_for('.pay_stub_pdf', company=r.company_slug, employee=r.employee, **{'from': start, 'to': end}) }}" title="Pay stub PDF for {{ r.employee }}">Pay Stub</a> <button class="btn secondary small" type="button" onclick="var el=document.getElementById('adv-{{ loop.index }}');el.style.display=el.style.display==='none'?'':'none';">Prepaid{% if r.advance_total %} {{ money(r.advance_total).replace('.00','') }}{% endif %}</button></td>
+          <td id="paid-summary-{{ loop.index }}" style="white-space:nowrap" data-emp-name="{{ r.employee }}" data-row-company="{{ r.company_slug }}" data-bulk-url="{{ url_for('.bulk_paid', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}">{% if ps and ps.worked > 0 %}<form class="bulk-paid-form" method="post" action="{{ url_for('.bulk_paid', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}" style="display:inline"><input type="hidden" name="employee" value="{{ r.employee }}"><input type="hidden" name="row_company" value="{{ r.company_slug }}"><input type="hidden" name="action" value="{{ 'undo' if ps.paid == ps.worked else 'mark' }}"><button class="paid-btn {{ 'is-paid' if ps.paid == ps.worked else ('is-partial' if ps.paid > 0 else 'is-unpaid') }}" type="submit" title="{{ 'All ' ~ ps.worked ~ ' day(s) paid — click to undo' if ps.paid == ps.worked else 'Click to mark all ' ~ ps.worked ~ ' day(s) in this period paid' }}">{{ '● Paid' if ps.paid == ps.worked else ('◐ ' ~ ps.paid ~ '/' ~ ps.worked if ps.paid > 0 else '○ Unpaid') }}</button></form>{% else %}<span class="small muted">—</span>{% endif %}</td>
+          <td style="white-space:nowrap">{% if r.no_rate %}<span class="badge">No rate</span> {% endif %}{% if r.day_list %}<button class="btn secondary small" type="button" onclick="var el=document.getElementById('days-{{ loop.index }}');var open=el.style.display==='none';el.style.display=open?'':'none';this.textContent=open?'▾ Days':'▸ Days';if(open){var sc=this.closest('.table-scroll');if(sc)sc.scrollLeft=0;}">▸ Days</button> {% endif %}<a class="btn secondary small" href="{{ url_for('.pay_stub_pdf', company=r.company_slug, employee=r.employee, **{'from': start, 'to': end}) }}" title="Pay stub PDF for {{ r.employee }}">Pay Stub</a> <button class="btn secondary small" id="prepaid-btn-{{ loop.index }}" type="button" onclick="var el=document.getElementById('adv-{{ loop.index }}');el.style.display=el.style.display==='none'?'':'none';">Prepaid{% if r.advance_total %} {{ money(r.advance_total).replace('.00','') }}{% endif %}</button></td>
         </tr>
         <tr id="adv-{{ loop.index }}" style="display:none">
           <td colspan="8" style="background:var(--card);padding:10px 14px;text-align:left">
             <div class="small muted" style="margin-bottom:8px">Prepaid already paid to {{ r.employee }}{% if combine_cos %} ({{ r.company_name }}){% endif %} — deducted on the pay stub of the period its date falls in. Net Pay = Gross Pay − Prepaid.</div>
-            {% if r.advances %}
-            <table style="width:auto;margin:0 0 10px">
+            <table id="adv-table-{{ loop.index }}" style="width:auto;margin:0 0 10px{% if not r.advances %};display:none{% endif %}">
               <thead><tr><th>Date</th><th class="num">Amount</th><th>Note</th><th></th></tr></thead>
-              <tbody>
+              <tbody id="adv-list-{{ loop.index }}">
                 {% for a in r.advances %}
-                <tr><td style="white-space:nowrap">{{ a.date }}</td><td class="num">{{ money(a.amount) }}</td><td>{{ a.note }}</td><td><form method="post" action="{{ url_for('.delete_advance', company=r.company_slug, adv_id=a.id, combine=combine_slugs, **{'from': start, 'to': end}) }}" onsubmit="return confirm('Delete this prepaid ({{ a.date }}, {{ money(a.amount) }}) for {{ r.employee }}?')" style="display:inline"><button class="btn danger small" type="submit">Delete</button></form></td></tr>
+                <tr><td style="white-space:nowrap">{{ a.date }}</td><td class="num">{{ money(a.amount) }}</td><td>{{ a.note }}</td><td><form class="prepaid-form" data-emp-idx="{{ loop.index }}" method="post" action="{{ url_for('.delete_advance', company=r.company_slug, adv_id=a.id, combine=combine_slugs, **{'from': start, 'to': end}) }}" data-confirm="Delete this prepaid ({{ a.date }}, {{ money(a.amount) }}) for {{ r.employee }}?" style="display:inline"><button class="btn danger small" type="submit">Delete</button></form></td></tr>
                 {% endfor %}
-                <tr class="total"><td>Total Prepaid</td><td class="num">{{ money(r.advance_total) }}</td><td>Net Pay: {{ '—' if r.net_pay is none else money(r.net_pay) }}</td><td></td></tr>
+                <tr class="total" id="adv-total-{{ loop.index }}"><td>Total Prepaid</td><td class="num">{{ money(r.advance_total) }}</td><td>Net Pay: {{ '—' if r.net_pay is none else money(r.net_pay) }}</td><td></td></tr>
               </tbody>
             </table>
-            {% endif %}
-            <form method="post" action="{{ url_for('.add_advance', company=r.company_slug, combine=combine_slugs, **{'from': start, 'to': end}) }}" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">
+            <form class="prepaid-form" data-emp-idx="{{ loop.index }}" method="post" action="{{ url_for('.add_advance', company=r.company_slug, combine=combine_slugs, **{'from': start, 'to': end}) }}" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">
               <input type="hidden" name="employee" value="{{ r.employee }}">
               <div><label class="small muted">Date</label><input type="date" name="date" value="{{ end }}" required style="width:170px"></div>
               <div><label class="small muted">Amount ($)</label><input type="number" name="amount" step="0.01" min="0.01" required style="width:130px"></div>
@@ -539,7 +537,7 @@ function paidSummaryHtml(paidCount, worked, summary){
     (paidCount > 0 ? '◐ ' + paidCount + '/' + worked : '○ Unpaid');
   if(!summary || !summary.getAttribute('data-bulk-url'))
     return '<button class="paid-btn ' + cls + '" type="button">' + label + '</button>';
-  return '<form method="post" action="' +
+  return '<form class="bulk-paid-form" method="post" action="' +
     escHtml(summary.getAttribute('data-bulk-url')) + '" style="display:inline">' +
     '<input type="hidden" name="employee" value="' +
     escHtml(summary.getAttribute('data-emp-name') || '') + '">' +
@@ -561,6 +559,120 @@ function hoursFmt(v){
   var s = Number(v).toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
   return s === '' ? '0' : s;
 }
+
+// Shared in-place repaint for every Paid action (day toggle,
+// per-employee button, Mark All Paid, Undo All): top Gross card,
+// PAYROLL TOTAL row, Paid/Unpaid summary line and the bulk
+// buttons' enabled state + confirm text. No reload, so the
+// scroll position never jumps.
+function updatePaidTotals(d){
+  if(d.paid_summary){
+    var ps = d.paid_summary;
+    var set = function(id, v){ var el = document.getElementById(id);
+      if(el) el.textContent = v; };
+    set('stat-gross-pay', moneyFmt(ps.total_gross));
+    set('stat-gross-paid', moneyFmt(ps.paid_gross));
+    set('stat-gross-remaining', moneyFmt(ps.unpaid_gross));
+    set('total-gross-total', moneyFmt(ps.total_gross));
+    set('total-gross-paid', moneyFmt(ps.paid_gross));
+    set('total-gross-left', moneyFmt(ps.unpaid_gross));
+    set('paid-summary-paid', ps.paid_employees +
+      (ps.paid_employees === 1 ? ' employee' : ' employees') +
+      ' · ' + moneyFmt(ps.paid_gross) + ' Gross Pay');
+    set('paid-summary-unpaid', ps.unpaid_employees +
+      (ps.unpaid_employees === 1 ? ' employee' : ' employees') +
+      ' · ' + moneyFmt(ps.unpaid_gross) + ' Gross Pay' +
+      (ps.partial_employees ?
+        ' (incl. ' + ps.partial_employees + ' partially paid)' : ''));
+    var markForm = document.getElementById('mark-all-paid-form');
+    var markBtn = document.getElementById('mark-all-paid-btn');
+    if(markForm && markBtn){
+      markBtn.disabled = !ps.unpaid_days;
+      markForm.setAttribute('data-confirm', 'Mark ALL ' + ps.unpaid_days +
+        ' unpaid day(s) in ' + (markForm.getAttribute('data-period-label') || '') +
+        ' as paid? Remaining Gross Pay ' + moneyFmt(ps.unpaid_gross) + '.' +
+        (markForm.getAttribute('data-combine-note') || ''));
+    }
+    var undoForm = document.getElementById('undo-all-paid-form');
+    var undoBtn = document.getElementById('undo-all-paid-btn');
+    if(undoForm && undoBtn){
+      undoBtn.disabled = !ps.paid_days;
+      undoForm.setAttribute('data-confirm', 'Undo ALL ' + ps.paid_days +
+        ' paid day(s) in ' + (undoForm.getAttribute('data-period-label') || '') +
+        '? Paid Gross Pay ' + moneyFmt(ps.paid_gross) +
+        ' goes back to unpaid.');
+    }
+  }
+  var setH = function(id, v){ var el = document.getElementById(id);
+    if(el && v !== undefined) el.textContent = hoursFmt(v); };
+  setH('stat-total-hours', d.unpaid_total_hours);
+  setH('stat-regular', d.unpaid_total_reg);
+  setH('stat-overtime', d.unpaid_total_ot);
+  setH('total-reg', d.unpaid_total_reg);
+  setH('total-ot', d.unpaid_total_ot);
+  setH('total-hours', d.unpaid_total_hours);
+}
+// Bulk Paid (per-employee button, Mark All Paid, Undo All) by
+// fetch: repaint every employee row + Days buttons in place.
+document.addEventListener('submit', function(ev){
+  var form = ev.target;
+  if(!form.classList || !form.classList.contains('bulk-paid-form')) return;
+  ev.preventDefault();
+  var confirmText = form.getAttribute('data-confirm');
+  if(confirmText && !confirm(confirmText)) return;
+  var btn = form.querySelector('button[type="submit"]');
+  if(btn) btn.disabled = true;
+  fetch(form.action, {
+    method: 'POST',
+    body: new FormData(form),
+    headers: {'X-Requested-With': 'fetch'}
+  }).then(function(r){
+    if(!r.ok) throw new Error('bulk paid failed');
+    return r.json();
+  }).then(function(d){
+    if(!d.ok) throw new Error('not saved');
+    (d.employees || []).forEach(function(e){
+      var summary = null;
+      document.querySelectorAll('td[id^="paid-summary-"]').forEach(function(td){
+        if(td.getAttribute('data-emp-name') === e.employee &&
+           td.getAttribute('data-row-company') === e.company_slug)
+          summary = td;
+      });
+      if(!summary) return;
+      var idx = summary.id.replace('paid-summary-', '');
+      summary.innerHTML = paidSummaryHtml(e.paid_count, e.worked, summary);
+      var row = summary.closest('tr');
+      if(row) row.setAttribute('data-paid', String(e.paid_count));
+      var set = function(id, v){ var el = document.getElementById(id);
+        if(el && v !== null && v !== undefined) el.textContent = v; };
+      set('gross-paid-' + idx, moneyFmt(e.paid_gross));
+      set('gross-left-' + idx, moneyFmt(e.remaining_gross));
+      set('hours-gross-' + idx, moneyFmt(e.remaining_gross));
+      set('reg-' + idx, hoursFmt(e.unpaid_reg));
+      set('ot-' + idx, hoursFmt(e.unpaid_ot));
+      set('total-' + idx, hoursFmt(e.unpaid_hours));
+      set('hours-total-' + idx, hoursFmt(e.unpaid_hours));
+      // Days list buttons follow the new state too.
+      var daysRow = document.getElementById('days-' + idx);
+      if(daysRow){
+        daysRow.querySelectorAll('form.paid-form').forEach(function(df){
+          var dayInput = df.querySelector('input[name="date"]');
+          var day = dayInput ? dayInput.value : '';
+          var isPaid = e.paid_map && (day in e.paid_map);
+          var cell = df.closest('td');
+          if(cell) cell.innerHTML = (isPaid ?
+            '<span class="small muted">' + escHtml(e.paid_map[day]) + '</span> ' : '') +
+            paidFormHtml(df.action, e.employee, day, idx, !!isPaid);
+        });
+      }
+    });
+    updatePaidTotals(d);
+  }).catch(function(){
+    if(btn && btn.isConnected) btn.disabled = false;
+    alert('Could not save Paid change. Nothing was changed — please try again.');
+  });
+});
+
 document.addEventListener('submit', function(ev){
   var form = ev.target;
   if(!form.classList || !form.classList.contains('paid-form')) return;
@@ -645,6 +757,7 @@ document.addEventListener('submit', function(ev){
       if(paidLine) paidLine.textContent = ps.paid_employees +
         (ps.paid_employees === 1 ? ' employee' : ' employees') +
         ' · ' + moneyFmt(ps.paid_gross) + ' Gross Pay';
+      updatePaidTotals(d);
       var unpaidLine = document.getElementById('paid-summary-unpaid');
       if(unpaidLine) unpaidLine.textContent = ps.unpaid_employees +
         (ps.unpaid_employees === 1 ? ' employee' : ' employees') +
@@ -653,8 +766,76 @@ document.addEventListener('submit', function(ev){
           ' (incl. ' + ps.partial_employees + ' partially paid)' : '');
     }
   }).catch(function(){
-    form.submit();
+    alert('Could not save Paid change. Nothing was changed — please try again.');
   });
+});
+
+
+// Prepaid add/delete in place: rebuild that employee's prepaid
+// list, Gross Prepaid/Net lines and button label, no reload.
+document.addEventListener('submit', function(ev){
+  var form = ev.target;
+  if(!form.classList || !form.classList.contains('prepaid-form')) return;
+  ev.preventDefault();
+  var confirmText = form.getAttribute('data-confirm');
+  if(confirmText && !confirm(confirmText)) return;
+  var idx = form.getAttribute('data-emp-idx');
+  var btn = form.querySelector('button[type="submit"]');
+  if(btn) btn.disabled = true;
+  fetch(form.action, {method: 'POST', body: new FormData(form),
+    headers: {'X-Requested-With': 'fetch'}})
+  .then(function(r){ return r.json().then(function(d){
+    if(!r.ok || !d.ok) throw new Error(d.message || 'save failed');
+    return d; }); })
+  .then(function(d){
+    if(window.payrollToast) window.payrollToast(d.message || 'Saved.');
+    var tbody = document.getElementById('adv-list-' + idx);
+    var table = document.getElementById('adv-table-' + idx);
+    if(tbody){
+      var addForm = document.querySelector(
+        '#adv-' + idx + ' form.prepaid-form[action*="/advances?"],'
+        + '#adv-' + idx + ' form.prepaid-form:not([data-confirm])');
+      var base = addForm ? addForm.action : form.action;
+      var rows = (d.advances || []).map(function(a){
+        var delAction = base.replace('/advances', '/advances/' + a.id + '/delete');
+        return '<tr><td style="white-space:nowrap">' + escHtml(a.date) +
+          '</td><td class="num">' + moneyFmt(a.amount) + '</td><td>' +
+          escHtml(a.note || '') + '</td><td>' +
+          '<form class="prepaid-form" data-emp-idx="' + idx +
+          '" method="post" action="' + escHtml(delAction) +
+          '" data-confirm="Delete this prepaid (' + escHtml(a.date) + ', ' +
+          moneyFmt(a.amount) + ')?" style="display:inline">' +
+          '<button class="btn danger small" type="submit">Delete</button></form></td></tr>';
+      }).join('');
+      tbody.innerHTML = rows +
+        '<tr class="total" id="adv-total-' + idx + '"><td>Total Prepaid</td>' +
+        '<td class="num">' + moneyFmt(d.advance_total) + '</td><td>Net Pay: ' +
+        moneyFmt(d.net_pay) + '</td><td></td></tr>';
+      if(table) table.style.display = (d.advances || []).length ? '' : 'none';
+    }
+    var stack = document.getElementById('gross-stack-' + idx);
+    if(stack){
+      stack.querySelectorAll('.prepaid-amount,.net-pay').forEach(
+        function(el){ el.remove(); });
+      if(d.advance_total){
+        stack.insertAdjacentHTML('beforeend',
+          '<span class="money-label prepaid-amount">Prepaid</span>' +
+          '<span class="money-amount prepaid-amount">-' +
+          moneyFmt(d.advance_total) + '</span>' +
+          '<span class="money-label net-pay">Net</span>' +
+          '<span class="money-amount net-pay">' + moneyFmt(d.net_pay) +
+          '</span>');
+      }
+    }
+    var pbtn = document.getElementById('prepaid-btn-' + idx);
+    if(pbtn) pbtn.textContent = 'Prepaid' + (d.advance_total
+      ? ' ' + moneyFmt(d.advance_total).replace('.00', '') : '');
+    if(form.querySelector('input[name="amount"]')) form.reset();
+  })
+  .catch(function(err){
+    alert((err && err.message) || 'Could not save. Nothing was changed.');
+  })
+  .then(function(){ if(btn && btn.isConnected) btn.disabled = false; });
 });
 
 // Filter the employee table by paid state: All employees / Paid
