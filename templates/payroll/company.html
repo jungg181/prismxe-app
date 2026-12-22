@@ -147,9 +147,13 @@
     tr[id^="days-"] input.filled{color:#ff5c5c;font-weight:600}
     /* Position column: same fixed input width in every row; the
        placeholder stays very faint so it never looks like a value. */
-    #emp-table input.position-input{width:215px;padding:10px 8px;font-size:.85rem}
-    #emp-table td.emp{overflow:hidden;text-overflow:ellipsis}
-    {% if combine_cos %}#emp-table input.position-input{width:205px;font-size:.8rem}{% endif %}
+    #emp-table input.position-input{width:190px;padding:10px 8px;font-size:.85rem}
+    /* Employee names wrap to two lines instead of truncating with
+       an ellipsis; the link reserves two lines in every row so
+       row heights stay uniform. */
+    #emp-table td.emp{white-space:normal;overflow-wrap:break-word;line-height:1.3;vertical-align:middle}
+    #emp-table td.emp a{display:block;min-height:2.6em}
+    {% if combine_cos %}#emp-table input.position-input{width:180px;font-size:.8rem}{% endif %}
     /* Rate cells never spill into the next column */
     #emp-table td.num{overflow:hidden;text-overflow:ellipsis}
     main{max-width:1720px}
@@ -179,7 +183,7 @@
   </style>
   <div class="table-scroll">
     <table id="emp-table">
-      {% if combine_cos %}<colgroup><col style="width:128px"><col style="width:95px"><col style="width:220px"><col style="width:65px"><col style="width:65px"><col style="width:65px"><col style="width:110px"><col style="width:195px"><col style="width:150px"><col style="width:105px"><col style="width:115px"><col style="width:330px">{% else %}<colgroup><col style="width:168px"><col style="width:240px"><col style="width:75px"><col style="width:75px"><col style="width:75px"><col style="width:120px"><col style="width:200px"><col style="width:140px"><col style="width:110px"><col style="width:115px"><col style="width:330px">{% endif %}</colgroup>
+      {% if combine_cos %}<colgroup><col style="width:188px"><col style="width:95px"><col style="width:200px"><col style="width:60px"><col style="width:60px"><col style="width:60px"><col style="width:110px"><col style="width:195px"><col style="width:150px"><col style="width:100px"><col style="width:115px"><col style="width:310px">{% else %}<colgroup><col style="width:228px"><col style="width:215px"><col style="width:75px"><col style="width:75px"><col style="width:75px"><col style="width:115px"><col style="width:200px"><col style="width:140px"><col style="width:100px"><col style="width:115px"><col style="width:310px">{% endif %}</colgroup>
       <thead><tr>
         <th>Employee</th>{% if combine_cos %}<th>Company</th>{% endif %}<th>Position</th><th class="num">Regular</th><th class="num">Overtime</th><th class="num">Total</th>
         <th class="num">Staffing Rate</th><th class="num">Gross Pay</th>
