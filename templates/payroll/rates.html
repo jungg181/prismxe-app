@@ -55,7 +55,7 @@
 {% set group_idx = loop.index %}
 <div class="card rates-company" data-company="{{ comp }}">
   <h2 style="margin-top:0">{{ comp }}</h2>
-  <form id="save-all-{{ group_idx }}" method="post" action="{{ url_for('.rates') }}">
+  <form id="save-all-{{ group_idx }}" data-ajax-save method="post" action="{{ url_for('.rates') }}">
     <input type="hidden" name="action" value="update_all">
     <input type="hidden" name="return_employee" class="return-employee" value="">
   </form>
