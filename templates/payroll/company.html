@@ -460,7 +460,7 @@ function mealAdjust(hours, meal) {
     var row = form.closest('tr');
     var status = row ? row.querySelector('.day-status') : null;
     if(status){ status.textContent = 'Saving…'; status.style.color = ''; }
-    fetch(form.action, {
+    fetch(form.getAttribute('action'), {
       method: 'POST',
       body: new FormData(form),
       headers: {'X-Requested-With': 'fetch'}
@@ -621,7 +621,13 @@ function updatePaidTotals(d){
 // falsely claiming nothing changed.
 function paidFetch(form){
   var attempt = function(){
-    return fetch(form.action, {method: 'POST',
+    // getAttribute, NOT the action property: bulk forms carry
+    // a hidden input named "action", which shadows that
+    // property (named form controls override built-ins), so
+    // fetching it posted to "[object HTMLInputElement]"
+    // and always failed. Day forms have no such input — they
+    // worked, bulk Paid did not (2026-12-22).
+    return fetch(form.getAttribute('action'), {method: 'POST',
       body: new FormData(form),
       headers: {'X-Requested-With': 'fetch'}});
   };
@@ -639,6 +645,29 @@ function paidRepaintFailed(){
     {path: location.pathname, y: window.scrollY, open: []})); }catch(e){}
   location.reload();
 }
+// Last resort when fetch itself fails in this browser (network
+// error, non-OK, non-JSON — seen live while the same POST works
+// via curl): submit the form normally. form.submit() bypasses
+// the submit handlers, the server processes the (idempotent)
+// Paid change and redirects back to this page + period, and the
+// saved scroll/panels are restored on arrival. Never a
+// dead-end alert.
+function paidFallbackSubmit(form){
+  if(form.dataset.paidFallback) return;
+  form.dataset.paidFallback = '1';
+  try{
+    var open = [];
+    document.querySelectorAll('[id]').forEach(function(el){
+      if(/^(days|adv)-/.test(el.id) && el.style.display !== 'none'
+         && el.style.display !== '') open.push(el.id);
+    });
+    sessionStorage.setItem('payroll-scroll', JSON.stringify(
+      {path: location.pathname, y: window.scrollY, open: open}));
+  }catch(e){}
+  var btn = form.querySelector('button[type="submit"]');
+  if(btn) btn.disabled = false;
+  form.submit();
+}
 // Bulk Paid (per-employee button, Mark All Paid, Undo All) by
 // fetch: repaint every employee row + Days buttons in place.
 document.addEventListener('submit', function(ev){
@@ -655,10 +684,7 @@ document.addEventListener('submit', function(ev){
   }).then(function(d){
     if(!d.ok) throw new Error('not saved');
     try{ repaintBulkPaid(d); }catch(e){ paidRepaintFailed(); }
-  }).catch(function(){
-    if(btn && btn.isConnected) btn.disabled = false;
-    alert('Could not save Paid change. Nothing was changed — please try again.');
-  });
+  }).catch(function(){ paidFallbackSubmit(form); });
 });
 function repaintBulkPaid(d){
     (d.employees || []).forEach(function(e){
@@ -692,7 +718,7 @@ function repaintBulkPaid(d){
           var cell = df.closest('td');
           if(cell) cell.innerHTML = (isPaid ?
             '<span class="small muted">' + escHtml(e.paid_map[day]) + '</span> ' : '') +
-            paidFormHtml(df.action, e.employee, day, idx, !!isPaid);
+            paidFormHtml(df.getAttribute('action'), e.employee, day, idx, !!isPaid);
         });
       }
     });
@@ -717,16 +743,14 @@ document.addEventListener('submit', function(ev){
     if(!d.ok) throw new Error('not saved');
     try{ repaintDayPaid(d, form, cell, summary, emp, day, empIdx); }
     catch(e){ paidRepaintFailed(); }
-  }).catch(function(){
-    alert('Could not save Paid change. Nothing was changed — please try again.');
-  });
+  }).catch(function(){ paidFallbackSubmit(form); });
 });
 function repaintDayPaid(d, form, cell, summary, emp, day, empIdx){
     if(d.paid){
       cell.innerHTML = '<span class="small muted">' + escHtml(d.paid_date) + '</span> ' +
-        paidFormHtml(form.action, emp, day, empIdx, true);
+        paidFormHtml(form.getAttribute('action'), emp, day, empIdx, true);
     } else {
-      cell.innerHTML = paidFormHtml(form.action, emp, day, empIdx, false);
+      cell.innerHTML = paidFormHtml(form.getAttribute('action'), emp, day, empIdx, false);
     }
     if(summary) summary.innerHTML = paidSummaryHtml(d.paid_count, d.worked, summary);
     // Gross Pay shows total + Paid/Left together, so a toggle
@@ -811,7 +835,7 @@ document.addEventListener('submit', function(ev){
   var idx = form.getAttribute('data-emp-idx');
   var btn = form.querySelector('button[type="submit"]');
   if(btn) btn.disabled = true;
-  fetch(form.action, {method: 'POST', body: new FormData(form),
+  fetch(form.getAttribute('action'), {method: 'POST', body: new FormData(form),
     headers: {'X-Requested-With': 'fetch'}})
   .then(function(r){ return r.json().then(function(d){
     if(!r.ok || !d.ok) throw new Error(d.message || 'save failed');
@@ -824,7 +848,7 @@ document.addEventListener('submit', function(ev){
       var addForm = document.querySelector(
         '#adv-' + idx + ' form.prepaid-form[action*="/advances?"],'
         + '#adv-' + idx + ' form.prepaid-form:not([data-confirm])');
-      var base = addForm ? addForm.action : form.action;
+      var base = addForm ? addForm.getAttribute('action') : form.getAttribute('action');
       var rows = (d.advances || []).map(function(a){
         var delAction = base.replace('/advances', '/advances/' + a.id + '/delete');
         return '<tr><td style="white-space:nowrap">' + escHtml(a.date) +
