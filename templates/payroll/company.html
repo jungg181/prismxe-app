@@ -96,7 +96,7 @@
       <input type="hidden" name="action" value="mark">
       <button id="mark-all-paid-btn" class="btn small paid-all-btn" type="submit"{{ ' disabled' if not paid_summary.unpaid_days }}>● Mark All Paid</button>
     </form>
-    <form class="bulk-paid-form" id="undo-all-paid-form" method="post" action="{{ url_for('.bulk_paid', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}" style="display:inline" data-period-label="{{ period_label }}" data-confirm="Undo ALL {{ paid_summary.paid_days }} paid day(s) in {{ period_label }}? Paid Gross Pay {{ money(paid_summary.paid_gross) }} goes back to unpaid.">
+    <form class="bulk-paid-form" id="undo-all-paid-form" method="post" action="{{ url_for('.bulk_paid', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}" style="display:inline" data-period-label="{{ period_label }}" data-confirm="Undo ALL {{ paid_summary.paid_days }} paid day(s) in {{ period_label }}? Paid Gross Pay {{ money(paid_summary.paid_days_gross) }} goes back to unpaid. (Prepaid stays paid.)">
       <input type="hidden" name="action" value="undo">
       <button id="undo-all-paid-btn" class="btn secondary small" type="submit"{{ ' disabled' if not paid_summary.paid_days }}>Undo All</button>
     </form>
@@ -153,8 +153,8 @@
        4px gap between each part in every row. The name does not
        reserve a blank second line (that made the gap under a
        one-line name look bigger than under a two-line name);
-       Prepaid/Net lines render only when the employee has a
-       prepaid this period, so no blank space sits under Position. */
+       Paid includes prepaid, so the Gross stack is always the
+       same three lines and no blank space sits under Position. */
     #emp-table .emp-company{font-size:.82rem;color:var(--text-muted);line-height:16px;height:16px;margin-top:4px;white-space:nowrap}
     #emp-table .emp-position{display:flex;align-items:center;gap:6px;margin-top:4px}
     #emp-table .emp-position input.position-input{flex:0 1 240px;min-width:0}
@@ -178,8 +178,8 @@
     /* Money stacks (Gross Pay cell, PAYROLL TOTAL, top card):
        a narrow label column right next to a fixed amount column,
        every amount right-aligned so decimals line up. Three lines
-       normally (Gross/Paid/Remaining); Prepaid/Net appear only
-       when present, never as blank reserved lines. */
+       always three lines (Gross/Paid/Remaining); Paid combines
+       paid-marked days + prepaid advances (2026-12-22). */
     .stat-sub{min-height:1.35em;line-height:1.35;white-space:nowrap;font-size:.85rem;color:var(--text-muted)}
     .money-stack{display:grid;grid-template-columns:76px 118px;grid-auto-rows:20px;column-gap:8px;justify-content:end;align-items:center;white-space:nowrap;line-height:20px}
     .money-stack .money-label{text-align:left;font-size:.85rem;color:var(--text-muted)}
@@ -187,8 +187,6 @@
     .money-stack .gross-amount{font-weight:700}
     .money-stack .paid-gross{color:#4ade80}
     .money-stack .left-gross,.money-stack .remaining{color:#fbbf24;font-weight:700}
-    .money-stack .prepaid-amount{color:#f59e0b}
-    .money-stack .net-pay{color:#4ade80;font-weight:700}
     .stat-stack{grid-template-columns:82px 132px;grid-auto-rows:26px;justify-content:start}
     .stat-stack .money-amount{font-size:.92rem}
     .stat-stack .stat-gross-amount{font-size:1.25rem;font-weight:600;line-height:1.2}
@@ -220,7 +218,7 @@
           <td class="emp" title="{{ r.employee }}"><a href="{{ url_for('.employee_page', company=r.company_slug, name=r.employee) }}">{{ r.employee }}</a><div class="emp-company">{{ r.company_name }}</div><div class="emp-position"><input class="position-input" title="{{ r.position_value }}" type="text" list="position-options" value="{{ r.position_value }}" placeholder="Position" data-employee="{{ r.employee }}" data-url="{{ url_for('.update_employee_position', company=r.company_slug) }}" aria-label="Position for {{ r.employee }}"><span class="position-status"></span></div></td>
           <td class="hours-cell"><div class="hours-line"><span class="hours-label">Regular</span><span id="reg-{{ loop.index }}">{{ fmt_hours(r.u_reg) }}</span></div><div class="hours-line"><span class="hours-label">Overtime</span><span id="ot-{{ loop.index }}">{{ fmt_hours(r.u_ot) }}</span></div><div class="hours-line is-total"><span class="hours-label">Total</span><span id="total-{{ loop.index }}">{{ fmt_hours(r.u_hours) }}</span></div></td>
           <td class="num" style="white-space:nowrap">{{ '—' if r.staffing is none else (r.staffing_label or money(r.staffing)) }}</td>
-          <td class="num gross-cell" id="gross-{{ loop.index }}"><div class="money-stack" id="gross-stack-{{ loop.index }}"><span class="money-label">Gross</span><span class="money-amount gross-amount" id="gross-total-{{ loop.index }}">{{ '—' if r.gross_pay is none else money(r.gross_pay) }}</span>{% if r.paid_gross is not none %}<span class="money-label paid-gross">Paid</span><span class="money-amount paid-gross" id="gross-paid-{{ loop.index }}">{{ money(r.paid_gross) }}</span><span class="money-label left-gross">Remaining</span><span class="money-amount left-gross" id="gross-left-{{ loop.index }}">{{ money(r.remaining_gross) }}</span>{% else %}<span class="money-label">&nbsp;</span><span class="money-amount">&nbsp;</span><span class="money-label">&nbsp;</span><span class="money-amount">&nbsp;</span>{% endif %}{% if r.advance_total %}<span class="money-label prepaid-amount" title="Prepaid already paid in this period">Prepaid</span><span class="money-amount prepaid-amount">-{{ money(r.advance_total) }}</span><span class="money-label net-pay">Net</span><span class="money-amount net-pay">{{ '—' if r.net_pay is none else money(r.net_pay) }}</span>{% endif %}</div></td>
+          <td class="num gross-cell" id="gross-{{ loop.index }}"><div class="money-stack" id="gross-stack-{{ loop.index }}"><span class="money-label">Gross</span><span class="money-amount gross-amount" id="gross-total-{{ loop.index }}">{{ '—' if r.gross_pay is none else money(r.gross_pay) }}</span>{% if r.paid_gross is not none %}<span class="money-label paid-gross" title="Paid days + prepaid">Paid</span><span class="money-amount paid-gross" id="gross-paid-{{ loop.index }}">{{ money(r.paid_gross) }}</span><span class="money-label left-gross">Remaining</span><span class="money-amount left-gross" id="gross-left-{{ loop.index }}">{{ money(r.remaining_gross) }}</span>{% else %}<span class="money-label">&nbsp;</span><span class="money-amount">&nbsp;</span><span class="money-label">&nbsp;</span><span class="money-amount">&nbsp;</span>{% endif %}</div></td>
           <td class="num" style="white-space:nowrap">{{ '—' if r.billing is none else (r.billing_label or money(r.billing)) }}{% if r.billing_night is not none and r.billing is not none and r.billing_night != r.billing %} <span class="small muted" title="Night rate (7PM-7AM days)">/ {{ money(r.billing_night) }}N</span>{% endif %}</td>
           <td class="num">{{ '—' if r.billing_gross is none else money(r.billing_gross) }}</td>
           <td id="paid-summary-{{ loop.index }}" style="white-space:nowrap" data-emp-name="{{ r.employee }}" data-row-company="{{ r.company_slug }}" data-bulk-url="{{ url_for('.bulk_paid', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}">{% if ps and ps.worked > 0 %}<form class="bulk-paid-form" method="post" action="{{ url_for('.bulk_paid', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}" style="display:inline"><input type="hidden" name="employee" value="{{ r.employee }}"><input type="hidden" name="row_company" value="{{ r.company_slug }}"><input type="hidden" name="action" value="{{ 'undo' if ps.paid == ps.worked else 'mark' }}"><button class="paid-btn {{ 'is-paid' if ps.paid == ps.worked else ('is-partial' if ps.paid > 0 else 'is-unpaid') }}" type="submit" title="{{ 'All ' ~ ps.worked ~ ' day(s) paid — click to undo' if ps.paid == ps.worked else 'Click to mark all ' ~ ps.worked ~ ' day(s) in this period paid' }}">{{ '● Paid' if ps.paid == ps.worked else ('◐ ' ~ ps.paid ~ '/' ~ ps.worked if ps.paid > 0 else '○ Unpaid') }}</button></form>{% else %}<span class="small muted">—</span>{% endif %}</td>
@@ -228,17 +226,17 @@
         </tr>
         <tr id="adv-{{ loop.index }}" style="display:none">
           <td colspan="8" style="background:var(--card);padding:10px 14px;text-align:left">
-            <div class="small muted" style="margin-bottom:8px">Prepaid already paid to {{ r.employee }}{% if combine_cos %} ({{ r.company_name }}){% endif %} — deducted on the pay stub of the period its date falls in. Net Pay = Gross Pay − Prepaid.</div>
+            <div class="small muted" style="margin-bottom:8px">Prepaid already paid to {{ r.employee }}{% if combine_cos %} ({{ r.company_name }}){% endif %} — counted inside Paid above, and deducted on the pay stub of the period its date falls in. Remaining = Gross Pay − Paid (incl. prepaid).</div>
             <table id="adv-table-{{ loop.index }}" style="width:auto;margin:0 0 10px{% if not r.advances %};display:none{% endif %}">
               <thead><tr><th>Date</th><th class="num">Amount</th><th>Note</th><th></th></tr></thead>
               <tbody id="adv-list-{{ loop.index }}">
                 {% for a in r.advances %}
-                <tr><td style="white-space:nowrap">{{ a.date }}</td><td class="num">{{ money(a.amount) }}</td><td>{{ a.note }}</td><td><form class="prepaid-form" data-emp-idx="{{ loop.index }}" method="post" action="{{ url_for('.delete_advance', company=r.company_slug, adv_id=a.id, combine=combine_slugs, **{'from': start, 'to': end}) }}" data-confirm="Delete this prepaid ({{ a.date }}, {{ money(a.amount) }}) for {{ r.employee }}?" style="display:inline"><button class="btn danger small" type="submit">Delete</button></form></td></tr>
+                <tr><td style="white-space:nowrap">{{ a.date }}</td><td class="num">{{ money(a.amount) }}</td><td>{{ a.note }}</td><td><form class="prepaid-form" data-emp-idx="{{ loop.index }}" method="post" action="{{ url_for('.delete_advance', company=r.company_slug, adv_id=a.id, combine=combine_slugs, page_company=company.slug, **{'from': start, 'to': end}) }}" data-confirm="Delete this prepaid ({{ a.date }}, {{ money(a.amount) }}) for {{ r.employee }}?" style="display:inline"><button class="btn danger small" type="submit">Delete</button></form></td></tr>
                 {% endfor %}
                 <tr class="total" id="adv-total-{{ loop.index }}"><td>Total Prepaid</td><td class="num">{{ money(r.advance_total) }}</td><td>Net Pay: {{ '—' if r.net_pay is none else money(r.net_pay) }}</td><td></td></tr>
               </tbody>
             </table>
-            <form class="prepaid-form" data-emp-idx="{{ loop.index }}" method="post" action="{{ url_for('.add_advance', company=r.company_slug, combine=combine_slugs, **{'from': start, 'to': end}) }}" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">
+            <form class="prepaid-form" data-emp-idx="{{ loop.index }}" method="post" action="{{ url_for('.add_advance', company=r.company_slug, combine=combine_slugs, page_company=company.slug, **{'from': start, 'to': end}) }}" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">
               <input type="hidden" name="employee" value="{{ r.employee }}">
               <div><label class="small muted">Date</label><input type="date" name="date" value="{{ end }}" required style="width:170px"></div>
               <div><label class="small muted">Amount ($)</label><input type="number" name="amount" step="0.01" min="0.01" required style="width:130px"></div>
@@ -294,7 +292,7 @@
                     </form>
                     {% endif %}
                   </td>
-                  <td style="white-space:nowrap">{% if d.payroll_hours and d.payroll_hours > 0 %}{% set pd = r.paid_map.get(d.date) %}{% if pd %}<span class="small muted">{{ pd }}</span> <form class="paid-form" method="post" action="{{ url_for('.toggle_paid', company=r.company_slug, combine=combine_slugs, **{'from': start, 'to': end}) }}" data-emp="{{ emp_idx }}" style="display:inline"><input type="hidden" name="employee" value="{{ r.employee }}"><input type="hidden" name="date" value="{{ d.date }}"><button class="btn small paid-day-btn is-paid" type="submit" title="Paid — click to undo">● Paid</button></form>{% else %}<form class="paid-form" method="post" action="{{ url_for('.toggle_paid', company=r.company_slug, combine=combine_slugs, **{'from': start, 'to': end}) }}" data-emp="{{ emp_idx }}" style="display:inline"><input type="hidden" name="employee" value="{{ r.employee }}"><input type="hidden" name="date" value="{{ d.date }}"><button class="btn small paid-day-btn is-unpaid" type="submit" title="Unpaid — click to mark paid">○ Unpaid</button></form>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+                  <td style="white-space:nowrap">{% if d.payroll_hours and d.payroll_hours > 0 %}{% set pd = r.paid_map.get(d.date) %}{% if pd %}<span class="small muted">{{ pd }}</span> <form class="paid-form" method="post" action="{{ url_for('.toggle_paid', company=r.company_slug, combine=combine_slugs, page_company=company.slug, **{'from': start, 'to': end}) }}" data-emp="{{ emp_idx }}" style="display:inline"><input type="hidden" name="employee" value="{{ r.employee }}"><input type="hidden" name="date" value="{{ d.date }}"><button class="btn small paid-day-btn is-paid" type="submit" title="Paid — click to undo">● Paid</button></form>{% else %}<form class="paid-form" method="post" action="{{ url_for('.toggle_paid', company=r.company_slug, combine=combine_slugs, page_company=company.slug, **{'from': start, 'to': end}) }}" data-emp="{{ emp_idx }}" style="display:inline"><input type="hidden" name="employee" value="{{ r.employee }}"><input type="hidden" name="date" value="{{ d.date }}"><button class="btn small paid-day-btn is-unpaid" type="submit" title="Unpaid — click to mark paid">○ Unpaid</button></form>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
                   <td style="white-space:nowrap">{% if d.id %}<form class="inline-form" method="post" action="{{ url_for('.entries', company=company.slug, **{'from': start, 'to': end}) }}" onsubmit="return confirm('Delete this entry for {{ r.employee }} on {{ d.date }} ({{ d.payroll_hours }}h)?')" style="display:inline"><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{ d.id }}"><input type="hidden" name="next" value="{{ url_for('.company_payroll', company=company.slug, **{'from': start, 'to': end}) }}"><button class="btn danger small" type="submit">Delete</button></form>{% endif %}</td>
                   <td style="white-space:nowrap">
                     {% if d.id %}
@@ -318,7 +316,7 @@
           <td>PAYROLL TOTAL</td>
           <td class="hours-cell"><div class="hours-line"><span class="hours-label">Regular</span><span id="total-reg">{{ fmt_hours(unpaid_total_reg) }}</span></div><div class="hours-line"><span class="hours-label">Overtime</span><span id="total-ot">{{ fmt_hours(unpaid_total_ot) }}</span></div><div class="hours-line is-total"><span class="hours-label">Total</span><span id="total-hours">{{ fmt_hours(unpaid_total_hours) }}</span></div></td>
           <td></td>
-          <td class="num gross-cell" id="total-gross-pay"><div class="money-stack"><span class="money-label">Gross</span><span class="money-amount gross-amount" id="total-gross-total">{{ money(paid_summary.total_gross) }}</span><span class="money-label paid-gross">Paid</span><span class="money-amount paid-gross" id="total-gross-paid">{{ money(paid_summary.paid_gross) }}</span><span class="money-label left-gross">Remaining</span><span class="money-amount left-gross" id="total-gross-left">{{ money(paid_summary.unpaid_gross) }}</span><span class="money-label">&nbsp;</span><span class="money-amount">&nbsp;</span><span class="money-label">&nbsp;</span><span class="money-amount">&nbsp;</span></div></td>
+          <td class="num gross-cell" id="total-gross-pay"><div class="money-stack"><span class="money-label">Gross</span><span class="money-amount gross-amount" id="total-gross-total">{{ money(paid_summary.total_gross) }}</span><span class="money-label paid-gross">Paid</span><span class="money-amount paid-gross" id="total-gross-paid">{{ money(paid_summary.paid_gross) }}</span><span class="money-label left-gross">Remaining</span><span class="money-amount left-gross" id="total-gross-left">{{ money(paid_summary.unpaid_gross) }}</span></div></td>
           <td></td>
           <td class="num">{{ money(result.totals.total_billing_gross) }}</td>
           <td></td>
@@ -599,8 +597,10 @@ function updatePaidTotals(d){
       undoBtn.disabled = !ps.paid_days;
       undoForm.setAttribute('data-confirm', 'Undo ALL ' + ps.paid_days +
         ' paid day(s) in ' + (undoForm.getAttribute('data-period-label') || '') +
-        '? Paid Gross Pay ' + moneyFmt(ps.paid_gross) +
-        ' goes back to unpaid.');
+        '? Paid Gross Pay ' +
+        moneyFmt(ps.paid_days_gross !== undefined ?
+          ps.paid_days_gross : ps.paid_gross) +
+        ' goes back to unpaid. (Prepaid stays paid.)');
     }
   }
   var setH = function(id, v){ var el = document.getElementById(id);
@@ -647,7 +647,7 @@ document.addEventListener('submit', function(ev){
         if(el && v !== null && v !== undefined) el.textContent = v; };
       set('gross-paid-' + idx, moneyFmt(e.paid_gross));
       set('gross-left-' + idx, moneyFmt(e.remaining_gross));
-      set('hours-gross-' + idx, moneyFmt(e.remaining_gross));
+      set('hours-gross-' + idx, moneyFmt(e.unpaid_gross));
       set('reg-' + idx, hoursFmt(e.unpaid_reg));
       set('ot-' + idx, hoursFmt(e.unpaid_ot));
       set('total-' + idx, hoursFmt(e.unpaid_hours));
@@ -708,7 +708,9 @@ document.addEventListener('submit', function(ev){
       var grossPaid = document.getElementById('gross-paid-' + empIdx);
       if(grossPaid) grossPaid.textContent = moneyFmt(d.employee_paid_gross);
       var grossLeft = document.getElementById('gross-left-' + empIdx);
-      if(grossLeft) grossLeft.textContent = moneyFmt(d.unpaid_gross);
+      if(grossLeft) grossLeft.textContent = moneyFmt(
+        d.employee_remaining_gross !== undefined ?
+          d.employee_remaining_gross : d.unpaid_gross);
       var hoursGrossCell = document.getElementById('hours-gross-' + empIdx);
       if(hoursGrossCell) hoursGrossCell.textContent = moneyFmt(d.unpaid_gross);
       // Regular / Overtime / Total show the unpaid hours too.
@@ -772,7 +774,8 @@ document.addEventListener('submit', function(ev){
 
 
 // Prepaid add/delete in place: rebuild that employee's prepaid
-// list, Gross Prepaid/Net lines and button label, no reload.
+// list, Paid/Remaining (prepaid counts inside Paid), the page
+// totals and button label, no reload.
 document.addEventListener('submit', function(ev){
   var form = ev.target;
   if(!form.classList || !form.classList.contains('prepaid-form')) return;
@@ -813,20 +816,14 @@ document.addEventListener('submit', function(ev){
         moneyFmt(d.net_pay) + '</td><td></td></tr>';
       if(table) table.style.display = (d.advances || []).length ? '' : 'none';
     }
-    var stack = document.getElementById('gross-stack-' + idx);
-    if(stack){
-      stack.querySelectorAll('.prepaid-amount,.net-pay').forEach(
-        function(el){ el.remove(); });
-      if(d.advance_total){
-        stack.insertAdjacentHTML('beforeend',
-          '<span class="money-label prepaid-amount">Prepaid</span>' +
-          '<span class="money-amount prepaid-amount">-' +
-          moneyFmt(d.advance_total) + '</span>' +
-          '<span class="money-label net-pay">Net</span>' +
-          '<span class="money-amount net-pay">' + moneyFmt(d.net_pay) +
-          '</span>');
-      }
-    }
+    var grossPaid = document.getElementById('gross-paid-' + idx);
+    if(grossPaid && d.paid_gross !== null && d.paid_gross !== undefined)
+      grossPaid.textContent = moneyFmt(d.paid_gross);
+    var grossLeft = document.getElementById('gross-left-' + idx);
+    if(grossLeft && d.remaining_gross !== null &&
+       d.remaining_gross !== undefined)
+      grossLeft.textContent = moneyFmt(d.remaining_gross);
+    updatePaidTotals(d);
     var pbtn = document.getElementById('prepaid-btn-' + idx);
     if(pbtn) pbtn.textContent = 'Prepaid' + (d.advance_total
       ? ' ' + moneyFmt(d.advance_total).replace('.00', '') : '');
