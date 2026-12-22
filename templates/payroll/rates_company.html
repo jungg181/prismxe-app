@@ -3,7 +3,7 @@
 {% block content %}
 <style>main{max-width:1720px}</style>
 <h1>Rates — {{ company.name }}</h1>
-<p class="sub">Payroll Company routes the employee's auto-synced hours to that company (e.g. FireWatcher); leave it on Default routing for the normal clock-in pick. Staffing Rate = worker pay per hour. Billing Rate = client charge per hour. Night Billing = client charge for days worked 7PM–7AM (by clock-in time); blank = day Billing + $4 for 7AM–7PM/7PM–7AM rotation workers. Lookup is by name + company, exact match. Seeded from PrismXe Info (read 2026-11-05). Shift and Position show on the Payroll Recap PDF (night shifts are highlighted).</p>
+<p class="sub">Payroll Company routes the employee's auto-synced hours to that company (e.g. FireWatcher); leave it on Default routing for the normal clock-in pick. Staffing Rate = worker pay per hour. Billing Rate = client charge per hour. Night Billing = client charge for days worked 7PM–7AM (by clock-in time); blank = day Billing + $4 for 7AM–7PM/7PM–7AM rotation workers. Lookup is by name + company, exact match. Seeded from PrismXe Info (read 2026-11-05). Shift and Position show on the Payroll Recap PDF (night shifts are highlighted). <strong>From</strong> = rate applies from that date (blank = from the start). For a raise or position change, use <strong>Add change</strong> on the employee row, pick the start date, then edit the new row — days before keep the old rate.</p>
 
 <datalist id="shift-list">
   <option value="4AM-12PM"></option>
@@ -53,12 +53,13 @@
   </div>
   <div class="table-scroll">
     <table style="table-layout:fixed">
-      <colgroup><col style="width:300px"><col style="width:110px"><col style="width:180px"><col style="width:180px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:150px"></colgroup>
-      <thead><tr><th>Employee</th><th>Shift</th><th>Position</th><th>Payroll Company</th><th class="num">Staffing Rate</th><th class="num">Billing (Day)</th><th class="num">Billing (Night)</th><th></th></tr></thead>
+      <colgroup><col style="width:260px"><col style="width:150px"><col style="width:110px"><col style="width:160px"><col style="width:170px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:300px"></colgroup>
+      <thead><tr><th>Employee</th><th>From</th><th>Shift</th><th>Position</th><th>Payroll Company</th><th class="num">Staffing Rate</th><th class="num">Billing (Day)</th><th class="num">Billing (Night)</th><th></th></tr></thead>
       <tbody>
         {% for r in rates %}
         <tr{% if not r.active %} class="inactive-row" style="display:none"{% endif %}>
           <td><a href="{{ url_for('.employee_page', company=company.slug, name=r.name) }}">{{ r.name }}</a></td>
+          <td><input name="effective_from_{{ r.id }}" form="save-all" type="date" value="{{ r.effective_from or '' }}" aria-label="Effective from for {{ r.name }}" style="width:140px"></td>
           <td><input name="shift_{{ r.id }}" form="save-all" type="text" list="shift-list" value="{{ r.shift or '' }}" aria-label="Shift for {{ r.name }}" style="width:100%"></td>
           <td><input name="position_{{ r.id }}" form="save-all" type="text" list="position-list" value="{{ r.position or '' }}" aria-label="Position for {{ r.name }}" style="width:100%"></td>
           <td><select name="payroll_company_{{ r.id }}" form="save-all" aria-label="Payroll Company for {{ r.name }}" style="width:100%"><option value="">Default routing</option>{% for c in companies %}<option value="{{ c.name }}"{% if r.payroll_company == c.name %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></td>
@@ -66,6 +67,12 @@
           <td><input name="billing_{{ r.id }}" form="save-all" type="number" step="0.01" min="0" value="{{ r.billing if r.billing is not none else '' }}" aria-label="Day billing rate for {{ r.name }}" style="width:100%;text-align:right"></td>
           <td><input name="billing_night_{{ r.id }}" form="save-all" type="number" step="0.01" min="0" value="{{ r.billing_night if r.billing_night is not none else '' }}" aria-label="Night billing rate for {{ r.name }}" style="width:100%;text-align:right"></td>
           <td style="white-space:nowrap">
+            <form class="inline-form" method="post" action="{{ url_for('.company_rates', company=company.slug) }}">
+              <input type="hidden" name="action" value="add_change">
+              <input type="hidden" name="id" value="{{ r.id }}">
+              <input type="date" name="effective_from" required aria-label="Rate change start date for {{ r.name }}" style="width:140px">
+              <button class="btn secondary small" type="submit">Add change</button>
+            </form>
             <form class="inline-form" method="post" action="{{ url_for('.company_rates', company=company.slug) }}" onsubmit="return confirm('Remove the rate for {{ r.name }} ({{ company.name }})?')">
               <input type="hidden" name="action" value="delete">
               <input type="hidden" name="id" value="{{ r.id }}">
@@ -74,7 +81,7 @@
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="8" class="muted">No rates yet for {{ company.name }}. Add one below.</td></tr>
+        <tr><td colspan="9" class="muted">No rates yet for {{ company.name }}. Add one below.</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -129,6 +136,7 @@
       <div><label for="staffing">Staffing Rate ($/h)</label><input id="staffing" name="staffing" type="number" step="0.01" min="0"></div>
       <div><label for="billing">Billing Rate — Day ($/h)</label><input id="billing" name="billing" type="number" step="0.01" min="0"></div>
       <div><label for="billing_night">Billing Rate — Night ($/h)</label><input id="billing_night" name="billing_night" type="number" step="0.01" min="0"></div>
+      <div><label for="effective_from">From date (blank = from the start)</label><input id="effective_from" name="effective_from" type="date"></div>
     </div>
     <div class="btn-row" style="margin-top:12px">
       <button class="btn" type="submit">Add Rate</button>
