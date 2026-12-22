@@ -1877,6 +1877,79 @@ def _attach_advances(co, result, start, end):
     return result
 
 
+def _issues_for(included, rows, start, end):
+    """Data problems/conflicts in the selected period for the
+    included companies (primary + Combine-with), shown as a
+    warning card on the company page (user 2026-12-22, replacing
+    the removed Rate Variance card: show problems the same way).
+    Checks: hours with no rate, a day over 16h, negative
+    Remaining (prepaid overpaid), duplicate same-day entries,
+    clock-out at/before clock-in with no overnight date, and
+    future-dated entries. Missing clock times are NOT flagged
+    (manual/sheet entries legitimately have none)."""
+    issues = []
+    def add(employee, company, day, problem, detail):
+        issues.append({"employee": employee, "company": company,
+                       "date": day or "—", "problem": problem,
+                       "detail": detail})
+    for r in rows:
+        if r.get("no_rate") and (r.get("total_hours") or 0) > 0:
+            add(r["employee"], r.get("company_name") or "", "",
+                "No rate",
+                f"{_fmt_hours(r['total_hours'])}h in period, "
+                "pay/billing blank — add a rate under Rates")
+        rem = r.get("remaining_gross")
+        if rem is not None and rem < -0.005:
+            add(r["employee"], r.get("company_name") or "", "",
+                "Negative Remaining",
+                f"Remaining {_money(rem)} — prepaid "
+                f"{_money(r.get('advance_total') or 0)} is more than "
+                "what is left to pay")
+    today = datetime.now(ZoneInfo("America/Phoenix")).date().isoformat()
+    for co in included:
+        entries = resolve_aliases(
+            [e for e in DB.get("entries", [])
+             if e.get("company") == co["name"]],
+            DB.get("aliases", []), co["name"])
+        by_day = {}
+        for e in entries:
+            d = e.get("date") or ""
+            if not (start.isoformat() <= d <= end.isoformat()):
+                continue
+            emp = e.get("employee") or ""
+            by_day.setdefault((emp, d), []).append(e)
+            if d > today:
+                add(emp, co["name"], d, "Future date",
+                    f"{_fmt_hours(e.get('payroll_hours') or 0)}h dated "
+                    f"after today ({today})")
+            ci = _parse_time12(_norm_clock(e.get("clock_in") or ""))
+            cout = _parse_time12(_norm_clock(e.get("clock_out") or ""))
+            out_date = (e.get("clock_out_date") or "").strip()
+            if (ci is not None and cout is not None and cout <= ci
+                    and not (out_date and out_date > d)):
+                add(emp, co["name"], d, "Clock-out not after clock-in",
+                    f"in {_norm_clock(e.get('clock_in') or '')} / "
+                    f"out {_norm_clock(e.get('clock_out') or '')} "
+                    "with no next-day clock-out date")
+        for (emp, d), es in by_day.items():
+            day_hours = sum(float(e.get("payroll_hours") or 0)
+                            for e in es)
+            if day_hours > 16:
+                add(emp, co["name"], d, "Day over 16h",
+                    f"{_fmt_hours(day_hours)}h on one day"
+                    + (f" across {len(es)} entries" if len(es) > 1
+                       else " in one entry")
+                    + " — missed clock-out or unsplit days?")
+            if len(es) > 1:
+                add(emp, co["name"], d, "Duplicate entries",
+                    f"{len(es)} entries same day, "
+                    f"{_fmt_hours(day_hours)}h total — "
+                    "check for a double import")
+    issues.sort(key=lambda i: (i["employee"].lower(), i["date"],
+                               i["problem"]))
+    return issues
+
+
 def _company_page_data(co, start, end):
     """Everything the company payroll page needs for ONE company:
     result rows (each tagged with its company + unpaid figures +
@@ -2023,6 +2096,7 @@ def company_payroll(company):
         unpaid_total_ot=unpaid_total_ot,
         unpaid_total_hours=unpaid_total_hours,
         paid_summary=_paid_unpaid_summary(rows),
+        issues=_issues_for(included, rows, start, end),
         companies=DB.get("companies", []),
         position_options=position_options,
         money=_money, fmt_hours=_fmt_hours)
