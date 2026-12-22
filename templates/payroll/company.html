@@ -292,7 +292,7 @@
                     </form>
                     {% endif %}
                   </td>
-                  <td style="white-space:nowrap">{% if d.payroll_hours and d.payroll_hours > 0 %}{% set pd = r.paid_map.get(d.date) %}{% if pd %}<span class="small muted">{{ pd }}</span> <form class="paid-form" method="post" action="{{ url_for('.toggle_paid', company=r.company_slug, combine=combine_slugs, page_company=company.slug, **{'from': start, 'to': end}) }}" data-emp="{{ emp_idx }}" style="display:inline"><input type="hidden" name="employee" value="{{ r.employee }}"><input type="hidden" name="date" value="{{ d.date }}"><button class="btn small paid-day-btn is-paid" type="submit" title="Paid — click to undo">● Paid</button></form>{% else %}<form class="paid-form" method="post" action="{{ url_for('.toggle_paid', company=r.company_slug, combine=combine_slugs, page_company=company.slug, **{'from': start, 'to': end}) }}" data-emp="{{ emp_idx }}" style="display:inline"><input type="hidden" name="employee" value="{{ r.employee }}"><input type="hidden" name="date" value="{{ d.date }}"><button class="btn small paid-day-btn is-unpaid" type="submit" title="Unpaid — click to mark paid">○ Unpaid</button></form>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+                  <td style="white-space:nowrap">{% if d.payroll_hours and d.payroll_hours > 0 %}{% set pd = r.paid_map.get(d.date) %}{% if pd %}<span class="small muted">{{ pd }}</span> <form class="paid-form" method="post" action="{{ url_for('.toggle_paid', company=r.company_slug, combine=combine_slugs, page_company=company.slug, **{'from': start, 'to': end}) }}" data-emp="{{ emp_idx }}" style="display:inline"><input type="hidden" name="employee" value="{{ r.employee }}"><input type="hidden" name="date" value="{{ d.date }}"><input type="hidden" name="paid" value="0"><button class="btn small paid-day-btn is-paid" type="submit" title="Paid — click to undo">● Paid</button></form>{% else %}<form class="paid-form" method="post" action="{{ url_for('.toggle_paid', company=r.company_slug, combine=combine_slugs, page_company=company.slug, **{'from': start, 'to': end}) }}" data-emp="{{ emp_idx }}" style="display:inline"><input type="hidden" name="employee" value="{{ r.employee }}"><input type="hidden" name="date" value="{{ d.date }}"><input type="hidden" name="paid" value="1"><button class="btn small paid-day-btn is-unpaid" type="submit" title="Unpaid — click to mark paid">○ Unpaid</button></form>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
                   <td style="white-space:nowrap">{% if d.id %}<form class="inline-form" method="post" action="{{ url_for('.entries', company=company.slug, **{'from': start, 'to': end}) }}" onsubmit="return confirm('Delete this entry for {{ r.employee }} on {{ d.date }} ({{ d.payroll_hours }}h)?')" style="display:inline"><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{ d.id }}"><input type="hidden" name="next" value="{{ url_for('.company_payroll', company=company.slug, **{'from': start, 'to': end}) }}"><button class="btn danger small" type="submit">Delete</button></form>{% endif %}</td>
                   <td style="white-space:nowrap">
                     {% if d.id %}
@@ -522,6 +522,7 @@ function paidFormHtml(action, emp, day, empIdx, paid){
     '" data-emp="' + empIdx + '" style="display:inline">' +
     '<input type="hidden" name="employee" value="' + escHtml(emp) + '">' +
     '<input type="hidden" name="date" value="' + escHtml(day) + '">' +
+    '<input type="hidden" name="paid" value="' + (paid ? '0' : '1') + '">' +
     '<button class="btn small paid-day-btn ' + (paid ? 'is-paid' : 'is-unpaid') +
     '" type="submit" title="' + (paid ? 'Paid — click to undo' :
     'Unpaid — click to mark paid') + '">' +
@@ -612,6 +613,32 @@ function updatePaidTotals(d){
   setH('total-ot', d.unpaid_total_ot);
   setH('total-hours', d.unpaid_total_hours);
 }
+
+// Paid posts are idempotent (desired state / bulk action), so a
+// dropped connection can safely retry once — a click landing in
+// a deploy-restart window no longer just errors. A repaint error
+// after a successful save reloads (scroll restored) instead of
+// falsely claiming nothing changed.
+function paidFetch(form){
+  var attempt = function(){
+    return fetch(form.action, {method: 'POST',
+      body: new FormData(form),
+      headers: {'X-Requested-With': 'fetch'}});
+  };
+  return attempt().then(function(r){
+    if(r.status === 502 || r.status === 503 || r.status === 504)
+      throw new Error('gateway ' + r.status);
+    return r;
+  }).catch(function(){
+    return new Promise(function(res){ setTimeout(res, 900); })
+      .then(attempt);
+  });
+}
+function paidRepaintFailed(){
+  try{ sessionStorage.setItem('payroll-scroll', JSON.stringify(
+    {path: location.pathname, y: window.scrollY, open: []})); }catch(e){}
+  location.reload();
+}
 // Bulk Paid (per-employee button, Mark All Paid, Undo All) by
 // fetch: repaint every employee row + Days buttons in place.
 document.addEventListener('submit', function(ev){
@@ -622,15 +649,18 @@ document.addEventListener('submit', function(ev){
   if(confirmText && !confirm(confirmText)) return;
   var btn = form.querySelector('button[type="submit"]');
   if(btn) btn.disabled = true;
-  fetch(form.action, {
-    method: 'POST',
-    body: new FormData(form),
-    headers: {'X-Requested-With': 'fetch'}
-  }).then(function(r){
+  paidFetch(form).then(function(r){
     if(!r.ok) throw new Error('bulk paid failed');
     return r.json();
   }).then(function(d){
     if(!d.ok) throw new Error('not saved');
+    try{ repaintBulkPaid(d); }catch(e){ paidRepaintFailed(); }
+  }).catch(function(){
+    if(btn && btn.isConnected) btn.disabled = false;
+    alert('Could not save Paid change. Nothing was changed — please try again.');
+  });
+});
+function repaintBulkPaid(d){
     (d.employees || []).forEach(function(e){
       var summary = null;
       document.querySelectorAll('td[id^="paid-summary-"]').forEach(function(td){
@@ -667,11 +697,7 @@ document.addEventListener('submit', function(ev){
       }
     });
     updatePaidTotals(d);
-  }).catch(function(){
-    if(btn && btn.isConnected) btn.disabled = false;
-    alert('Could not save Paid change. Nothing was changed — please try again.');
-  });
-});
+}
 
 document.addEventListener('submit', function(ev){
   var form = ev.target;
@@ -684,15 +710,18 @@ document.addEventListener('submit', function(ev){
   var dayInput = form.querySelector('input[name="date"]');
   var emp = empInput ? empInput.value : '';
   var day = dayInput ? dayInput.value : '';
-  fetch(form.action, {
-    method: 'POST',
-    body: new FormData(form),
-    headers: {'X-Requested-With': 'fetch'}
-  }).then(function(r){
+  paidFetch(form).then(function(r){
     if(!r.ok) throw new Error('toggle failed');
     return r.json();
   }).then(function(d){
     if(!d.ok) throw new Error('not saved');
+    try{ repaintDayPaid(d, form, cell, summary, emp, day, empIdx); }
+    catch(e){ paidRepaintFailed(); }
+  }).catch(function(){
+    alert('Could not save Paid change. Nothing was changed — please try again.');
+  });
+});
+function repaintDayPaid(d, form, cell, summary, emp, day, empIdx){
     if(d.paid){
       cell.innerHTML = '<span class="small muted">' + escHtml(d.paid_date) + '</span> ' +
         paidFormHtml(form.action, emp, day, empIdx, true);
@@ -767,10 +796,7 @@ document.addEventListener('submit', function(ev){
         (ps.partial_employees ?
           ' (incl. ' + ps.partial_employees + ' partially paid)' : '');
     }
-  }).catch(function(){
-    alert('Could not save Paid change. Nothing was changed — please try again.');
-  });
-});
+}
 
 
 // Prepaid add/delete in place: rebuild that employee's prepaid
