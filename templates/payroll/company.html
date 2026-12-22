@@ -328,6 +328,23 @@
 </div>
 
 
+{% if issues %}
+<div class="card" style="border-left:4px solid #f59e0b">
+  <h2 style="margin-top:0;color:#f59e0b">Issues — check needed ({{ issues|length }})</h2>
+  <p class="small muted" style="margin-top:-4px">Problems or conflicts in this period. Nothing is auto-fixed — check the rows below.</p>
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th>Employee</th><th>Date</th><th>Company</th><th>Problem</th><th>Detail</th></tr></thead>
+      <tbody>
+        {% for i in issues %}
+        <tr><td style="white-space:nowrap">{{ i.employee }}</td><td style="white-space:nowrap">{{ i.date }}</td><td style="white-space:nowrap">{{ i.company }}</td><td style="white-space:nowrap;color:#f59e0b;font-weight:600">{{ i.problem }}</td><td>{{ i.detail }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
 <div class="card">
   <h2 style="margin-top:0">Hours per Day</h2>
   <p class="small muted" style="margin-top:-4px">Regular on top, overtime in yellow below. Overtime is hours over 40 in a Mon–Sun week, counted on the later days of the week.</p>
