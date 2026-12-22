@@ -24,31 +24,38 @@
 <p class="sub">{{ company.vendor }} · {{ start }} → {{ end }} · {{ company.category }} · Ship to: {{ company.ship_to }}{% if combine_cos %} · Combined with {{ combine_cos | map(attribute='name') | join(', ') }}{% endif %}</p>
 
 <div class="card">
-  <form method="get" action="{{ url_for('.invoice', company=company.slug) }}">
-    <input type="hidden" name="from" value="{{ start }}">
-    <input type="hidden" name="to" value="{{ end }}">
-    <div style="display:flex;align-items:center;gap:20px;flex-wrap:wrap">
-      <span class="muted small" style="flex:none">Combine with</span>
-      {% for c in companies %}
-      {% if c.slug != company.slug %}
-      <label class="small" style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:14px"><input type="checkbox" name="combine" value="{{ c.slug }}"{% if c.slug in combine_cos | map(attribute='slug') | list %} checked{% endif %} class="combine-box" onchange="syncCombineAll()" style="width:auto;height:18px;margin:0;flex:none"> {{ c.name }}</label>
-      {% endif %}
-      {% endfor %}
-      <label style="display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600;white-space:nowrap"><input type="checkbox" id="combine-all" onchange="toggleCombineAll(this)" style="width:auto;height:18px;margin:0;flex:none"> Select All</label>
-    </div>
-    <script>
-    function syncCombineAll(){var b=document.querySelectorAll('.combine-box'),a=document.getElementById('combine-all');if(!a||!b.length)return;var n=0;b.forEach(function(x){if(x.checked)n++});a.checked=(n===b.length);a.indeterminate=(n>0&&n<b.length);}
-    function toggleCombineAll(a){document.querySelectorAll('.combine-box').forEach(function(x){x.checked=a.checked});a.indeterminate=false;}
-    syncCombineAll();
-    </script>
-    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px">
-      <button class="btn secondary" type="submit">Show Invoice</button>
-      {% if combine_cos %}
-      <a class="btn secondary" href="{{ url_for('.invoice', company=company.slug, **{'from': start, 'to': end}) }}">Single company only</a>
-      {% endif %}
-    </div>
-    <p class="small muted" style="margin:8px 0 0">Check the companies to combine into one invoice — all their employees appear in a single table, with the company shown on each line. The invoice number stays the {{ company.name }} number.</p>
+  <form method="get" action="{{ url_for('.invoice', company=company.slug) }}" class="top-form">
+    <section class="tf-sec">
+      <p class="tf-title">Period</p>
+      <div class="tf-period">
+        <div><label for="from">From</label><input type="date" id="from" name="from" value="{{ start }}" required></div>
+        <div><label for="to">To</label><input type="date" id="to" name="to" value="{{ end }}" required></div>
+      </div>
+    </section>
+    <section class="tf-sec">
+      <p class="tf-title">Combine with</p>
+      <div class="tf-checks">
+      {% for c in companies %}{% if c.slug != company.slug %}
+      <label><input type="checkbox" name="combine" value="{{ c.slug }}"{% if c.slug in combine_cos | map(attribute='slug') | list %} checked{% endif %} class="combine-box" onchange="syncCombineAll()" style="width:auto;height:18px;margin:0;flex:none"> {{ c.name }}</label>
+      {% endif %}{% endfor %}
+      <label style="font-weight:600"><input type="checkbox" id="combine-all" onchange="toggleCombineAll(this)" style="width:auto;height:18px;margin:0;flex:none"> Select All</label>
+      </div>
+      <p class="small muted" style="margin:10px 0 0">Checked companies merge into one invoice; the number stays the {{ company.name }} number.</p>
+    </section>
+    <section class="tf-sec tf-actions-sec">
+      <p class="tf-title">Actions</p>
+      <div class="tf-actions">
+      <button class="btn" type="submit">Show Invoice</button>
+      {% if combine_cos %}<a class="btn secondary" href="{{ url_for('.invoice', company=company.slug, **{'from': start, 'to': end}) }}">Single company</a>{% endif %}
+      <a class="btn secondary" href="{{ url_for('.company_payroll', company=company.slug, **{'from': start, 'to': end}) }}">Back to Payroll</a>
+      </div>
+    </section>
   </form>
+  <script>
+  function syncCombineAll(){var b=document.querySelectorAll('.combine-box'),a=document.getElementById('combine-all');if(!a||!b.length)return;var n=0;b.forEach(function(x){if(x.checked)n++});a.checked=(n===b.length);a.indeterminate=(n>0&&n<b.length);}
+  function toggleCombineAll(a){document.querySelectorAll('.combine-box').forEach(function(x){x.checked=a.checked});a.indeterminate=false;}
+  syncCombineAll();
+  </script>
 </div>
 
 <div class="card">
