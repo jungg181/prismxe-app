@@ -145,15 +145,24 @@
     /* Days list: a day that already has a value shows it in red, so
        entered days stand out from empty rows at a glance. */
     tr[id^="days-"] input.filled{color:#ff5c5c;font-weight:600}
-    /* Position column: same fixed input width in every row; the
+    /* Position sits under the company name inside the Employee
+       cell (compact input, same width in every row); the
        placeholder stays very faint so it never looks like a value. */
-    #emp-table input.position-input{width:190px;padding:10px 8px;font-size:.85rem}
+    #emp-table input.position-input{width:240px;padding:6px 8px;font-size:.85rem}
+    #emp-table .emp-company{font-size:.82rem;color:var(--text-muted);line-height:1.3;min-height:1.3em;white-space:nowrap}
+    #emp-table .emp-position{display:flex;align-items:center;gap:6px;margin-top:4px}
+    #emp-table .emp-position input.position-input{flex:0 1 240px;min-width:0}
+    /* Hours cell: Regular on top, Overtime under it, Total last.
+       Label left, value right, three reserved lines every row. */
+    #emp-table td.hours-cell{vertical-align:middle}
+    #emp-table .hours-line{display:flex;justify-content:space-between;gap:10px;line-height:1.45;white-space:nowrap}
+    #emp-table .hours-line .hours-label{color:var(--text-muted);font-size:.85rem}
+    #emp-table .hours-line.is-total{border-top:1px solid var(--border,#2a3548);font-weight:700}
     /* Employee names wrap to two lines instead of truncating with
        an ellipsis; the link reserves two lines in every row so
        row heights stay uniform. */
     #emp-table td.emp{white-space:normal;overflow-wrap:break-word;line-height:1.3;vertical-align:middle}
-    #emp-table td.emp a{display:block;min-height:2.6em}
-    {% if combine_cos %}#emp-table input.position-input{width:180px;font-size:.8rem}{% endif %}
+    #emp-table td.emp a{display:block;min-height:2.6em;font-weight:700}
     /* Rate cells never spill into the next column */
     #emp-table td.num{overflow:hidden;text-overflow:ellipsis}
     main{max-width:1720px}
@@ -183,9 +192,9 @@
   </style>
   <div class="table-scroll">
     <table id="emp-table">
-      {% if combine_cos %}<colgroup><col style="width:188px"><col style="width:95px"><col style="width:200px"><col style="width:60px"><col style="width:60px"><col style="width:60px"><col style="width:110px"><col style="width:195px"><col style="width:150px"><col style="width:100px"><col style="width:115px"><col style="width:310px">{% else %}<colgroup><col style="width:228px"><col style="width:215px"><col style="width:75px"><col style="width:75px"><col style="width:75px"><col style="width:115px"><col style="width:200px"><col style="width:140px"><col style="width:100px"><col style="width:115px"><col style="width:310px">{% endif %}</colgroup>
+      <colgroup><col style="width:330px"><col style="width:150px"><col style="width:140px"><col style="width:230px"><col style="width:180px"><col style="width:130px"><col style="width:125px"><col style="width:355px"></colgroup>
       <thead><tr>
-        <th>Employee</th>{% if combine_cos %}<th>Company</th>{% endif %}<th>Position</th><th class="num">Regular</th><th class="num">Overtime</th><th class="num">Total</th>
+        <th>Employee</th><th>Hours</th>
         <th class="num">Staffing Rate</th><th class="num">Gross Pay</th>
         <th class="num">Billing Rate</th><th class="num">Billing Gross</th><th>Paid</th><th></th>
       </tr></thead>
@@ -193,12 +202,8 @@
         {% for r in result.rows %}
         {% set ps = r.paid_info %}
         <tr{% if r.no_rate %} class="zero"{% endif %} data-paid="{{ ps.paid if ps else 0 }}" data-worked="{{ ps.worked if ps else 0 }}" data-name="{{ r.employee|lower }}" data-total="{{ r.u_hours }}" data-ot="{{ r.u_ot }}" data-gross="{{ r.gross_pay if r.gross_pay is not none else '' }}">
-          <td class="emp" title="{{ r.employee }}"><a href="{{ url_for('.employee_page', company=r.company_slug, name=r.employee) }}">{{ r.employee }}</a></td>
-          {% if combine_cos %}<td style="white-space:nowrap">{{ r.company_name }}</td>{% endif %}
-          <td style="text-align:left"><input class="position-input" title="{{ r.position_value }}" type="text" list="position-options" value="{{ r.position_value }}" placeholder="Position" data-employee="{{ r.employee }}" data-url="{{ url_for('.update_employee_position', company=r.company_slug) }}" aria-label="Position for {{ r.employee }}"><span class="position-status"></span></td>
-          <td class="num" id="reg-{{ loop.index }}">{{ fmt_hours(r.u_reg) }}</td>
-          <td class="num" id="ot-{{ loop.index }}">{{ fmt_hours(r.u_ot) }}</td>
-          <td class="num" id="total-{{ loop.index }}">{{ fmt_hours(r.u_hours) }}</td>
+          <td class="emp" title="{{ r.employee }}"><a href="{{ url_for('.employee_page', company=r.company_slug, name=r.employee) }}">{{ r.employee }}</a><div class="emp-company">{{ r.company_name }}</div><div class="emp-position"><input class="position-input" title="{{ r.position_value }}" type="text" list="position-options" value="{{ r.position_value }}" placeholder="Position" data-employee="{{ r.employee }}" data-url="{{ url_for('.update_employee_position', company=r.company_slug) }}" aria-label="Position for {{ r.employee }}"><span class="position-status"></span></div></td>
+          <td class="hours-cell"><div class="hours-line"><span class="hours-label">Regular</span><span id="reg-{{ loop.index }}">{{ fmt_hours(r.u_reg) }}</span></div><div class="hours-line"><span class="hours-label">Overtime</span><span id="ot-{{ loop.index }}">{{ fmt_hours(r.u_ot) }}</span></div><div class="hours-line is-total"><span class="hours-label">Total</span><span id="total-{{ loop.index }}">{{ fmt_hours(r.u_hours) }}</span></div></td>
           <td class="num" style="white-space:nowrap">{{ '—' if r.staffing is none else (r.staffing_label or money(r.staffing)) }}</td>
           <td class="num gross-cell" id="gross-{{ loop.index }}"><span id="gross-total-{{ loop.index }}">{{ '—' if r.gross_pay is none else money(r.gross_pay) }}</span><div class="gross-sub">{% if r.paid_gross is not none %}<span class="paid-gross">Paid <span id="gross-paid-{{ loop.index }}">{{ money(r.paid_gross).replace('.00','') }}</span></span> · <span class="left-gross">Left <span id="gross-left-{{ loop.index }}">{{ money(r.remaining_gross).replace('.00','') }}</span></span>{% else %}&nbsp;{% endif %}</div><div class="gross-sub">{% if r.advance_total %}<span style="color:#f59e0b" title="Prepaid already paid in this period">Prepaid -{{ money(r.advance_total).replace('.00','') }}</span> · <span class="net-pay">Net {{ '—' if r.net_pay is none else money(r.net_pay).replace('.00','') }}</span>{% else %}&nbsp;{% endif %}</div></td>
           <td class="num" style="white-space:nowrap">{{ '—' if r.billing is none else (r.billing_label or money(r.billing)) }}{% if r.billing_night is not none and r.billing is not none and r.billing_night != r.billing %} <span class="small muted" title="Night rate (7PM-7AM days)">/ {{ money(r.billing_night) }}N</span>{% endif %}</td>
@@ -207,7 +212,7 @@
           <td style="white-space:nowrap">{% if r.no_rate %}<span class="badge">No rate</span> {% endif %}{% if r.day_list %}<button class="btn secondary small" type="button" onclick="var el=document.getElementById('days-{{ loop.index }}');var open=el.style.display==='none';el.style.display=open?'':'none';this.textContent=open?'▾ Days':'▸ Days';if(open){var sc=this.closest('.table-scroll');if(sc)sc.scrollLeft=0;}">▸ Days</button> {% endif %}<a class="btn secondary small" href="{{ url_for('.pay_stub_pdf', company=r.company_slug, employee=r.employee, **{'from': start, 'to': end}) }}" title="Pay stub PDF for {{ r.employee }}">Pay Stub</a> <button class="btn secondary small" type="button" onclick="var el=document.getElementById('adv-{{ loop.index }}');el.style.display=el.style.display==='none'?'':'none';">Prepaid{% if r.advance_total %} {{ money(r.advance_total).replace('.00','') }}{% endif %}</button></td>
         </tr>
         <tr id="adv-{{ loop.index }}" style="display:none">
-          <td colspan="{{ 12 if combine_cos else 11 }}" style="background:var(--card);padding:10px 14px;text-align:left">
+          <td colspan="8" style="background:var(--card);padding:10px 14px;text-align:left">
             <div class="small muted" style="margin-bottom:8px">Prepaid already paid to {{ r.employee }}{% if combine_cos %} ({{ r.company_name }}){% endif %} — deducted on the pay stub of the period its date falls in. Net Pay = Gross Pay − Prepaid.</div>
             {% if r.advances %}
             <table style="width:auto;margin:0 0 10px">
@@ -233,7 +238,7 @@
         {% if r.day_list %}
         {% set emp_idx = loop.index %}
         <tr id="days-{{ loop.index }}" style="display:none">
-          <td colspan="{{ 12 if combine_cos else 11 }}" style="background:var(--card);padding:10px 14px">
+          <td colspan="8" style="background:var(--card);padding:10px 14px">
             <div class="small muted" style="margin-bottom:6px">Day-by-day hours for {{ r.employee }}{% if combine_cos %} ({{ r.company_name }}){% endif %} — fix a wrong day here; hours and clock times save together (or press Save on the row), totals and overtime recalculate automatically.</div>
             <table style="width:auto;margin:0">
               <thead><tr><th>Date</th><th>Day</th><th>Clock-In</th><th>Clock-Out</th><th>Meal</th><th class="num">Hours</th><th>Paid</th><th></th><th>Payroll-Link</th></tr></thead>
@@ -298,11 +303,7 @@
         {% endfor %}
         <tr class="total">
           <td>PAYROLL TOTAL</td>
-          {% if combine_cos %}<td></td>{% endif %}
-          <td></td>
-          <td class="num" id="total-reg">{{ fmt_hours(unpaid_total_reg) }}</td>
-          <td class="num" id="total-ot">{{ fmt_hours(unpaid_total_ot) }}</td>
-          <td class="num" id="total-hours">{{ fmt_hours(unpaid_total_hours) }}</td>
+          <td class="hours-cell"><div class="hours-line"><span class="hours-label">Regular</span><span id="total-reg">{{ fmt_hours(unpaid_total_reg) }}</span></div><div class="hours-line"><span class="hours-label">Overtime</span><span id="total-ot">{{ fmt_hours(unpaid_total_ot) }}</span></div><div class="hours-line is-total"><span class="hours-label">Total</span><span id="total-hours">{{ fmt_hours(unpaid_total_hours) }}</span></div></td>
           <td></td>
           <td class="num gross-cell" id="total-gross-pay"><span id="total-gross-total">{{ money(paid_summary.total_gross) }}</span><div class="gross-sub"><span class="paid-gross">Paid <span id="total-gross-paid">{{ money(paid_summary.paid_gross).replace('.00','') }}</span></span> · <span class="left-gross">Left <span id="total-gross-left">{{ money(paid_summary.unpaid_gross).replace('.00','') }}</span></span></div><div class="gross-sub">&nbsp;</div></td>
           <td></td>
@@ -749,7 +750,7 @@ function sortEmployees(mode){
   if(totalRow) tbody.appendChild(totalRow);
 }
 
-// Position column autosave: edit a position and it saves by itself
+// Position (under company) autosave: edit a position and it saves by itself
 // (same value as the employee edit form / Rates page). A failed
 // save shows a big red warning and keeps the typed value, so it is
 // never lost silently; editing again retries.
