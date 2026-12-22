@@ -88,13 +88,15 @@
     <span id="paid-summary-unpaid">{{ paid_summary.unpaid_employees }} employee{{ 's' if paid_summary.unpaid_employees != 1 }} · {{ money(paid_summary.unpaid_gross) }} Gross Pay{% if paid_summary.partial_employees %} (incl. {{ paid_summary.partial_employees }} partially paid){% endif %}</span>
     &nbsp;&nbsp;
     <form class="bulk-paid-form" id="mark-all-paid-form" method="post" action="{{ url_for('.bulk_paid', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}" style="display:inline" data-period-label="{{ period_label }}" data-combine-note="{{ ' Includes combined companies.' if combine_cos else '' }}" data-confirm="Mark ALL {{ paid_summary.unpaid_days }} unpaid day(s) in {{ period_label }} as paid? Remaining Gross Pay {{ money(paid_summary.unpaid_gross) }}.{% if combine_cos %} Includes combined companies.{% endif %}">
-      <input type="hidden" name="action" value="mark">
+      <input type="hidden" name="action" value="mark"><input type="hidden" name="paid_date" class="paid-date-field" value="{{ paid_today }}">
       <button id="mark-all-paid-btn" class="btn small paid-all-btn" type="submit"{{ ' disabled' if not paid_summary.unpaid_days }}>● Mark All Paid</button>
     </form>
     <form class="bulk-paid-form" id="undo-all-paid-form" method="post" action="{{ url_for('.bulk_paid', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}" style="display:inline" data-period-label="{{ period_label }}" data-confirm="Undo ALL {{ paid_summary.paid_days }} paid day(s) in {{ period_label }}? Paid Gross Pay {{ money(paid_summary.paid_days_gross) }} goes back to unpaid. (Prepaid stays paid.)">
-      <input type="hidden" name="action" value="undo">
+      <input type="hidden" name="action" value="undo"><input type="hidden" name="paid_date" class="paid-date-field" value="{{ paid_today }}">
       <button id="undo-all-paid-btn" class="btn secondary small" type="submit"{{ ' disabled' if not paid_summary.paid_days }}>Undo All</button>
     </form>
+    <span style="float:right"><label class="muted" for="paid-date-picker">Paid date</label>
+    <input type="date" id="paid-date-picker" value="{{ paid_today }}" title="Date the money was given — recorded on every Paid mark" style="width:160px"></span>
   </p>
   <div id="add-employee-form" style="display:none;margin-bottom:12px">
     <p class="small muted">Adds a rate row for {{ company.name }} — name, staffing (worker pay) and billing (client charge) rates, plus optional shift, position and employee ID. A new employee has no time entries yet, so they will not appear in the table below until hours are added; see them under <a href="{{ url_for('.company_rates', company=company.slug) }}">Rates</a>.</p>
@@ -216,7 +218,7 @@
           <td class="num gross-cell" id="gross-{{ loop.index }}"><div class="money-stack" id="gross-stack-{{ loop.index }}"><span class="money-label">Gross</span><span class="money-amount gross-amount" id="gross-total-{{ loop.index }}">{{ '—' if r.gross_pay is none else money(r.gross_pay) }}</span>{% if r.paid_gross is not none %}<span class="money-label paid-gross" title="Paid days + prepaid">Paid</span><span class="money-amount paid-gross" id="gross-paid-{{ loop.index }}">{{ money(r.paid_gross) }}</span><span class="money-label left-gross">Remaining</span><span class="money-amount left-gross" id="gross-left-{{ loop.index }}">{{ money(r.remaining_gross) }}</span>{% else %}<span class="money-label">&nbsp;</span><span class="money-amount">&nbsp;</span><span class="money-label">&nbsp;</span><span class="money-amount">&nbsp;</span>{% endif %}</div></td>
           <td class="num" style="white-space:nowrap">{{ '—' if r.billing is none else (r.billing_label or money(r.billing)) }}{% if r.billing_night is not none and r.billing is not none and r.billing_night != r.billing %} <span class="small muted" title="Night rate (7PM-7AM days)">/ {{ money(r.billing_night) }}N</span>{% endif %}</td>
           <td class="num">{{ '—' if r.billing_gross is none else money(r.billing_gross) }}</td>
-          <td id="paid-summary-{{ loop.index }}" style="white-space:nowrap" data-emp-name="{{ r.employee }}" data-row-company="{{ r.company_slug }}" data-bulk-url="{{ url_for('.bulk_paid', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}">{% if ps and ps.worked > 0 %}<form class="bulk-paid-form" method="post" action="{{ url_for('.bulk_paid', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}" style="display:inline"><input type="hidden" name="employee" value="{{ r.employee }}"><input type="hidden" name="row_company" value="{{ r.company_slug }}"><input type="hidden" name="action" value="{{ 'undo' if ps.paid == ps.worked else 'mark' }}"><button class="paid-btn {{ 'is-paid' if ps.paid == ps.worked else ('is-partial' if ps.paid > 0 else 'is-unpaid') }}" type="submit" title="{{ 'All ' ~ ps.worked ~ ' day(s) paid — click to undo' if ps.paid == ps.worked else 'Click to mark all ' ~ ps.worked ~ ' day(s) in this period paid' }}">{{ '● Paid' if ps.paid == ps.worked else ('◐ ' ~ ps.paid ~ '/' ~ ps.worked if ps.paid > 0 else '○ Unpaid') }}</button></form>{% else %}<span class="small muted">—</span>{% endif %}</td>
+          <td id="paid-summary-{{ loop.index }}" style="white-space:nowrap" data-emp-name="{{ r.employee }}" data-row-company="{{ r.company_slug }}" data-bulk-url="{{ url_for('.bulk_paid', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}">{% if ps and ps.worked > 0 %}<form class="bulk-paid-form" method="post" action="{{ url_for('.bulk_paid', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}" style="display:inline"><input type="hidden" name="employee" value="{{ r.employee }}"><input type="hidden" name="row_company" value="{{ r.company_slug }}"><input type="hidden" name="action" value="{{ 'undo' if ps.paid == ps.worked else 'mark' }}"><input type="hidden" name="paid_date" class="paid-date-field" value="{{ paid_today }}"><button class="paid-btn {{ 'is-paid' if ps.paid == ps.worked else ('is-partial' if ps.paid > 0 else 'is-unpaid') }}" type="submit" title="{{ 'All ' ~ ps.worked ~ ' day(s) paid — click to undo' if ps.paid == ps.worked else 'Click to mark all ' ~ ps.worked ~ ' day(s) in this period paid' }}">{{ '● Paid' if ps.paid == ps.worked else ('◐ ' ~ ps.paid ~ '/' ~ ps.worked if ps.paid > 0 else '○ Unpaid') }}</button></form>{% else %}<span class="small muted">—</span>{% endif %}</td>
           <td style="white-space:nowrap">{% if r.no_rate %}<span class="badge">No rate</span> {% endif %}{% if r.day_list %}<button class="btn secondary small" type="button" onclick="var el=document.getElementById('days-{{ loop.index }}');var open=el.style.display==='none';el.style.display=open?'':'none';this.textContent=open?'▾ Days':'▸ Days';if(open){var sc=this.closest('.table-scroll');if(sc)sc.scrollLeft=0;}">▸ Days</button> {% endif %}<a class="btn secondary small" href="{{ url_for('.pay_stub_pdf', company=r.company_slug, employee=r.employee, **{'from': start, 'to': end}) }}" title="Pay stub PDF for {{ r.employee }}">Pay Stub</a> <button class="btn secondary small" id="prepaid-btn-{{ loop.index }}" type="button" onclick="var el=document.getElementById('adv-{{ loop.index }}');el.style.display=el.style.display==='none'?'':'none';">Prepaid{% if r.advance_total %} {{ money(r.advance_total).replace('.00','') }}{% endif %}</button></td>
         </tr>
         <tr id="adv-{{ loop.index }}" style="display:none">
@@ -287,7 +289,7 @@
                     </form>
                     {% endif %}
                   </td>
-                  <td style="white-space:nowrap">{% if d.payroll_hours and d.payroll_hours > 0 %}{% set pd = r.paid_map.get(d.date) %}{% if pd %}<span class="small muted">{{ pd }}</span> <form class="paid-form" method="post" action="{{ url_for('.toggle_paid', company=r.company_slug, combine=combine_slugs, page_company=company.slug, **{'from': start, 'to': end}) }}" data-emp="{{ emp_idx }}" style="display:inline"><input type="hidden" name="employee" value="{{ r.employee }}"><input type="hidden" name="date" value="{{ d.date }}"><input type="hidden" name="paid" value="0"><button class="btn small paid-day-btn is-paid" type="submit" title="Paid — click to undo">● Paid</button></form>{% else %}<form class="paid-form" method="post" action="{{ url_for('.toggle_paid', company=r.company_slug, combine=combine_slugs, page_company=company.slug, **{'from': start, 'to': end}) }}" data-emp="{{ emp_idx }}" style="display:inline"><input type="hidden" name="employee" value="{{ r.employee }}"><input type="hidden" name="date" value="{{ d.date }}"><input type="hidden" name="paid" value="1"><button class="btn small paid-day-btn is-unpaid" type="submit" title="Unpaid — click to mark paid">○ Unpaid</button></form>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+                  <td style="white-space:nowrap">{% if d.payroll_hours and d.payroll_hours > 0 %}{% set pd = r.paid_map.get(d.date) %}{% if pd %}<span class="small muted">{{ pd }}</span> <form class="paid-form" method="post" action="{{ url_for('.toggle_paid', company=r.company_slug, combine=combine_slugs, page_company=company.slug, **{'from': start, 'to': end}) }}" data-emp="{{ emp_idx }}" style="display:inline"><input type="hidden" name="employee" value="{{ r.employee }}"><input type="hidden" name="date" value="{{ d.date }}"><input type="hidden" name="paid" value="0"><input type="hidden" name="paid_date" class="paid-date-field" value="{{ paid_today }}"><button class="btn small paid-day-btn is-paid" type="submit" title="Paid — click to undo">● Paid</button></form>{% else %}<form class="paid-form" method="post" action="{{ url_for('.toggle_paid', company=r.company_slug, combine=combine_slugs, page_company=company.slug, **{'from': start, 'to': end}) }}" data-emp="{{ emp_idx }}" style="display:inline"><input type="hidden" name="employee" value="{{ r.employee }}"><input type="hidden" name="date" value="{{ d.date }}"><input type="hidden" name="paid" value="1"><input type="hidden" name="paid_date" class="paid-date-field" value="{{ paid_today }}"><button class="btn small paid-day-btn is-unpaid" type="submit" title="Unpaid — click to mark paid">○ Unpaid</button></form>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
                   <td style="white-space:nowrap">{% if d.id %}<form class="inline-form" method="post" action="{{ url_for('.entries', company=company.slug, **{'from': start, 'to': end}) }}" onsubmit="return confirm('Delete this entry for {{ r.employee }} on {{ d.date }} ({{ d.payroll_hours }}h)?')" style="display:inline"><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{ d.id }}"><input type="hidden" name="next" value="{{ url_for('.company_payroll', company=company.slug, **{'from': start, 'to': end}) }}"><button class="btn danger small" type="submit">Delete</button></form>{% endif %}</td>
                   <td style="white-space:nowrap">
                     {% if d.id %}
@@ -509,12 +511,31 @@ function escHtml(s){
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
     .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
+// Paid date picker (above the Paid column, default today): the
+// chosen date rides on every Paid form as paid_date, so the
+// marker records when the money was actually given.
+function paidDateValue(){
+  var el = document.getElementById('paid-date-picker');
+  return el && el.value ? el.value : '';
+}
+function syncPaidDate(form){
+  var v = paidDateValue();
+  var scope = form || document;
+  scope.querySelectorAll('input.paid-date-field').forEach(function(i){
+    i.value = v;
+  });
+}
+document.addEventListener('change', function(ev){
+  if(ev.target && ev.target.id === 'paid-date-picker') syncPaidDate();
+});
 function paidFormHtml(action, emp, day, empIdx, paid){
   return '<form class="paid-form" method="post" action="' + escHtml(action) +
     '" data-emp="' + empIdx + '" style="display:inline">' +
     '<input type="hidden" name="employee" value="' + escHtml(emp) + '">' +
     '<input type="hidden" name="date" value="' + escHtml(day) + '">' +
     '<input type="hidden" name="paid" value="' + (paid ? '0' : '1') + '">' +
+    '<input type="hidden" name="paid_date" class="paid-date-field" value="' +
+    escHtml(paidDateValue()) + '">' +
     '<button class="btn small paid-day-btn ' + (paid ? 'is-paid' : 'is-unpaid') +
     '" type="submit" title="' + (paid ? 'Paid — click to undo' :
     'Unpaid — click to mark paid') + '">' +
@@ -536,6 +557,8 @@ function paidSummaryHtml(paidCount, worked, summary){
     escHtml(summary.getAttribute('data-row-company') || '') + '">' +
     '<input type="hidden" name="action" value="' +
     (paidCount === worked ? 'undo' : 'mark') + '">' +
+    '<input type="hidden" name="paid_date" class="paid-date-field" value="' +
+    escHtml(paidDateValue()) + '">' +
     '<button class="paid-btn ' + cls + '" type="submit">' + label +
     '</button></form>';
 }
@@ -666,6 +689,7 @@ document.addEventListener('submit', function(ev){
   var form = ev.target;
   if(!form.classList || !form.classList.contains('bulk-paid-form')) return;
   ev.preventDefault();
+  syncPaidDate(form);
   var confirmText = form.getAttribute('data-confirm');
   if(confirmText && !confirm(confirmText)) return;
   var btn = form.querySelector('button[type="submit"]');
@@ -721,6 +745,7 @@ document.addEventListener('submit', function(ev){
   var form = ev.target;
   if(!form.classList || !form.classList.contains('paid-form')) return;
   ev.preventDefault();
+  syncPaidDate(form);
   var cell = form.closest('td');
   var empIdx = form.getAttribute('data-emp');
   var summary = empIdx ? document.getElementById('paid-summary-' + empIdx) : null;
