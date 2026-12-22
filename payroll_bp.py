@@ -1622,6 +1622,11 @@ def toggle_company_active(slug):
         return redirect(url_for(".index"))
     co["active"] = not co.get("active", True)
     save_db()
+    if _is_fetch():
+        return _fetch_ok(
+            f"Company {co['name']} is now "
+            f"{'Active' if co['active'] else 'Inactive'}.",
+            active=bool(co["active"]))
     flash(f"Company {co['name']} is now "
           f"{'Active' if co['active'] else 'Inactive'}.")
     _args = {"status": request.args.get("status") or "active"}
@@ -1717,11 +1722,17 @@ def delete_company(slug):
         or any(x.get("company") == name for x in DB.get("expenses", []))
     )
     if in_use:
+        if _is_fetch():
+            return jsonify({"ok": False, "message":
+                            f"Cannot remove {name}: it still has entries, "
+                            "rates or mappings. Remove those first."}), 400
         flash(f"Cannot remove {name}: it still has entries, rates or "
               "mappings. Remove those first.")
         return redirect(url_for(".index"))
     DB["companies"] = [c for c in DB.get("companies", []) if c is not co]
     save_db()
+    if _is_fetch():
+        return _fetch_ok(f"Company {name} removed.")
     flash(f"Company {name} removed.")
     return redirect(url_for(".index"))
 
@@ -2014,6 +2025,15 @@ def update_employee_position(company):
     return jsonify({"ok": True, "position": position or ""})
 
 
+
+def _is_fetch():
+    return request.headers.get("X-Requested-With") == "fetch"
+
+
+def _fetch_ok(message, **extra):
+    """JSON reply for in-place (no-reload) form posts."""
+    return jsonify({"ok": True, "message": message, **extra})
+
 @bp.post("/<company>/paid")
 def toggle_paid(company):
     """Mark (or unmark) one DAY as paid for one employee.
@@ -2189,6 +2209,37 @@ def bulk_paid(company):
                     existing.add((cname, emp, d))
                     changed += 1
     save_db()
+    if request.headers.get("X-Requested-With") == "fetch":
+        # In-place update: no reload / scroll jump. Return every
+        # row's new paid state plus period totals so the page can
+        # repaint buttons, amounts and summary where they sit.
+        _pages = [_company_page_data(c, start, end)
+                  for c in [co] + _combine_companies(co)]
+        _rows = []
+        for _pg in _pages:
+            _rows.extend(_pg["result"]["rows"])
+        return jsonify({
+            "ok": True, "changed": changed, "action": action,
+            "paid_summary": _paid_unpaid_summary(_rows),
+            "unpaid_total_reg": round(sum(
+                pg["unpaid"]["total_reg"] for pg in _pages), 2),
+            "unpaid_total_ot": round(sum(
+                pg["unpaid"]["total_ot"] for pg in _pages), 2),
+            "unpaid_total_hours": round(sum(
+                pg["unpaid"]["total_hours"] for pg in _pages), 2),
+            "employees": [{
+                "employee": r["employee"],
+                "company_slug": r["company_slug"],
+                "paid_count": r["paid_info"]["paid"],
+                "worked": r["paid_info"]["worked"],
+                "paid_gross": r.get("paid_gross"),
+                "remaining_gross": r.get("remaining_gross"),
+                "unpaid_reg": r.get("u_reg"),
+                "unpaid_ot": r.get("u_ot"),
+                "unpaid_hours": r.get("u_hours"),
+                "paid_map": r.get("paid_map") or {},
+            } for r in _rows],
+        })
     who = employee or "everyone"
     flash(f"{changed} day(s) for {who} marked "
           f"{'unpaid' if action == 'undo' else 'paid'} "
@@ -2717,7 +2768,11 @@ def delete_invoice(company, inv_id):
                               and r.get("company") == co["name"])]
     if len(DB["invoices"]) < before:
         save_db()
+        if _is_fetch():
+            return _fetch_ok("Invoice deleted.")
         flash("Invoice deleted.")
+    elif _is_fetch():
+        return jsonify({"ok": False, "message": "Invoice not found."}), 404
     return redirect(url_for(".invoices_list", company=co["slug"]))
 
 
@@ -4597,6 +4652,14 @@ def pay_stubs_pdf(company):
                              f'attachment; filename="{filename}"'})
 
 
+
+def _advance_payload(co, employee, start, end):
+    rows = _company_page_data(co, start, end)["result"]["rows"]
+    row = next((r for r in rows if r["employee"] == employee), {})
+    return {"advances": row.get("advances") or [],
+            "advance_total": row.get("advance_total") or 0,
+            "net_pay": row.get("net_pay")}
+
 @bp.post("/<company>/advances")
 def add_advance(company):
     """Record money already paid to a worker ahead of payday.
@@ -4613,6 +4676,10 @@ def add_advance(company):
     except (TypeError, ValueError):
         amount = 0.0
     if not employee or day is None or amount <= 0:
+        if _is_fetch():
+            return jsonify({"ok": False, "message":
+                            "Prepaid needs an employee, a date and an "
+                            "amount over $0."}), 400
         flash("Prepaid needs an employee, a date and an amount "
               "over $0.")
     else:
@@ -4627,6 +4694,10 @@ def add_advance(company):
                 timespec="seconds"),
         })
         save_db()
+        if _is_fetch():
+            return _fetch_ok(
+                f"Prepaid {_money(amount)} recorded for {employee}.",
+                **_advance_payload(co, employee, start, end))
         flash(f"Prepaid {_money(amount)} recorded for {employee} "
               f"on {day.isoformat()}.")
     return redirect(url_for(".company_payroll", company=co["slug"],
@@ -4643,12 +4714,19 @@ def delete_advance(company, adv_id):
         return "Unknown company", 404
     start, end = _period_args()
     advs = DB.setdefault("advances", [])
+    _gone = next((a for a in advs if a.get("id") == adv_id
+                  and a.get("company") == co["name"]), {})
     kept = [a for a in advs
             if not (a.get("id") == adv_id
                     and a.get("company") == co["name"])]
     if len(kept) != len(advs):
         DB["advances"] = kept
         save_db()
+        if _is_fetch():
+            return _fetch_ok(
+                "Prepaid deleted.",
+                **_advance_payload(co, _gone.get("employee") or "",
+                                   start, end))
         flash("Prepaid deleted.")
     return redirect(url_for(".company_payroll", company=co["slug"],
                             combine=[c["slug"] for c in
@@ -4812,6 +4890,8 @@ def delete_expense(company, exp_id):
     DB["expenses"] = [e for e in DB["expenses"] if e.get("id") != exp_id]
     if len(DB["expenses"]) < before:
         save_db()
+        if _is_fetch():
+            return _fetch_ok("Expense removed. Totals update on next Show Invoice.")
         flash("Expense removed.")
     return redirect(url_for(".invoice", company=co["slug"],
                             **{"from": start.isoformat(),
@@ -4995,6 +5075,8 @@ def rates():
                 flash("Rate removed.")
         # Stay on the employee who was being edited (picker page).
         back = (request.form.get("return_employee") or "").strip()
+        if _is_fetch() and action in ("update", "update_all"):
+            return _fetch_ok("Rates saved.")
         return redirect(url_for(".rates", employee=back) if back
                         else url_for(".rates"))
     grouped = {}
@@ -5167,6 +5249,8 @@ def company_rates(company):
                 flash("Rate removed.")
         # Stay on the employee who was being edited (picker page).
         back = (request.form.get("return_employee") or "").strip()
+        if _is_fetch() and action in ("update", "update_all"):
+            return _fetch_ok("Rates saved.")
         return redirect(url_for(".company_rates", company=co["slug"],
                                 employee=back) if back
                         else url_for(".company_rates",
@@ -7104,6 +7188,10 @@ def employee_status(person):
     active = (request.form.get("active") == "1")
     _set_person_active(p, active)
     save_db()
+    if _is_fetch():
+        return _fetch_ok(
+            f"{p['name']} is now {'Active' if active else 'Inactive'}.",
+            active=active)
     flash(f"{p['name']} is now {'Active' if active else 'Inactive'}.")
     return redirect(url_for(".employees"))
 
