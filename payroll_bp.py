@@ -360,16 +360,22 @@ def _paid_unpaid_summary(rows):
     Unpaid employee = at least one worked day is still unpaid;
     partially paid (some days paid, some not) counts as unpaid and
     is also reported separately. Rows with no worked days are
-    neither. Money: paid_gross = Gross Pay of the paid days,
-    unpaid_gross = Gross Pay still owed (the stat-card figure);
-    the two add up to the period Gross Pay. No-rate rows count as
-    employees but add no money (pay stays blank, as elsewhere).
+    neither. Money combines Paid + Prepaid (user 2026-12-22):
+    paid_gross = Gross Pay of the paid-marked days + prepaid
+    advances in the period; unpaid_gross = Remaining = period
+    Gross Pay - paid_gross (negative when prepaid overpays).
+    paid_days_gross keeps the paid-marked-days part on its own
+    (Undo All confirm). The two combined figures add up to the
+    period Gross Pay. No-rate rows count as employees but add
+    no money (pay stays blank, as elsewhere).
     """
     paid_employees = 0
     unpaid_employees = 0
     partial_employees = 0
     paid_gross = 0.0
     unpaid_gross = 0.0
+    paid_days_gross = 0.0
+    prepaid_total = 0.0
     total_paid_days = 0
     total_worked_days = 0
     for r in rows:
@@ -388,14 +394,19 @@ def _paid_unpaid_summary(rows):
         total_gross = r.get("gross_pay")
         owed = r.get("u_gross")
         if total_gross is not None and owed is not None:
-            paid_gross += total_gross - owed
-            unpaid_gross += owed
+            prepaid = r.get("advance_total") or 0.0
+            paid_days_gross += total_gross - owed
+            prepaid_total += prepaid
+            paid_gross += (total_gross - owed) + prepaid
+            unpaid_gross += owed - prepaid
     return {
         "paid_employees": paid_employees,
         "unpaid_employees": unpaid_employees,
         "partial_employees": partial_employees,
         "paid_gross": round(paid_gross, 2),
         "unpaid_gross": round(unpaid_gross, 2),
+        "paid_days_gross": round(paid_days_gross, 2),
+        "prepaid_total": round(prepaid_total, 2),
         "total_gross": round(paid_gross + unpaid_gross, 2),
         "paid_days": total_paid_days,
         "worked_days": total_worked_days,
@@ -1931,12 +1942,19 @@ def _company_page_data(co, start, end):
         r["u_ot"] = unpaid["ot"].get(emp, 0)
         r["u_hours"] = unpaid["hours"].get(emp, 0)
         r["u_gross"] = unpaid["gross"].get(emp)
-        # Paid / remaining split of the period Gross Pay, shown
-        # together in the Gross Pay cell (total on top).
-        r["remaining_gross"] = r["u_gross"]
+        # Paid / Remaining split of the period Gross Pay, shown
+        # together in the Gross Pay cell (total on top). Paid and
+        # Prepaid are combined (user 2026-12-22): Paid = paid-
+        # marked days + prepaid advances; Remaining = Gross - Paid
+        # (negative when prepaid overpays). u_gross stays the
+        # unpaid-days figure for the Hours per Day table.
+        _prepaid = r.get("advance_total") or 0.0
+        r["remaining_gross"] = (None if r["u_gross"] is None
+                                else round(r["u_gross"] - _prepaid, 2))
         r["paid_gross"] = (None if r.get("gross_pay") is None
                            or r["u_gross"] is None
-                           else round(r["gross_pay"] - r["u_gross"], 2))
+                           else round(r["gross_pay"] - r["u_gross"]
+                                      + _prepaid, 2))
     return {"result": result, "unpaid": unpaid, "paid_dates": paid_dates}
 
 
@@ -2034,6 +2052,17 @@ def _fetch_ok(message, **extra):
     """JSON reply for in-place (no-reload) form posts."""
     return jsonify({"ok": True, "message": message, **extra})
 
+def _page_companies(co):
+    """Companies shown on the payroll page the request came from:
+    the page's primary company (?page_company=<slug>, set on the
+    per-row Paid/Prepaid forms whose action company is the row's
+    own company) plus its Combine-with picks. Falls back to the
+    action company + its combine picks."""
+    page = find_company(request.args.get("page_company") or "")
+    primary = page or co
+    return [primary] + _combine_companies(primary)
+
+
 @bp.post("/<company>/paid")
 def toggle_paid(company):
     """Mark (or unmark) one DAY as paid for one employee.
@@ -2100,9 +2129,11 @@ def toggle_paid(company):
             _paid_dates.setdefault(m.get("employee") or "", {})[m.get("date")] = ""
     _u = _unpaid_summary(_result, _paid_dates)
     # Combined page: the stat/total cells show every checked
-    # company, so the reply totals must too (combine slugs ride
-    # on the paid form action).
-    for _c in _combine_companies(co):
+    # company, so the reply totals must too (page_company +
+    # combine slugs ride on the paid form action).
+    for _c in _page_companies(co):
+        if _c["name"] == co["name"]:
+            continue
         _pd = {}
         for m in markers:
             if (m.get("company") == _c["name"] and m.get("date")
@@ -2115,7 +2146,7 @@ def toggle_paid(company):
         _u["total_hours"] = round(_u["total_hours"] + _cu["total_hours"], 2)
     if request.headers.get("X-Requested-With") == "fetch":
         _summary_rows = []
-        for _c in [co] + _combine_companies(co):
+        for _c in _page_companies(co):
             _summary_rows.extend(
                 _company_page_data(_c, start, end)["result"]["rows"])
         return jsonify({
@@ -2126,15 +2157,25 @@ def toggle_paid(company):
             "paid_count": len(paid_dates),
             "worked": len(worked_dates),
             "unpaid_gross": _u["gross"].get(employee),
+            "employee_remaining_gross": (
+                None if _u["gross"].get(employee) is None else round(
+                    _u["gross"][employee]
+                    - sum(float(a.get("amount") or 0)
+                          for a in _advances_for(co["name"], employee,
+                                                 start, end)), 2)),
             "total_gross": next(
                 (r.get("gross_pay") for r in _result["rows"]
                  if r["employee"] == employee), None),
+            # Paid includes prepaid advances (combined display).
             "employee_paid_gross": (
                 None if _u["gross"].get(employee) is None else round(
                     (next((r.get("gross_pay") or 0
                            for r in _result["rows"]
                            if r["employee"] == employee), 0)
-                     - _u["gross"][employee]), 2)),
+                     - _u["gross"][employee]
+                     + sum(float(a.get("amount") or 0)
+                           for a in _advances_for(co["name"], employee,
+                                                  start, end))), 2)),
             "unpaid_total": _u["gross_total"],
             "unpaid_reg": _u["reg"].get(employee),
             "unpaid_ot": _u["ot"].get(employee),
@@ -2234,6 +2275,7 @@ def bulk_paid(company):
                 "worked": r["paid_info"]["worked"],
                 "paid_gross": r.get("paid_gross"),
                 "remaining_gross": r.get("remaining_gross"),
+                "unpaid_gross": r.get("u_gross"),
                 "unpaid_reg": r.get("u_reg"),
                 "unpaid_ot": r.get("u_ot"),
                 "unpaid_hours": r.get("u_hours"),
@@ -4656,9 +4698,18 @@ def pay_stubs_pdf(company):
 def _advance_payload(co, employee, start, end):
     rows = _company_page_data(co, start, end)["result"]["rows"]
     row = next((r for r in rows if r["employee"] == employee), {})
+    # Paid/Remaining repaint: prepaid counts inside Paid, so the
+    # row split and the page totals (primary + Combine-with) move.
+    summary_rows = []
+    for _c in _page_companies(co):
+        summary_rows.extend(
+            _company_page_data(_c, start, end)["result"]["rows"])
     return {"advances": row.get("advances") or [],
             "advance_total": row.get("advance_total") or 0,
-            "net_pay": row.get("net_pay")}
+            "net_pay": row.get("net_pay"),
+            "paid_gross": row.get("paid_gross"),
+            "remaining_gross": row.get("remaining_gross"),
+            "paid_summary": _paid_unpaid_summary(summary_rows)}
 
 @bp.post("/<company>/advances")
 def add_advance(company):
