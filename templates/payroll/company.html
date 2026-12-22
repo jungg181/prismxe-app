@@ -327,26 +327,6 @@
   {% endif %}
 </div>
 
-{% if variances %}
-<div class="card">
-  <h2 style="margin-top:0">Rate Variance — Sheet vs PrismXe Info</h2>
-  <p class="small muted">Pay is computed at PrismXe Info rates. The sheet pays these employees at a different rate — the gap is flagged here, not adjusted.</p>
-  <div class="table-scroll">
-    {% set show_billing = variances|selectattr('sheet_billing')|list|length > 0 %}
-    <table>
-      <thead><tr><th>Employee</th><th class="num">Info Rate</th><th class="num">Sheet Rate</th><th class="num">Computed Gross</th><th class="num">Sheet Gross</th><th class="num">Gap</th>{% if show_billing %}<th class="num">Info Billing</th><th class="num">Sheet Billing</th><th class="num">Billing Gap</th>{% endif %}</tr></thead>
-      <tbody>
-        {% for v in variances %}
-        <tr><td>{{ v.employee }}</td><td class="num">{{ money(v.staffing) }}</td><td class="num">{{ money(v.sheet_staffing) }}</td><td class="num">{{ money(v.computed_gross) }}</td><td class="num">{{ money(v.sheet_gross) }}</td><td class="num">{{ money(v.gap) }}</td>{% if show_billing %}{% if v.sheet_billing is defined %}<td class="num">{{ money(v.billing) }}</td><td class="num">{{ money(v.sheet_billing) }}</td><td class="num">{{ money(v.billing_gap) }}</td>{% else %}<td class="num">·</td><td class="num">·</td><td class="num">·</td>{% endif %}{% endif %}</tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% for v in variances %}
-  <p class="small" style="margin-top:8px">{{ v.employee }}: {{ v.note }}</p>
-  {% endfor %}
-</div>
-{% endif %}
 
 <div class="card">
   <h2 style="margin-top:0">Hours per Day</h2>
