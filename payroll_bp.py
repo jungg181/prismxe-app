@@ -2583,6 +2583,23 @@ def delete_invoice(company, inv_id):
     return redirect(url_for(".invoices_list", company=co["slug"]))
 
 
+def _pdf_text(txt):
+    """Make text safe for fpdf2 core fonts (latin-1 only).
+
+    Position strings like "Helper \u2192 Foreman" (effective-dated rate
+    change) and names with accents beyond latin-1 would otherwise raise
+    FPDFUnicodeEncodingException and 500 the PDF download.
+    """
+    if txt is None:
+        return ""
+    s = str(txt)
+    for a, b in (("\u2192", "->"), ("\u2014", "-"), ("\u2013", "-"),
+                 ("\u00b7", "-"), ("\u2019", "'"), ("\u201c", '"'),
+                 ("\u201d", '"')):
+        s = s.replace(a, b)
+    return s.encode("latin-1", "replace").decode("latin-1")
+
+
 def _invoice_pdf_bytes(co, start, end, number, inv, bank,
                        fit_one_page=False, row_height=None,
                        letter_spacing=None, font_size=None):
@@ -2713,7 +2730,7 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
     pdf.set_xy(115, y0 + 4)
     pdf.set_font("helvetica", "", BODY)
     cat = (co.get("category") or "").strip().replace(" / ", " ")
-    pdf.cell(83, 4, f"CATEGORY : {cat}", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(83, 4, _pdf_text(f"CATEGORY : {cat}"), new_x="LMARGIN", new_y="NEXT")
     pdf.set_xy(115, y0 + 13)
     pdf.cell(83, 4, f"Payroll duration. ({md(start)}~{md(end)})",
             new_x="LMARGIN", new_y="NEXT")
@@ -2734,11 +2751,11 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
     pdf.cell(84, 4, "TO :", new_x="RIGHT", new_y="TOP")
     pdf.set_xy(122, yb + 6.5)
     pdf.set_font("helvetica", "", BODY)
-    pdf.cell(76, 4, (co.get("ship_to") or "").strip(),
+    pdf.cell(76, 4, _pdf_text((co.get("ship_to") or "").strip()),
             new_x="LMARGIN", new_y="NEXT")
     pdf.set_xy(LEFT, yb + 10.5)
     pdf.set_font("helvetica", "B", BODY)
-    pdf.cell(84, 4, f"COMPANY : {(co.get('vendor') or '').strip()}",
+    pdf.cell(84, 4, _pdf_text(f"COMPANY : {(co.get('vendor') or '').strip()}"),
             new_x="LMARGIN", new_y="NEXT")
     pdf.set_xy(LEFT, yb + 14.5)
     pdf.cell(84, 4, "ADDRESS :", new_x="LMARGIN", new_y="NEXT")
@@ -2773,7 +2790,7 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
     pdf.set_font("helvetica", "B", BODY)
     for i, (label, cw) in enumerate(po_cols):
         last = i == len(po_cols) - 1
-        pdf.cell(cw, ROW, label, border=1, align="C", fill=True,
+        pdf.cell(cw, ROW, _pdf_text(label), border=1, align="C", fill=True,
                 new_x="LMARGIN" if last else "RIGHT",
                 new_y="NEXT" if last else "TOP")
     pdf.set_text_color(0, 0, 0)
@@ -2784,7 +2801,7 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
     pdf.set_x(LEFT)
     for i, (txt, cw, al) in enumerate(po_vals):
         last = i == len(po_vals) - 1
-        pdf.cell(cw, ROW, txt, border=1, align=al,
+        pdf.cell(cw, ROW, _pdf_text(txt), border=1, align=al,
                 new_x="LMARGIN" if last else "RIGHT",
                 new_y="NEXT" if last else "TOP")
 
@@ -2799,7 +2816,7 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
     pdf.set_font("helvetica", "B", BODY)
     for i, (label, cw, al) in enumerate(cols):
         last = i == len(cols) - 1
-        pdf.cell(cw, ROW, label, border=1, align=al, fill=True,
+        pdf.cell(cw, ROW, _pdf_text(label), border=1, align=al, fill=True,
                 new_x="LMARGIN" if last else "RIGHT",
                 new_y="NEXT" if last else "TOP")
     pdf.set_text_color(0, 0, 0)
@@ -2830,7 +2847,7 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
             pdf.set_x(LEFT)
             pdf.cell(13.8, DATA_ROW, "", border=1, fill=True,
                     new_x="RIGHT", new_y="TOP")
-            pdf.cell(60.4, DATA_ROW, f" {line_company}", border=1,
+            pdf.cell(60.4, DATA_ROW, _pdf_text(f" {line_company}"), border=1,
                     fill=True, align="L", new_x="RIGHT", new_y="TOP")
             pdf.cell(31.9, DATA_ROW, "Subtotal", border=1, fill=True,
                     align="R", new_x="RIGHT", new_y="TOP")
@@ -2865,11 +2882,11 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
         # DESCRIPTION: name left, (RH)/(OT) right
         x_desc = pdf.get_x()
         y_row = pdf.get_y()
-        pdf.cell(60.4, DATA_ROW, f" {desc}", border=bdr, align="L",
+        pdf.cell(60.4, DATA_ROW, _pdf_text(f" {desc}"), border=bdr, align="L",
                 new_x="RIGHT", new_y="TOP")
         # overlay the tag right-aligned inside the description column
         pdf.set_xy(x_desc + 60.4 - 14, y_row)
-        pdf.cell(14, DATA_ROW, tag, align="R", new_x="RIGHT", new_y="TOP")
+        pdf.cell(14, DATA_ROW, _pdf_text(tag), align="R", new_x="RIGHT", new_y="TOP")
         pdf.cell(31.9, DATA_ROW, money(line["unit"]), border=bdr, align="R",
                 new_x="RIGHT", new_y="TOP")
         pdf.cell(14.8, DATA_ROW, "1", border=bdr, align="C",
@@ -2881,7 +2898,7 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
     for ex in inv["expenses"]:
         pdf.set_x(LEFT)
         pdf.cell(13.8, DATA_ROW, "", border=1, new_x="RIGHT", new_y="TOP")
-        pdf.cell(60.4, DATA_ROW, f" {ex['description']}", border=1, align="L",
+        pdf.cell(60.4, DATA_ROW, _pdf_text(f" {ex['description']}"), border=1, align="L",
                 new_x="RIGHT", new_y="TOP")
         pdf.cell(31.9, DATA_ROW, money(ex["amount"]), border=1, align="R",
                 new_x="RIGHT", new_y="TOP")
@@ -2894,7 +2911,7 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
     if inv["excluded"]:
         pdf.set_font("helvetica", "", 8)
         pdf.set_x(LEFT)
-        pdf.cell(W, 4, "Not billed: " + ", ".join(inv["excluded"]) +
+        pdf.cell(W, 4, _pdf_text("Not billed: " + ", ".join(inv["excluded"])) +
                 " - no rate.", new_x="LMARGIN", new_y="NEXT")
         pdf.set_font("helvetica", "", BODY)
 
@@ -2935,9 +2952,9 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
         pdf.set_x(LEFT + 2)
         pdf.set_font("helvetica", "B", 8)
         lw = pdf.get_string_width(label)
-        pdf.cell(lw, 3.4, label, new_x="RIGHT", new_y="TOP")
+        pdf.cell(lw, 3.4, _pdf_text(label), new_x="RIGHT", new_y="TOP")
         pdf.set_font("helvetica", "", 8)
-        pdf.cell(76 - lw, 3.4, val, new_x="LMARGIN", new_y="NEXT")
+        pdf.cell(76 - lw, 3.4, _pdf_text(val), new_x="LMARGIN", new_y="NEXT")
     # box border around the bank block
     pdf.rect(LEFT, yb2, 80, box_h + 1, style="D")
     # Totals stack (right)
@@ -3059,6 +3076,7 @@ def _hours_pdf_bytes(co, start, end, result):
                  color=(0, 0, 0)):
         """Draw txt on one line, baseline at y, horizontally placed
         inside [x, x+w] by align."""
+        txt = _pdf_text(txt)
         if not txt:
             return
         pdf.set_font("helvetica", "B" if bold else "", size)
@@ -3776,6 +3794,7 @@ def _timesheets_pdf_bytes(co, start, end, result):
                  color=(0, 0, 0)):
         """Draw txt on one line, baseline at y, horizontally placed
         inside [x, x+w] by align, via pdf.text() with a computed x."""
+        txt = _pdf_text(txt)
         if not txt:
             return
         pdf.set_font("helvetica", "B" if bold else "", size)
@@ -3798,13 +3817,13 @@ def _timesheets_pdf_bytes(co, start, end, result):
         pdf.set_xy(LEFT, y)
         pdf.set_font("helvetica", "B", 14)
         pdf.set_text_color(*NAVY)
-        pdf.cell(0, 7, f"{co['name']} - Employee Timesheet",
+        pdf.cell(0, 7, _pdf_text(f"{co['name']} - Employee Timesheet"),
                 new_x="LMARGIN", new_y="NEXT")
         y += 8
         pdf.set_xy(LEFT, y)
         pdf.set_font("helvetica", "B", 16)
         pdf.set_text_color(0, 0, 0)
-        pdf.cell(0, 8, r["employee"], new_x="LMARGIN", new_y="NEXT")
+        pdf.cell(0, 8, _pdf_text(r["employee"]), new_x="LMARGIN", new_y="NEXT")
         y += 9
         pdf.set_xy(LEFT, y)
         pdf.set_font("helvetica", "", 16)
