@@ -106,6 +106,44 @@ def _night_billing(rate, billing):
     return None
 
 
+def _effective_from(rate):
+    """Effective-from date of a rate row; empty/invalid = earliest."""
+    v = (rate or {}).get("effective_from")
+    if not v:
+        return date.min
+    try:
+        return _to_date(v)
+    except (ValueError, TypeError):
+        return date.min
+
+
+def rate_history(rates):
+    """{(name, company): [rate rows sorted by effective_from]}.
+    Multiple rows per employee = rate changes over time; a row with
+    no effective_from applies from the beginning."""
+    hist = {}
+    for r in rates or []:
+        name = (r.get("name") or "").strip()
+        comp = (r.get("company") or "").strip()
+        if name and comp:
+            hist.setdefault((name, comp), []).append(r)
+    for rows in hist.values():
+        rows.sort(key=_effective_from)
+    return hist
+
+
+def rate_for_date(history_rows, d):
+    """Rate row in effect on date d: latest effective_from <= d.
+    None when every row starts after d (no rate yet that day)."""
+    chosen = None
+    for r in history_rows or []:
+        if _effective_from(r) <= d:
+            chosen = r
+        else:
+            break
+    return chosen
+
+
 def _hours(value):
     if value is None or value == "":
         return 0.0
@@ -260,12 +298,7 @@ def compute_payroll(entries, rates, company, start, end,
     # source) computes under "Francisco Ernesto Martinez Bastidas".
     entries = resolve_aliases(entries, aliases, company)
 
-    rate_by_key = {}
-    for r in rates or []:
-        name = (r.get("name") or "").strip()
-        comp = (r.get("company") or "").strip()
-        if name and comp:
-            rate_by_key[(name, comp)] = r
+    hist = rate_history(rates)
 
     days = []
     d = start
@@ -302,10 +335,10 @@ def compute_payroll(entries, rates, company, start, end,
             per_day_all[name] = {}
             entries_all[name] = {}
         per_day_all[name][diso] = per_day_all[name].get(diso, 0.0) + h
-        rate_row = rate_by_key.get((name, company))
+        rate_row = rate_for_date(hist.get((name, company)), d)
         entries_all[name].setdefault(diso, []).append(
             (_clock_minutes(e.get("clock_in")), h,
-             _entry_is_night(e, rate_row)))
+             _entry_is_night(e, rate_row), rate_row))
         if diso not in day_set:
             continue
         if name not in weekly:
@@ -329,6 +362,8 @@ def compute_payroll(entries, rates, company, start, end,
         ot = 0.0
         split = {"reg_day": 0.0, "reg_night": 0.0,
                  "ot_day": 0.0, "ot_night": 0.0}
+        segments = {}  # rate id/effective -> segment dict
+        seg_order = []
         for monday_iso in weekly[name]:
             monday = date.fromisoformat(monday_iso)
             running = 0.0
@@ -343,7 +378,8 @@ def compute_payroll(entries, rates, company, start, end,
                 detail = {"reg_day": 0.0, "reg_night": 0.0,
                           "ot_day": 0.0, "ot_night": 0.0}
                 day_ot = 0.0
-                for _mins, h, is_night in day_entries:
+                day_rate = None
+                for _mins, h, is_night, rate_row in day_entries:
                     if h <= 0:
                         continue
                     # Round the regular part first so reg + OT equals
@@ -360,68 +396,140 @@ def compute_payroll(entries, rates, company, start, end,
                         day_ot += ot_part
                         reg += reg_part
                         ot += ot_part
+                        day_rate = rate_row
+                        seg_key = (id(rate_row) if rate_row else None)
+                        seg = segments.get(seg_key)
+                        if seg is None:
+                            seg = {"rate": rate_row,
+                                   "effective_from": (
+                                       (rate_row or {}).get(
+                                           "effective_from") or ""),
+                                   "reg_day": 0.0, "reg_night": 0.0,
+                                   "ot_day": 0.0, "ot_night": 0.0}
+                            segments[seg_key] = seg
+                            seg_order.append(seg)
+                        seg["reg_night" if is_night
+                            else "reg_day"] += reg_part
+                        seg["ot_night" if is_night
+                            else "ot_day"] += ot_part
                 if diso in day_set and day_entries:
                     days_ot[diso] = round(day_ot, 2)
                     days_detail[diso] = {
                         k: round(v, 2) for k, v in detail.items()}
+                    days_detail[diso]["rate"] = day_rate
                     for k in split:
                         split[k] += detail[k]
         reg = round(reg, 2)
         ot = round(ot, 2)
         split = {k: round(v, 2) for k, v in split.items()}
-        rate = rate_by_key.get((name, company))
-        staffing = rate.get("staffing") if rate else None
-        billing = rate.get("billing") if rate else None
-        staffing = float(staffing) if staffing is not None else None
-        billing = float(billing) if billing is not None else None
-        # Shift / position are display fields for the Payroll Recap
-        # PDF (e.g. "4AM-12PM", "8PM-4AM (Night)", "F"/"H"). They
-        # ride on the rate row, so they are blank until entered.
-        shift = (rate.get("shift") or "").strip() if rate else ""
-        position = (rate.get("position") or "").strip() if rate else ""
-        # Effective night billing rate (per-day application below).
-        # billing stays the DAY rate; night days bill billing_night.
-        billing_night = _night_billing(rate, billing)
-        if staffing is None or billing is None:
-            # No usable rate row: pay/billing stay blank, never $0.
-            rows.append({
-                "employee": name, "reg_hours": reg, "ot_hours": ot,
-                "total_hours": round(reg + ot, 2),
-                "staffing": staffing, "billing": billing,
-                "billing_night": billing_night,
-                "reg_day_hours": split["reg_day"],
-                "reg_night_hours": split["reg_night"],
-                "ot_day_hours": split["ot_day"],
-                "ot_night_hours": split["ot_night"],
-                "days_detail": days_detail,
-                "shift": shift, "position": position,
-                "gross_pay": None, "billing_gross": None,
-                "no_rate": True,
-                "days": {day: round(per_day[name].get(day, 0.0), 2)
-                         for day in days},
-                "days_ot": {day: round(days_ot.get(day, 0.0), 2)
-                            for day in days},
-            })
-            continue
-        gross = _money(reg * staffing + ot * staffing * ot_multiplier)
-        night_rate = billing_night if billing_night is not None \
-            else billing
-        bill = _money(
-            split["reg_day"] * billing
-            + split["reg_night"] * night_rate
-            + (split["ot_day"] * billing
-               + split["ot_night"] * night_rate) * ot_multiplier)
+        # Rate segments: one per rate row in effect during the
+        # period (raise / position change mid-period splits here).
+        rate_segments = []
+        for seg in seg_order:
+            rate = seg["rate"]
+            st = rate.get("staffing") if rate else None
+            bi = rate.get("billing") if rate else None
+            st = float(st) if st is not None else None
+            bi = float(bi) if bi is not None else None
+            bn = _night_billing(rate, bi)
+            seg_out = {
+                "effective_from": seg["effective_from"],
+                "staffing": st, "billing": bi, "billing_night": bn,
+                "position": ((rate.get("position") or "").strip()
+                             if rate else ""),
+                "shift": ((rate.get("shift") or "").strip()
+                          if rate else ""),
+                "reg_day_hours": round(seg["reg_day"], 2),
+                "reg_night_hours": round(seg["reg_night"], 2),
+                "ot_day_hours": round(seg["ot_day"], 2),
+                "ot_night_hours": round(seg["ot_night"], 2),
+            }
+            seg_out["reg_hours"] = round(
+                seg_out["reg_day_hours"] + seg_out["reg_night_hours"], 2)
+            seg_out["ot_hours"] = round(
+                seg_out["ot_day_hours"] + seg_out["ot_night_hours"], 2)
+            if st is None or bi is None:
+                seg_out["gross_pay"] = None
+                seg_out["billing_gross"] = None
+            else:
+                night_rate = bn if bn is not None else bi
+                seg_out["gross_pay"] = _money(
+                    seg_out["reg_hours"] * st
+                    + seg_out["ot_hours"] * st * ot_multiplier)
+                seg_out["billing_gross"] = _money(
+                    seg_out["reg_day_hours"] * bi
+                    + seg_out["reg_night_hours"] * night_rate
+                    + (seg_out["ot_day_hours"] * bi
+                       + seg_out["ot_night_hours"] * night_rate)
+                    * ot_multiplier)
+            rate_segments.append(seg_out)
+        if not rate_segments:
+            rate_segments = [{"effective_from": "", "staffing": None,
+                              "billing": None, "billing_night": None,
+                              "position": "", "shift": "",
+                              "reg_day_hours": 0.0, "reg_night_hours": 0.0,
+                              "ot_day_hours": 0.0, "ot_night_hours": 0.0,
+                              "reg_hours": 0.0, "ot_hours": 0.0,
+                              "gross_pay": None, "billing_gross": None}]
+        latest = rate_segments[-1]
+        staffing = latest["staffing"]
+        billing = latest["billing"]
+        billing_night = latest["billing_night"]
+        shift = latest["shift"]
+        positions = []
+        for seg in rate_segments:
+            if seg["position"] and seg["position"] not in positions:
+                positions.append(seg["position"])
+        position = " \u2192 ".join(positions)
+        no_rate = any(seg["gross_pay"] is None
+                      and (seg["reg_hours"] + seg["ot_hours"]) > 0
+                      for seg in rate_segments)
+        # Per-day money at that day's rate (profit / unpaid exactness).
         for detail in days_detail.values():
-            detail["billing"] = _money(
-                detail["reg_day"] * billing
-                + detail["reg_night"] * night_rate
-                + (detail["ot_day"] * billing
-                   + detail["ot_night"] * night_rate) * ot_multiplier)
+            rate = detail.pop("rate", None)
+            st = rate.get("staffing") if rate else None
+            bi = rate.get("billing") if rate else None
+            st = float(st) if st is not None else None
+            bi = float(bi) if bi is not None else None
+            detail["staffing_rate"] = st
+            detail["billing_rate"] = bi
+            bn = _night_billing(rate, bi)
+            detail["billing_night_rate"] = bn
+            detail["position"] = ((rate.get("position") or "").strip()
+                                  if rate else "")
+            if st is None or bi is None:
+                detail["gross_pay"] = None
+                detail["billing"] = None
+            else:
+                night_rate = bn if bn is not None else bi
+                d_reg = detail["reg_day"] + detail["reg_night"]
+                d_ot = detail["ot_day"] + detail["ot_night"]
+                detail["gross_pay"] = _money(
+                    d_reg * st + d_ot * st * ot_multiplier)
+                detail["billing"] = _money(
+                    detail["reg_day"] * bi
+                    + detail["reg_night"] * night_rate
+                    + (detail["ot_day"] * bi
+                       + detail["ot_night"] * night_rate)
+                    * ot_multiplier)
+        gross = None if no_rate else _money(sum(
+            seg["gross_pay"] for seg in rate_segments))
+        bill = None if no_rate else _money(sum(
+            seg["billing_gross"] for seg in rate_segments))
         rows.append({
             "employee": name, "reg_hours": reg, "ot_hours": ot,
             "total_hours": round(reg + ot, 2),
             "staffing": staffing, "billing": billing,
             "billing_night": billing_night,
+            "staffing_label": " \u2192 ".join(
+                f"${seg['staffing']:.2f}" for seg in rate_segments
+                if seg["staffing"] is not None
+                and (seg["reg_hours"] + seg["ot_hours"]) > 0),
+            "billing_label": " \u2192 ".join(
+                f"${seg['billing']:.2f}" for seg in rate_segments
+                if seg["billing"] is not None
+                and (seg["reg_hours"] + seg["ot_hours"]) > 0),
+            "rate_segments": rate_segments,
             "reg_day_hours": split["reg_day"],
             "reg_night_hours": split["reg_night"],
             "ot_day_hours": split["ot_day"],
@@ -429,13 +537,12 @@ def compute_payroll(entries, rates, company, start, end,
             "days_detail": days_detail,
             "shift": shift, "position": position,
             "gross_pay": gross, "billing_gross": bill,
-            "no_rate": False,
+            "no_rate": no_rate,
             "days": {day: round(per_day[name].get(day, 0.0), 2)
                      for day in days},
             "days_ot": {day: round(days_ot.get(day, 0.0), 2)
                         for day in days},
         })
-
     totals = {
         "total_reg_hours": round(sum(r["reg_hours"] for r in rows), 2),
         "total_ot_hours": round(sum(r["ot_hours"] for r in rows), 2),
@@ -485,12 +592,7 @@ def compute_jobsite_pnl(entries, rates, jobsite_id,
              2 decimals.
     """
     entries = resolve_aliases(entries, aliases)
-    rate_by_key = {}
-    for r in rates or []:
-        name = (r.get("name") or "").strip()
-        comp = (r.get("company") or "").strip()
-        if name and comp:
-            rate_by_key[(name, comp)] = r
+    hist = rate_history(rates)
     ids = set(jobsite_ids) if jobsite_ids is not None else {jobsite_id}
 
     # Group ALL entries (any jobsite) by (employee, week) so the
@@ -531,7 +633,7 @@ def compute_jobsite_pnl(entries, rates, jobsite_id,
                 continue
             if comp is None:
                 comp = (e.get("company") or "").strip()
-            rate = rate_by_key.get((name, comp))
+            rate = rate_for_date(hist.get((name, comp)), d)
             staffing = rate.get("staffing") if rate else None
             billing = rate.get("billing") if rate else None
             staffing = float(staffing) if staffing is not None else None
@@ -608,42 +710,62 @@ def invoice_lines(rows, expenses=None, ot_multiplier=DEFAULT_OT_MULTIPLIER):
                             + (f" ({r['company']})"
                                if r.get("company") else ""))
             continue
-        billing = float(r["billing"])
-        bn = r.get("billing_night")
-        night_rate = float(bn) if bn is not None else billing
-        if night_rate == billing:
-            # No premium: one Regular + one Overtime line, as before.
-            r = dict(r, reg_day_hours=r["reg_hours"], reg_night_hours=0.0,
-                     ot_day_hours=r["ot_hours"], ot_night_hours=0.0)
-        # Day/night splits from compute_payroll; older rows without
-        # them bill everything at the day rate, as before.
-        parts = [
-            ("Regular", r.get("reg_day_hours", r["reg_hours"]), billing),
-            ("Regular (Night)", r.get("reg_night_hours", 0.0),
-             night_rate),
-            ("Overtime", r.get("ot_day_hours", r["ot_hours"]),
-             billing * ot_multiplier),
-            ("Overtime (Night)", r.get("ot_night_hours", 0.0),
-             night_rate * ot_multiplier),
-        ]
-        has_night = (parts[1][1] or 0) > 0 or (parts[3][1] or 0) > 0
-        for label, qty, unit in parts:
-            qty = qty or 0.0
-            # Night lines only when night hours exist; the plain
-            # Regular/Overtime lines always show (zero OT included,
-            # like the sheets) unless all hours were night.
-            if "Night" in label and not qty:
+        # Rate segments (raise mid-period = separate lines per rate,
+        # labelled with position). Single segment = as before.
+        segments = r.get("rate_segments") or [{
+            "billing": r["billing"], "billing_night": r.get("billing_night"),
+            "position": r.get("position") or "",
+            "reg_day_hours": r.get("reg_day_hours", r["reg_hours"]),
+            "reg_night_hours": r.get("reg_night_hours", 0.0),
+            "ot_day_hours": r.get("ot_day_hours", r["ot_hours"]),
+            "ot_night_hours": r.get("ot_night_hours", 0.0),
+            "reg_hours": r["reg_hours"], "ot_hours": r["ot_hours"]}]
+        multi = len([seg for seg in segments
+                     if (seg.get("reg_hours") or 0)
+                     + (seg.get("ot_hours") or 0) > 0]) > 1
+        for seg in segments:
+            if seg.get("billing") is None:
                 continue
-            if label in ("Regular", "Overtime") and not qty \
-                    and has_night and night_rate != billing:
-                continue
-            lines.append({
-                "employee": r["employee"],
-                "company": r.get("company") or "",
-                "type": label,
-                "qty": qty, "unit": _money(unit),
-                "total": _money(qty * unit),
-            })
+            billing = float(seg["billing"])
+            bn = seg.get("billing_night")
+            night_rate = float(bn) if bn is not None else billing
+            rd = seg.get("reg_day_hours", seg.get("reg_hours", 0.0))
+            rn = seg.get("reg_night_hours", 0.0)
+            od = seg.get("ot_day_hours", seg.get("ot_hours", 0.0))
+            on = seg.get("ot_night_hours", 0.0)
+            if night_rate == billing:
+                rd, rn = (seg.get("reg_hours", rd + rn)), 0.0
+                od, on = (seg.get("ot_hours", od + on)), 0.0
+            suffix = ""
+            if multi and seg.get("position"):
+                suffix = f" \u00b7 {seg['position']}"
+            elif multi and seg.get("effective_from"):
+                suffix = f" \u00b7 from {seg['effective_from']}"
+            parts = [
+                ("Regular" + suffix, rd, billing),
+                ("Regular (Night)" + suffix, rn, night_rate),
+                ("Overtime" + suffix, od, billing * ot_multiplier),
+                ("Overtime (Night)" + suffix, on,
+                 night_rate * ot_multiplier),
+            ]
+            has_night = (rn or 0) > 0 or (on or 0) > 0
+            for label, qty, unit in parts:
+                qty = qty or 0.0
+                if "Night" in label and not qty:
+                    continue
+                if label.startswith(("Regular", "Overtime")) \
+                        and "Night" not in label and not qty \
+                        and has_night and night_rate != billing:
+                    continue
+                if multi and not qty:
+                    continue
+                lines.append({
+                    "employee": r["employee"],
+                    "company": r.get("company") or "",
+                    "type": label,
+                    "qty": qty, "unit": _money(unit),
+                    "total": _money(qty * unit),
+                })
     labour_total = _money(sum(line["total"] for line in lines))
     expense_rows = []
     for ex in expenses or []:
