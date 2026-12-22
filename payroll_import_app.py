@@ -537,6 +537,24 @@ def build_preview(app_dir, source, company, rates, aliases, start, end):
     alias_canon_fold = {}
     for a in aliases or []:
         alias_canon_fold[_fold(a.get("alias"))] = _fold(a.get("canonical"))
+    # Per-employee import start date (`start_date` on any of their
+    # rate rows, e.g. "2026-12-17" = started working with us then).
+    # Source rows dated before it are NEVER imported — deleting
+    # pre-start payroll entries must stick, not re-import nightly.
+    # Latest start_date across the person's rows wins.
+    start_by_fold = {}
+    for r in rates or []:
+        sd = (r.get("start_date") or "").strip()[:10]
+        if not sd:
+            continue
+        try:
+            sd = date.fromisoformat(sd).isoformat()
+        except ValueError:
+            continue
+        fold = _fold(r.get("name"))
+        if sd > start_by_fold.get(fold, ""):
+            start_by_fold[fold] = sd
+    kept_rows = []
     for row in rows:
         name_fold = _fold(row.get("employee"))
         setting = (setting_by_fold.get(name_fold)
@@ -564,8 +582,20 @@ def build_preview(app_dir, source, company, rates, aliases, start, end):
         else:
             row["staffing"] = None
             row["billing"] = None
+        start_date = (start_by_fold.get(_fold(canonical or name))
+                      or start_by_fold.get(
+                          alias_canon_fold.get(fold, ""), ""))
+        if start_date and (row.get("date") or "") < start_date:
+            row["excluded_before_start"] = start_date
+            skipped.append({
+                "employee": row.get("employee") or "",
+                "clock_in": row.get("date") or "",
+                "reason": ("before start date %s — not imported"
+                           % start_date)})
+            continue
+        kept_rows.append(row)
     return {"source": source, "label": info["label"],
-            "rows": rows, "skipped": skipped}
+            "rows": kept_rows, "skipped": skipped}
 
 
 def import_rows(preview_rows, existing_entries, company, aliases,
@@ -633,6 +663,10 @@ def import_rows(preview_rows, existing_entries, company, aliases,
     to_add, unmatched = [], []
     n_dupes = 0
     for row in preview_rows:
+        if row.get("excluded_before_start"):
+            # Before the employee's start date — never imported,
+            # even if a stale preview row is confirmed.
+            continue
         if not row.get("matched"):
             unmatched.append(row)
             continue
