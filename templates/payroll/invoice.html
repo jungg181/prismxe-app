@@ -27,11 +27,11 @@
   <form method="get" action="{{ url_for('.invoice', company=company.slug) }}">
     <input type="hidden" name="from" value="{{ start }}">
     <input type="hidden" name="to" value="{{ end }}">
-    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-      <span class="muted small" style="width:96px;flex:none">Combine with</span>
+    <div style="display:flex;align-items:center;gap:20px;flex-wrap:wrap">
+      <span class="muted small" style="flex:none">Combine with</span>
       {% for c in companies %}
       {% if c.slug != company.slug %}
-      <label class="small" style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap;width:168px;flex:none;font-size:14px"><input type="checkbox" name="combine" value="{{ c.slug }}"{% if c.slug in combine_cos | map(attribute='slug') | list %} checked{% endif %} class="combine-box" onchange="syncCombineAll()" style="width:auto;height:18px;margin:0;flex:none"> {{ c.name }}</label>
+      <label class="small" style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:14px"><input type="checkbox" name="combine" value="{{ c.slug }}"{% if c.slug in combine_cos | map(attribute='slug') | list %} checked{% endif %} class="combine-box" onchange="syncCombineAll()" style="width:auto;height:18px;margin:0;flex:none"> {{ c.name }}</label>
       {% endif %}
       {% endfor %}
       <label style="display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600;margin-left:auto;white-space:nowrap"><input type="checkbox" id="combine-all" onchange="toggleCombineAll(this)" style="width:auto;height:18px;margin:0;flex:none"> Select All</label>
