@@ -2087,11 +2087,16 @@ def toggle_paid(company):
     existing = [m for m in markers
                 if (m.get("company"), m.get("employee"),
                     m.get("date")) == key]
-    if existing:
-        for m in existing:
-            markers.remove(m)
-        paid = False
+    # Desired state (paid=1/0 from the button) makes the post
+    # idempotent: a retried fetch after a dropped connection
+    # (e.g. click during a deploy restart) can never flip the
+    # day back. No paid field = legacy blind toggle.
+    want = request.form.get("paid")
+    if want is not None:
+        paid = want.strip() in ("1", "true", "yes")
     else:
+        paid = not existing
+    if paid and not existing:
         markers.append({
             "id": "paid-" + uuid.uuid4().hex[:8],
             "company": co["name"],
@@ -2099,7 +2104,9 @@ def toggle_paid(company):
             "date": day.isoformat(),
             "paid_at": datetime.now(PHOENIX).isoformat(timespec="seconds"),
         })
-        paid = True
+    elif not paid:
+        for m in existing:
+            markers.remove(m)
     save_db()
     # Paid / worked day counts for this employee in this period,
     # so the employee table's Paid cell can update without a reload.
