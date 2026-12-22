@@ -73,7 +73,7 @@ BACKUP_FLAG_PATH = os.path.join(BASE_DIR, ".payroll_backup_requested")
 COLLECTIONS = ["companies", "rates", "entries", "expenses", "settings",
                "aliases", "variances", "jobsites", "jobsite_costs",
                "invoices", "payroll_review_tokens", "payroll_corrections",
-               "paid_markers", "job_names"]
+               "paid_markers", "job_names", "advances"]
 
 # Email goes through the same Apps Script sendEmail action the CM
 # payroll emails used (sender info@prismxe.com) — the URL lives in
@@ -1467,7 +1467,7 @@ _RESTORE_COLLECTIONS = ["companies", "rates", "entries", "expenses",
                         "aliases", "variances", "jobsites",
                         "jobsite_costs", "invoices",
                         "payroll_review_tokens", "payroll_corrections",
-                        "paid_markers"]
+                        "paid_markers", "advances"]
 
 
 def _restore_data(raw):
@@ -1804,6 +1804,35 @@ def edit_company(slug):
 
 
 # ---------------------------------------------------------------- payroll
+
+def _advances_for(company_name, employee, start, end):
+    """Advance (prepaid) records for one employee in a period,
+    oldest first. An advance is deducted from the pay stub of the
+    period its date falls in."""
+    out = []
+    for a in DB.get("advances", []):
+        if (a.get("company") == company_name
+                and (a.get("employee") or "") == employee
+                and start.isoformat() <= (a.get("date") or "")
+                <= end.isoformat()):
+            out.append(a)
+    out.sort(key=lambda a: (a.get("date") or "", a.get("id") or ""))
+    return out
+
+
+def _attach_advances(co, result, start, end):
+    """Tag each payroll row with its period advances, their total
+    and NET PAY = Gross Pay - advances (None when no rate)."""
+    for r in result["rows"]:
+        advs = _advances_for(co["name"], r["employee"], start, end)
+        total = round(sum(float(a.get("amount") or 0) for a in advs), 2)
+        r["advances"] = advs
+        r["advance_total"] = total
+        r["net_pay"] = (None if r.get("gross_pay") is None
+                        else round(r["gross_pay"] - total, 2))
+    return result
+
+
 def _company_page_data(co, start, end):
     """Everything the company payroll page needs for ONE company:
     result rows (each tagged with its company + unpaid figures +
@@ -1834,6 +1863,7 @@ def _company_page_data(co, start, end):
             continue
         _by_emp_date.setdefault((e.get("employee") or "", d), []).append(e)
     unpaid = _unpaid_summary(result, paid_dates)
+    _attach_advances(co, result, start, end)
     positions = {}
     for r in DB.get("rates", []):
         if r.get("company") == co["name"]:
@@ -2358,6 +2388,21 @@ def export_xlsx(company):
         cell.font = Font(bold=True)
     ws.freeze_panes = "B2"
 
+    def _fit_widths(sheet):
+        # Size each column to its longest header/value (capped), so
+        # names and "Overtime (Night) - Superintendent" types are
+        # readable without widening every column by hand.
+        from openpyxl.utils import get_column_letter
+        for col in sheet.iter_cols():
+            longest = 0
+            for cell in col:
+                if cell.value is not None:
+                    longest = max(longest, len(str(cell.value)))
+            letter = get_column_letter(col[0].column)
+            sheet.column_dimensions[letter].width = \
+                min(42, max(11, longest + 2))
+
+    _fit_widths(ws)
     ws2 = wb.create_sheet("Invoice")
     ws2.append((["Company"] if combine_cos else [])
                + ["Employee", "Type", "Hours", "Unit Price", "Total"])
@@ -2381,6 +2426,7 @@ def export_xlsx(company):
     for row in ws2.iter_rows(min_row=ws2.max_row - 2, max_row=ws2.max_row):
         for cell in row:
             cell.font = Font(bold=True)
+    _fit_widths(ws2)
 
     out = io.BytesIO()
     wb.save(out)
@@ -2682,6 +2728,22 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
     def mdy(d):
         return f"{d.month}/{d.day}/{d.year}"
 
+    def fit_text(txt, avail, size=None, bold=False, min_size=6.5):
+        """Shrink txt to fit avail mm, then ellipsis-truncate cleanly
+        at min_size — a long name/position/expense must never spill
+        into the next column or under the (RH)/(OT) tag. Returns
+        (text, font_size); caller sets the font."""
+        txt = _pdf_text(txt)
+        size = BODY if size is None else size
+        def width(t, sz):
+            pdf.set_font("helvetica", "B" if bold else "", sz)
+            return pdf.get_string_width(t) + LETTER_SPACING * len(t)
+        while size > min_size and width(txt, size) > avail:
+            size -= 0.5
+        while txt and width(txt, size) > avail:
+            txt = txt[:-4].rstrip() + "..." if len(txt) > 4 else ""
+        return txt, size
+
     pdf = FPDF(orientation="P", unit="mm", format="Letter")
     pdf.set_auto_page_break(auto=True, margin=BOTTOM_MARGIN)
     pdf.set_margins(LEFT, TOP, 17.8)
@@ -2750,13 +2812,14 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
     pdf.set_font("helvetica", "B", BODY)
     pdf.cell(84, 4, "TO :", new_x="RIGHT", new_y="TOP")
     pdf.set_xy(122, yb + 6.5)
-    pdf.set_font("helvetica", "", BODY)
-    pdf.cell(76, 4, _pdf_text((co.get("ship_to") or "").strip()),
-            new_x="LMARGIN", new_y="NEXT")
+    _ship, _ship_sz = fit_text((co.get("ship_to") or "").strip(), 74)
+    pdf.set_font("helvetica", "", _ship_sz)
+    pdf.cell(76, 4, _ship, new_x="LMARGIN", new_y="NEXT")
     pdf.set_xy(LEFT, yb + 10.5)
-    pdf.set_font("helvetica", "B", BODY)
-    pdf.cell(84, 4, _pdf_text(f"COMPANY : {(co.get('vendor') or '').strip()}"),
-            new_x="LMARGIN", new_y="NEXT")
+    _vend, _vend_sz = fit_text(
+        f"COMPANY : {(co.get('vendor') or '').strip()}", 82, bold=True)
+    pdf.set_font("helvetica", "B", _vend_sz)
+    pdf.cell(84, 4, _vend, new_x="LMARGIN", new_y="NEXT")
     pdf.set_xy(LEFT, yb + 14.5)
     pdf.cell(84, 4, "ADDRESS :", new_x="LMARGIN", new_y="NEXT")
 
@@ -2771,13 +2834,14 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
     pdf.cell(60, 4, f"TEL NUM : {tel_num}",
             new_x="LMARGIN", new_y="NEXT")
     # (RH) and (OT) next to each other on the same line.
-    pdf.set_xy(124, yt)
+    pdf.set_xy(122, yt)
     pdf.set_font("helvetica", "", BODY)
-    rh_txt = "(RH) REGULAR HR."
-    rh_w = pdf.get_string_width(rh_txt)
-    pdf.cell(rh_w, 4, rh_txt, new_x="RIGHT", new_y="TOP")
-    pdf.cell(4, 4, "", new_x="RIGHT", new_y="TOP")
-    pdf.cell(60, 4, "(OT) OVER TIME HR", new_x="LMARGIN", new_y="NEXT")
+    for legend in ("(RH) REGULAR HR.", "(OT) OVER TIME HR",
+                   "(-N) NIGHT"):
+        lw = pdf.get_string_width(legend)
+        pdf.cell(lw, 4, legend, new_x="RIGHT", new_y="TOP")
+        pdf.cell(3, 4, "", new_x="RIGHT", new_y="TOP")
+    pdf.set_xy(LEFT, yt + 4)
 
     # --- P.O. table (tight: right after TEL NUM / legend) ---
     yp = TOP + 55
@@ -2822,6 +2886,7 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
     pdf.set_text_color(0, 0, 0)
     pdf.set_font("helvetica", "", BODY)
     emp_no = 0
+    seen_emp = set()
     cur_company = None
     # Section rows only when the invoice actually spans two companies;
     # a single-company invoice carries its company on every line but
@@ -2829,7 +2894,7 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
     sections = _invoice_sections(inv)
     combined_pdf = len(sections) > 1
     section_i = -1
-    for line in inv["lines"]:
+    for _li, line in enumerate(inv["lines"]):
         # Combined invoice: a blank gap + shaded section row (company
         # name and that company's subtotal) when the company changes,
         # so divisions never blur together. Single-company invoices
@@ -2847,8 +2912,12 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
             pdf.set_x(LEFT)
             pdf.cell(13.8, DATA_ROW, "", border=1, fill=True,
                     new_x="RIGHT", new_y="TOP")
-            pdf.cell(60.4, DATA_ROW, _pdf_text(f" {line_company}"), border=1,
+            _sec, _sec_sz = fit_text(f" {line_company}", 58.4,
+                                     bold=True)
+            pdf.set_font("helvetica", "B", _sec_sz)
+            pdf.cell(60.4, DATA_ROW, _sec, border=1,
                     fill=True, align="L", new_x="RIGHT", new_y="TOP")
+            pdf.set_font("helvetica", "B", BODY)
             pdf.cell(31.9, DATA_ROW, "Subtotal", border=1, fill=True,
                     align="R", new_x="RIGHT", new_y="TOP")
             pdf.cell(14.8, DATA_ROW, "", border=1, fill=True,
@@ -2860,21 +2929,35 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
                      border=1, fill=True, align="R",
                      new_x="LMARGIN", new_y="NEXT")
             pdf.set_font("helvetica", "", BODY)
-        if line["type"] == "Regular":
+        # Type carries the rate segment: "Regular (Night) - Helper"
+        # (position suffix after the middle dot). The tag must say
+        # RH/OT (+ -N for night) and the description must show the
+        # position, or a raise mid-period bills as identical OT rows.
+        _raw_type = line.get("type") or ""
+        if "\u00b7" in _raw_type:
+            _base, _suffix = (part.strip()
+                              for part in _raw_type.split("\u00b7", 1))
+        else:
+            _base, _suffix = _raw_type.strip(), ""
+        _is_reg = _base.startswith("Regular")
+        tag = ("(RH" if _is_reg else "(OT") + \
+            ("-N)" if "(Night)" in _base else ")")
+        desc = line["employee"] + (f" - {_suffix}" if _suffix else "")
+        _key = (line_company, line["employee"])
+        if _key not in seen_emp:
+            seen_emp.add(_key)
             emp_no += 1
             no = f"A{emp_no}"
-            desc = line["employee"]
-            tag = "(RH)"
-            # RH row: top border only (no bottom) -- it groups with the
-            # OT row below, so the two rows of one worker have no line
-            # between them.
-            bdr = "LTR"
         else:
             no = ""
-            desc = line["employee"]
-            tag = "(OT)"
-            # OT row: bottom border only (no top).
-            bdr = "LBR"
+        _next = (inv["lines"][_li + 1]
+                 if _li + 1 < len(inv["lines"]) else None)
+        _same_next = bool(_next) and \
+            (_next.get("company") or "", _next["employee"]) == _key
+        # One worker's rows group together: top border on the first,
+        # bottom on the last, no lines between them.
+        bdr = ("LTR" if no else "LR") if _same_next else \
+            ("LTBR" if no else "LBR")
         # NO
         pdf.set_x(LEFT)
         pdf.cell(13.8, DATA_ROW, no, border=bdr, align="C",
@@ -2882,8 +2965,28 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
         # DESCRIPTION: name left, (RH)/(OT) right
         x_desc = pdf.get_x()
         y_row = pdf.get_y()
-        pdf.cell(60.4, DATA_ROW, _pdf_text(f" {desc}"), border=bdr, align="L",
+        # Description fits left of the tag cell (60.4 - 14 tag - pad):
+        # shrink, then ellipsis-truncate — never under the tag.
+        if _suffix:
+            # Keep the position suffix whole (it is what distinguishes
+            # the rate segments); truncate the name side instead.
+            _avail = 60.4 - 14 - 1
+            _desc, _desc_sz = fit_text(f" {desc}", _avail)
+            if _desc.endswith("..."):
+                _tail = f" - {_suffix}"
+                _head = f" {line['employee']}"
+                pdf.set_font("helvetica", "", _desc_sz)
+                while _head and pdf.get_string_width(
+                        _head + "..." + _tail) \
+                        + LETTER_SPACING * len(_head + _tail) > _avail:
+                    _head = _head[:-1].rstrip()
+                _desc = _pdf_text(_head + "..." + _tail)
+        else:
+            _desc, _desc_sz = fit_text(f" {desc}", 60.4 - 14 - 1)
+        pdf.set_font("helvetica", "", _desc_sz)
+        pdf.cell(60.4, DATA_ROW, _desc, border=bdr, align="L",
                 new_x="RIGHT", new_y="TOP")
+        pdf.set_font("helvetica", "", BODY)
         # overlay the tag right-aligned inside the description column
         pdf.set_xy(x_desc + 60.4 - 14, y_row)
         pdf.cell(14, DATA_ROW, _pdf_text(tag), align="R", new_x="RIGHT", new_y="TOP")
@@ -2898,8 +3001,11 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
     for ex in inv["expenses"]:
         pdf.set_x(LEFT)
         pdf.cell(13.8, DATA_ROW, "", border=1, new_x="RIGHT", new_y="TOP")
-        pdf.cell(60.4, DATA_ROW, _pdf_text(f" {ex['description']}"), border=1, align="L",
+        _ex, _ex_sz = fit_text(f" {ex['description']}", 58.4)
+        pdf.set_font("helvetica", "", _ex_sz)
+        pdf.cell(60.4, DATA_ROW, _ex, border=1, align="L",
                 new_x="RIGHT", new_y="TOP")
+        pdf.set_font("helvetica", "", BODY)
         pdf.cell(31.9, DATA_ROW, money(ex["amount"]), border=1, align="R",
                 new_x="RIGHT", new_y="TOP")
         pdf.cell(14.8, DATA_ROW, "1", border=1, align="C",
@@ -2909,10 +3015,12 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
         pdf.cell(42.9, DATA_ROW, money(ex["amount"]), border=1, align="R",
                 new_x="LMARGIN", new_y="NEXT")
     if inv["excluded"]:
-        pdf.set_font("helvetica", "", 8)
+        _exc, _exc_sz = fit_text(
+            "Not billed: " + ", ".join(inv["excluded"]) + " - no rate.",
+            W - 2, size=8)
+        pdf.set_font("helvetica", "", _exc_sz)
         pdf.set_x(LEFT)
-        pdf.cell(W, 4, _pdf_text("Not billed: " + ", ".join(inv["excluded"])) +
-                " - no rate.", new_x="LMARGIN", new_y="NEXT")
+        pdf.cell(W, 4, _exc, new_x="LMARGIN", new_y="NEXT")
         pdf.set_font("helvetica", "", BODY)
 
     # --- Bottom section: ALWAYS pinned to the page bottom. ---
@@ -3004,9 +3112,9 @@ def _hours_pdf_bytes(co, start, end, result):
     ROW_H = 8.0
     TITLE_H = 8.0
     # Column widths (mm). Day columns fill the remaining width.
-    NAME_W = 31.0
-    SHIFT_W = 20.0
-    POS_W = 24.0  # fits 'Helper -> Foreman' at 7pt (20.8mm)
+    NAME_W = 34.0  # truncated long name fits at 8pt
+    SHIFT_W = 22.0  # '8PM-4AM (Night)' fits at 7pt (19.1mm)
+    POS_W = 30.0  # 'Superintendent -> Supervisor' shrinks to 6pt
     WTOTAL_W = 17.0
     REG_W = 16.0
     OT_W = 16.0
@@ -3188,16 +3296,17 @@ def _hours_pdf_bytes(co, start, end, result):
                 pdf.set_fill_color(*fill)
                 pdf.rect(x, hdr1_y, w, 2 * ROW_H, style="F")
             pdf.rect(x, hdr1_y, w, 2 * ROW_H)
-            # Center the (possibly two-line) label in the tall cell.
-            pdf.set_font("helvetica", "B", 8)
+            # Center the (possibly two-line) label in the tall cell,
+            # shrinking the font so no line crosses the cell border
+            # ("RATE (REG)" at 8pt is wider than its 16mm column).
             pdf.set_text_color(0, 0, 0)
-            tw = pdf.get_string_width(label)
-            if tw <= w - 2:
-                pdf.text(x + (w - tw) / 2.0, hdr1_y + ROW_H + 1.5,
-                         label)
-            else:
-                # Wrap into two lines.
-                words = label.split()
+            words = label.split()
+            size = 8
+            while size > 5:
+                pdf.set_font("helvetica", "B", size)
+                if pdf.get_string_width(label) <= w - 2:
+                    lines = [label]
+                    break
                 line1 = ""
                 for wd in words:
                     trial = (line1 + " " + wd).strip()
@@ -3206,12 +3315,21 @@ def _hours_pdf_bytes(co, start, end, result):
                     else:
                         break
                 line2 = label[len(line1):].strip()
-                tw1 = pdf.get_string_width(line1)
-                tw2 = pdf.get_string_width(line2)
-                pdf.text(x + (w - tw1) / 2.0, hdr1_y + ROW_H - 0.5,
-                         line1)
-                pdf.text(x + (w - tw2) / 2.0, hdr1_y + ROW_H + 4.5,
-                         line2)
+                lines = [line1, line2] if line2 else [line1]
+                if all(pdf.get_string_width(ln) <= w - 2
+                       for ln in lines):
+                    break
+                size -= 0.5
+            pdf.set_font("helvetica", "B", size)
+            if len(lines) == 1:
+                tw = pdf.get_string_width(lines[0])
+                pdf.text(x + (w - tw) / 2.0, hdr1_y + ROW_H + 1.5,
+                         lines[0])
+            else:
+                for li, ln in enumerate(lines):
+                    tw = pdf.get_string_width(ln)
+                    pdf.text(x + (w - tw) / 2.0,
+                             hdr1_y + ROW_H - 0.5 + li * 5.0, ln)
         # Column header row (row 2): NAME / SHIFT / POSITION / days /
         # WEEK TOTAL / REG. TIME / OVER TIME.
         col_labels = ["NAME", "SHIFT", "POSITION"]
@@ -3475,9 +3593,9 @@ def _hours_xlsx_bytes(co, start, end, company_results):
         c_invot = c_invreg + 1
         c_invtot = c_invot + 1
         ncols = c_invtot
-        # PDF column widths (mm): NAME 31 SHIFT 20 POS 24 day ~12
+        # PDF column widths (mm): NAME 34 SHIFT 22 POS 30 day ~10.5
         # WTOTAL 17 REG/OT 16 INVREG/INVOT 16 INVTOT 19.
-        widths = {c_name: 18, c_shift: 12, c_pos: 16,
+        widths = {c_name: 29, c_shift: 12, c_pos: 20,
                   c_wtotal: 10.5, c_reg: 10, c_ot: 10,
                   c_invreg: 10, c_invot: 10, c_invtot: 12}
         if combined:
@@ -3955,6 +4073,263 @@ def _timesheets_pdf_bytes(co, start, end, result):
 
     return bytes(pdf.output())
 
+
+
+def _pay_stub_pdf_bytes(co, start, end, rows):
+    """Employee pay stub PDF (Letter portrait, one page per
+    employee): what the worker earned this period and what they
+    take home after advances already paid. Worker pay only --
+    billing (client charge) rates never appear here."""
+    from fpdf import FPDF
+
+    LEFT, RIGHT, TOP = 15.0, 200.9, 14.0
+    W = RIGHT - LEFT
+    NAVY = (10, 48, 65)
+    MUTED = (100, 116, 139)
+    HDR_FILL = (230, 235, 240)
+    NET_FILL = (214, 234, 248)
+    ot_mult = _settings()["ot_multiplier"]
+
+    def money(v):
+        return "-" if v is None else f"${v:,.2f}"
+
+    def hrs(v):
+        return f"{v:,.2f}".rstrip("0").rstrip(".") or "0"
+
+    def mdy(d):
+        return f"{d.strftime('%b')} {d.day}, {d.year}"
+
+    pdf = FPDF(orientation="P", unit="mm", format="Letter")
+    pdf.set_auto_page_break(auto=False)
+    pdf.set_margins(LEFT, TOP, 15.0)
+    pdf.set_line_width(0.1)
+
+    # Description | Hours | Rate | Amount
+    COLS = [86.0, 28.0, 32.0, W - 86.0 - 28.0 - 32.0]
+
+    def row(y, vals, bold=False, fill=None, size=10, h=8.0):
+        x = LEFT
+        pdf.set_font("helvetica", "B" if bold else "", size)
+        pdf.set_text_color(0, 0, 0)
+        for i, (w, v) in enumerate(zip(COLS, vals)):
+            if fill:
+                pdf.set_fill_color(*fill)
+                pdf.rect(x, y, w, h, style="F")
+            pdf.rect(x, y, w, h)
+            txt = _pdf_text(v)
+            while txt and pdf.get_string_width(txt) > w - 3:
+                txt = txt[:-4].rstrip() + "..." if len(txt) > 4 else ""
+            pdf.set_xy(x + 1.5, y)
+            pdf.cell(w - 3, h, txt,
+                     align="L" if i == 0 else "R")
+            x += w
+        return y + h
+
+    for r in rows:
+        pdf.add_page()
+        y = TOP
+        logo_path = os.path.join(BASE_DIR, "static", "prism-logo.png")
+        if os.path.exists(logo_path):
+            pdf.image(logo_path, x=LEFT, y=y, w=40)
+        pdf.set_xy(LEFT, y + 1)
+        pdf.set_font("helvetica", "B", 20)
+        pdf.set_text_color(*NAVY)
+        pdf.cell(W, 9, "PAY STUB", align="R")
+        y += 16
+        pdf.set_draw_color(*NAVY)
+        pdf.set_line_width(0.5)
+        pdf.line(LEFT, y, RIGHT, y)
+        pdf.set_line_width(0.1)
+        pdf.set_draw_color(0, 0, 0)
+        y += 6
+        pdf.set_xy(LEFT, y)
+        pdf.set_font("helvetica", "B", 16)
+        pdf.set_text_color(0, 0, 0)
+        pdf.cell(W, 8, _pdf_text(r["employee"]))
+        y += 9
+        info = [("Company", co["name"]),
+                ("Pay Period", f"{mdy(start)} - {mdy(end)}")]
+        if r.get("position"):
+            info.append(("Position", r["position"]))
+        for label, val in info:
+            pdf.set_xy(LEFT, y)
+            pdf.set_font("helvetica", "", 10)
+            pdf.set_text_color(*MUTED)
+            pdf.cell(32, 6, label + ":")
+            pdf.set_font("helvetica", "B", 10)
+            pdf.set_text_color(0, 0, 0)
+            pdf.cell(W - 32, 6, _pdf_text(val))
+            y += 6.5
+        y += 5
+        y = row(y, ["Description", "Hours", "Rate", "Amount"],
+                bold=True, fill=HDR_FILL)
+        segs = r.get("rate_segments") or []
+        multi = len([s for s in segs
+                     if s["reg_hours"] + s["ot_hours"] > 0]) > 1
+        for seg in segs:
+            st = seg.get("staffing")
+            tag = (f" ({seg['position']})"
+                   if multi and seg.get("position") else "")
+            if seg["reg_hours"]:
+                amt = (None if st is None
+                       else round(seg["reg_hours"] * st, 2))
+                y = row(y, [f"Regular{tag}", hrs(seg["reg_hours"]),
+                            money(st), money(amt)])
+            if seg["ot_hours"]:
+                ot_rate = None if st is None else round(st * ot_mult, 2)
+                amt = (None if st is None else round(
+                    seg["ot_hours"] * st * ot_mult, 2))
+                y = row(y, [f"Overtime (1.5x){tag}", hrs(seg["ot_hours"]),
+                            money(ot_rate), money(amt)])
+        y = row(y, ["Total Hours", hrs(r["total_hours"]), "", ""],
+                bold=True)
+        y += 4
+        gross = r.get("gross_pay")
+        y = row(y, ["Gross Pay", "", "", money(gross)], bold=True,
+                fill=HDR_FILL)
+        advs = r.get("advances") or []
+        adv_total = r.get("advance_total") or 0.0
+        if advs:
+            y += 4
+            pdf.set_xy(LEFT, y)
+            pdf.set_font("helvetica", "B", 11)
+            pdf.set_text_color(0, 0, 0)
+            pdf.cell(W, 6, "Less: Advance already paid")
+            y += 7
+            for a in advs:
+                d = _parse_date(a.get("date"), None)
+                label = f"Advance {mdy(d) if d else a.get('date')}"
+                if (a.get("note") or "").strip():
+                    label += f" - {a['note'].strip()}"
+                y = row(y, [label, "", "",
+                            "-" + money(float(a.get("amount") or 0))])
+            y = row(y, ["Total Advance", "", "",
+                        "-" + money(adv_total)], bold=True)
+        y += 6
+        net = r.get("net_pay")
+        y = row(y, ["NET PAY", "", "", money(net)], bold=True,
+                fill=NET_FILL, size=14, h=12.0)
+        if gross is None:
+            y += 6
+            pdf.set_xy(LEFT, y)
+            pdf.set_font("helvetica", "", 9)
+            pdf.set_text_color(*MUTED)
+            pdf.cell(W, 5, "Rate not set yet - pay amount to be "
+                           "confirmed.")
+        y += 14
+        pdf.set_xy(LEFT, y)
+        pdf.set_font("helvetica", "", 9)
+        pdf.set_text_color(*MUTED)
+        pdf.cell(W, 5, _pdf_text(
+            f"{INVOICE_COMPANY_NAME}  |  {INVOICE_CONTACT_EMAIL}"))
+    return bytes(pdf.output())
+
+
+@bp.get("/<company>/pay-stub/pdf")
+def pay_stub_pdf(company):
+    """Download ONE employee's pay stub for the period
+    (?employee=<name>&from&to): hours, worker rates, Gross Pay,
+    advances already paid in the period, NET PAY."""
+    co = find_company(company)
+    if co is None:
+        return "Unknown company", 404
+    employee = (request.args.get("employee") or "").strip()
+    if not employee:
+        return "Missing employee", 400
+    start, end = _period_args()
+    result = _attach_advances(co, _payroll_for(co, start, end),
+                              start, end)
+    rows = [r for r in result["rows"] if r["employee"] == employee]
+    if not rows:
+        return "Employee not in this period", 404
+    data = _pay_stub_pdf_bytes(co, start, end, rows)
+    safe = re.sub(r"[^A-Za-z0-9]+", "_", employee).strip("_")
+    filename = (f"PayStub_{safe}_{start.isoformat()}_"
+                f"{end.isoformat()}.pdf")
+    return Response(data, mimetype="application/pdf",
+                    headers={"Content-Disposition":
+                             f'attachment; filename="{filename}"'})
+
+
+@bp.get("/<company>/pay-stubs/pdf")
+def pay_stubs_pdf(company):
+    """Download pay stubs for every employee in the period,
+    one page each."""
+    co = find_company(company)
+    if co is None:
+        return "Unknown company", 404
+    start, end = _period_args()
+    result = _attach_advances(co, _payroll_for(co, start, end),
+                              start, end)
+    rows = [r for r in result["rows"] if r["total_hours"]]
+    if not rows:
+        return "No employees in this period", 404
+    data = _pay_stub_pdf_bytes(co, start, end, rows)
+    filename = (f"{co['name']}_PayStubs_{start.isoformat()}_"
+                f"{end.isoformat()}.pdf")
+    return Response(data, mimetype="application/pdf",
+                    headers={"Content-Disposition":
+                             f'attachment; filename="{filename}"'})
+
+
+@bp.post("/<company>/advances")
+def add_advance(company):
+    """Record money already paid to a worker ahead of payday.
+    It is deducted on the pay stub of the period its date
+    falls in (NET PAY = Gross Pay - advances)."""
+    co = find_company(company)
+    if co is None:
+        return "Unknown company", 404
+    start, end = _period_args()
+    employee = (request.form.get("employee") or "").strip()
+    day = _parse_date(request.form.get("date"), None)
+    try:
+        amount = round(float(request.form.get("amount") or 0), 2)
+    except (TypeError, ValueError):
+        amount = 0.0
+    if not employee or day is None or amount <= 0:
+        flash("Advance needs an employee, a date and an amount "
+              "over $0.")
+    else:
+        DB.setdefault("advances", []).append({
+            "id": "adv-" + uuid.uuid4().hex[:8],
+            "company": co["name"],
+            "employee": employee,
+            "date": day.isoformat(),
+            "amount": amount,
+            "note": (request.form.get("note") or "").strip(),
+            "created_at": datetime.now(PHOENIX).isoformat(
+                timespec="seconds"),
+        })
+        save_db()
+        flash(f"Advance {_money(amount)} recorded for {employee} "
+              f"on {day.isoformat()}.")
+    return redirect(url_for(".company_payroll", company=co["slug"],
+                            combine=[c["slug"] for c in
+                                     _combine_companies(co)],
+                            **{"from": start.isoformat(),
+                               "to": end.isoformat()}))
+
+
+@bp.post("/<company>/advances/<adv_id>/delete")
+def delete_advance(company, adv_id):
+    co = find_company(company)
+    if co is None:
+        return "Unknown company", 404
+    start, end = _period_args()
+    advs = DB.setdefault("advances", [])
+    kept = [a for a in advs
+            if not (a.get("id") == adv_id
+                    and a.get("company") == co["name"])]
+    if len(kept) != len(advs):
+        DB["advances"] = kept
+        save_db()
+        flash("Advance deleted.")
+    return redirect(url_for(".company_payroll", company=co["slug"],
+                            combine=[c["slug"] for c in
+                                     _combine_companies(co)],
+                            **{"from": start.isoformat(),
+                               "to": end.isoformat()}))
 
 
 @bp.get("/<company>/invoice/pdf")
