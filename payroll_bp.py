@@ -58,6 +58,20 @@ from payroll_import_app import (HOURS_RULE_TEXT, SOURCES, build_preview,
 bp = Blueprint("payroll", __name__, url_prefix="/payroll",
                template_folder="templates/payroll")
 
+
+@bp.after_request
+def _no_cache_html(response):
+    """Payroll HTML is never cached: the pages carry inline JS, so
+    a stale cached page after a deploy keeps running old code
+    (e.g. Paid fetch failing in the browser while the server is
+    fine). Downloads (PDF/XLSX/CSV) and JSON are untouched."""
+    if (response.content_type or "").startswith("text/html"):
+        response.headers["Cache-Control"] = (
+            "no-store, no-cache, must-revalidate, max-age=0")
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+    return response
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "data_payroll.json")
 # On-demand Timecard Sync flag: the Timecard Sync button on a company
@@ -2063,6 +2077,18 @@ def _page_companies(co):
     return [primary] + _combine_companies(primary)
 
 
+def _paid_redirect(co, start, end):
+    """Back to the page the Paid click came from (page_company =
+    primary when the row belongs to a combined company), same
+    period + Combine-with picks. Used by the plain-form-post
+    path, including the browser fetch-failure fallback."""
+    primary = find_company(request.args.get("page_company") or "") or co
+    return redirect(url_for(
+        ".company_payroll", company=primary["slug"],
+        combine=[c["slug"] for c in _combine_companies(primary)],
+        **{"from": start.isoformat(), "to": end.isoformat()}))
+
+
 @bp.post("/<company>/paid")
 def toggle_paid(company):
     """Mark (or unmark) one DAY as paid for one employee.
@@ -2079,9 +2105,7 @@ def toggle_paid(company):
     if not employee or day is None:
         if request.headers.get("X-Requested-With") == "fetch":
             return jsonify({"ok": False}), 400
-        return redirect(url_for(".company_payroll", company=co["slug"],
-                                **{"from": start.isoformat(),
-                                   "to": end.isoformat()}))
+        return _paid_redirect(co, start, end)
     markers = DB.setdefault("paid_markers", [])
     key = (co["name"], employee, day.isoformat())
     existing = [m for m in markers
@@ -2193,9 +2217,7 @@ def toggle_paid(company):
         })
     flash(f"{employee} on {day.isoformat()} marked "
           f"{'paid' if paid else 'unpaid'}.")
-    return redirect(url_for(".company_payroll", company=co["slug"],
-                            **{"from": start.isoformat(),
-                               "to": end.isoformat()}))
+    return _paid_redirect(co, start, end)
 
 
 @bp.post("/<company>/paid/all")
@@ -2293,10 +2315,7 @@ def bulk_paid(company):
     flash(f"{changed} day(s) for {who} marked "
           f"{'unpaid' if action == 'undo' else 'paid'} "
           f"({start.isoformat()} to {end.isoformat()}).")
-    return redirect(url_for(
-        ".company_payroll", company=co["slug"],
-        combine=[c["slug"] for c in _combine_companies(co)],
-        **{"from": start.isoformat(), "to": end.isoformat()}))
+    return _paid_redirect(co, start, end)
 
 
 @bp.post("/<company>/entries/<entry_id>/hours")
