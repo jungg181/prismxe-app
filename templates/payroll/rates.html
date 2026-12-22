@@ -17,6 +17,31 @@
   <option value="Supervisor"></option>
 </datalist>
 
+
+<div class="btn-row" style="margin:0 0 12px;align-items:center;gap:8px">
+  <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+    <input type="checkbox" id="hide-inactive" checked style="width:auto;height:18px">
+    Hide inactive employees
+  </label>
+  <span class="muted small" id="inactive-count"></span>
+</div>
+<script>
+(function(){
+  var box = document.getElementById('hide-inactive');
+  var label = document.getElementById('inactive-count');
+  function apply(){
+    var rows = document.querySelectorAll('tr.inactive-row');
+    rows.forEach(function(r){ r.style.display = box.checked ? 'none' : ''; });
+    label.textContent = rows.length
+      ? (box.checked ? rows.length + ' inactive hidden'
+                     : rows.length + ' inactive shown')
+      : '';
+  }
+  box.addEventListener('change', apply);
+  document.addEventListener('DOMContentLoaded', apply);
+})();
+</script>
+
 {% for comp, rows in grouped.items() %}
 {% set group_idx = loop.index %}
 <div class="card">
@@ -34,7 +59,7 @@
       <thead><tr><th>Employee</th><th>Shift</th><th>Position</th><th>Payroll Company</th><th class="num">Staffing Rate</th><th class="num">Billing (Day)</th><th class="num">Billing (Night)</th><th></th></tr></thead>
       <tbody>
         {% for r in rows %}
-        <tr>
+        <tr{% if not r.active %} class="inactive-row" style="display:none"{% endif %}>
           <td>{{ r.name }}</td>
           <td><input name="shift_{{ r.id }}" form="save-all-{{ group_idx }}" type="text" list="shift-list" value="{{ r.shift or '' }}" aria-label="Shift for {{ r.name }}" style="width:100%"></td>
           <td><input name="position_{{ r.id }}" form="save-all-{{ group_idx }}" type="text" list="position-list" value="{{ r.position or '' }}" aria-label="Position for {{ r.name }}" style="width:100%"></td>
