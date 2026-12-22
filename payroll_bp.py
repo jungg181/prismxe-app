@@ -325,11 +325,21 @@ def _unpaid_summary(result, paid_dates):
         hours[emp] = round(ureg + uot, 2)
         total_reg += ureg
         total_ot += uot
-        if r["gross_pay"] is None or r["staffing"] is None:
+        if r["gross_pay"] is None:
             gross[emp] = None
             continue
-        ug = round(ureg * r["staffing"]
-                   + uot * r["staffing"] * ot_mult, 2)
+        detail = r.get("days_detail") or {}
+        if detail and all(detail.get(d, {}).get("gross_pay") is not None
+                          for d in r["days"] if r["days"].get(d)):
+            ug = round(sum(detail[d]["gross_pay"] for d in r["days"]
+                           if d not in paid_dates.get(emp, {})
+                           and d in detail), 2)
+        elif r["staffing"] is None:
+            gross[emp] = None
+            continue
+        else:
+            ug = round(ureg * r["staffing"]
+                       + uot * r["staffing"] * ot_mult, 2)
         gross[emp] = ug
         gross_total += ug
     return {
@@ -466,8 +476,10 @@ def _profit_rows(company_name, employee, start, end):
                          "billing": None, "profit": None,
                          "no_rate": True})
             continue
-        pay = reg * staffing + o * staffing * ot_mult
         detail = (row.get("days_detail") or {}).get(day) or {}
+        pay = detail.get("gross_pay")
+        if pay is None:
+            pay = reg * staffing + o * staffing * ot_mult
         if detail.get("billing") is not None:
             bill = detail["billing"]
         else:
@@ -1825,7 +1837,12 @@ def _company_page_data(co, start, end):
     positions = {}
     for r in DB.get("rates", []):
         if r.get("company") == co["name"]:
-            positions[(r.get("name") or "")] = (r.get("position") or "")
+            name_ = r.get("name") or ""
+            cur = positions.get(name_)
+            if cur is None or (r.get("effective_from") or "") >= cur[0]:
+                positions[name_] = ((r.get("effective_from") or ""),
+                                    (r.get("position") or ""))
+    positions = {k: v[1] for k, v in positions.items()}
     for r in result["rows"]:
         emp = r["employee"]
         day_list = []
@@ -1860,7 +1877,7 @@ def _company_page_data(co, start, end):
         r["paid_info"] = {
             "paid": len(worked_dates & set(paid_dates.get(emp, {}))),
             "worked": len(worked_dates)}
-        r["position_value"] = positions.get(emp, "")
+        r["position_value"] = r.get("position") or positions.get(emp, "")
         r["u_reg"] = unpaid["reg"].get(emp, 0)
         r["u_ot"] = unpaid["ot"].get(emp, 0)
         r["u_hours"] = unpaid["hours"].get(emp, 0)
@@ -1939,9 +1956,9 @@ def update_employee_position(company):
     if not employee:
         return jsonify({"ok": False, "error": "no employee"}), 400
     position = (request.form.get("position") or "").strip() or None
-    rate = next((r for r in DB.get("rates", [])
-                 if r.get("company") == co["name"]
-                 and (r.get("name") or "") == employee), None)
+    rate = _latest_rate([r for r in DB.get("rates", [])
+                         if r.get("company") == co["name"]
+                         and (r.get("name") or "") == employee])
     if rate is None:
         rate = {"id": "rate-" + uuid.uuid4().hex[:8], "name": employee,
                 "company": co["name"], "staffing": None,
@@ -3223,7 +3240,25 @@ def _hours_pdf_bytes(co, start, end, result):
                     inv_tot = round(sum(x["billing"] for x in wk), 2)
                 else:
                     inv_tot = round(w_reg * br + w_ot * br * 1.5, 2)
-                if bn is not None and bn != br and night_h and day_h:
+                # Distinct rates actually billed this week (rate
+                # change mid-week shows both, e.g. "35/50").
+                wk_rates = []
+                for x in wk:
+                    for key, hrs in (("billing_rate",
+                                      x["reg_day"] + x["ot_day"]),
+                                     ("billing_night_rate",
+                                      x["reg_night"] + x["ot_night"])):
+                        v = x.get(key)
+                        if v is None and key == "billing_night_rate":
+                            v = x.get("billing_rate")
+                        if hrs and v is not None \
+                                and float(v) not in wk_rates:
+                            wk_rates.append(float(v))
+                if len(wk_rates) > 1:
+                    inv_reg = "/".join(f"{v:.0f}" for v in wk_rates)
+                    inv_ot = "/".join(f"{v * 1.5:.0f}"
+                                       for v in wk_rates)
+                elif bn is not None and bn != br and night_h and day_h:
                     inv_reg = f"{br:.0f}/{bn:.0f}"
                     inv_ot = f"{br * 1.5:.0f}/{bn * 1.5:.0f}"
                 elif bn is not None and bn != br and night_h:
@@ -3586,7 +3621,29 @@ def _hours_xlsx_bytes(co, start, end, company_results):
             put(c_invreg, eff, fmt=MONEY_FMT)
             put(c_invot, round(eff * 1.5, 2) if eff is not None
                 else None, fmt=MONEY_FMT)
-            if br is not None and w_tot and mixed:
+            wk_billing = [x.get("billing") for x in wk]
+            rates_vary = len({(x.get("billing_rate"),
+                               x.get("billing_night_rate"))
+                              for x in wk}) > 1
+            if br is not None and w_tot and rates_vary and wk \
+                    and all(v is not None for v in wk_billing):
+                # Rate change in this week: exact total from per-day
+                # billing; rate columns show latest, comment lists all.
+                from openpyxl.comments import Comment
+                seen = []
+                for x in wk:
+                    for v in (x.get("billing_rate"),
+                              x.get("billing_night_rate")):
+                        if v is not None and float(v) not in seen:
+                            seen.append(float(v))
+                ws.cell(row=rr, column=c_invreg).comment = Comment(
+                    "Rates this week: "
+                    + " / ".join(f"${v:.2f}" for v in seen)
+                    + " (rate change; total is exact per day)",
+                    "PRISM")
+                put(c_invtot, round(sum(wk_billing), 2),
+                    font=bold, fmt=MONEY_FMT, fill=HIGHLIGHT)
+            elif br is not None and w_tot and mixed:
                 # Exact day/night formula (editable constants);
                 # rate columns show the day rate, night rate noted.
                 from openpyxl.comments import Comment
@@ -4032,6 +4089,24 @@ def _rate_row_active(row):
                            "employee_id": row.get("employee_id")})
 
 
+def _effective_from_value(value):
+    """Valid YYYY-MM-DD or None (blank = applies from the start)."""
+    v = (value or "").strip()
+    if not v:
+        return None
+    try:
+        return date.fromisoformat(v[:10]).isoformat()
+    except ValueError:
+        return None
+
+
+def _latest_rate(rows):
+    """Rate row with the latest effective_from (blank = earliest)."""
+    if not rows:
+        return None
+    return max(rows, key=lambda r: (r.get("effective_from") or ""))
+
+
 def _annotated_rates(rows):
     """Copies of rate rows with an `active` flag for templates
     (copies so the flag never persists into DB on save)."""
@@ -4063,6 +4138,9 @@ def rates():
                     if "payroll_company" in request.form:
                         r["payroll_company"] = _payroll_company_value(
                             request.form.get("payroll_company"))
+                    if "effective_from" in request.form:
+                        r["effective_from"] = _effective_from_value(
+                            request.form.get("effective_from"))
                     save_db()
                     flash(f"Rate updated for {r['name']} ({r['company']}).")
                     break
@@ -4081,8 +4159,11 @@ def rates():
                 po = request.form.get("position_" + str(r.get("id")))
                 pc = request.form.get(
                     "payroll_company_" + str(r.get("id")))
+                ef = request.form.get(
+                    "effective_from_" + str(r.get("id")))
                 if (sid is None and bid is None and bnight is None
-                        and sh is None and po is None and pc is None):
+                        and sh is None and po is None and pc is None
+                        and ef is None):
                     continue
                 try:
                     r["staffing"] = float(sid) if sid not in (None, "") else None
@@ -4104,6 +4185,8 @@ def rates():
                     r["position"] = po.strip() or None
                 if pc is not None:
                     r["payroll_company"] = _payroll_company_value(pc)
+                if ef is not None:
+                    r["effective_from"] = _effective_from_value(ef)
                 updated += 1
             if updated:
                 save_db()
@@ -4133,11 +4216,30 @@ def rates():
                     "position": (request.form.get("position") or "").strip() or None,
                     "payroll_company": _payroll_company_value(
                         request.form.get("payroll_company")),
+                    "effective_from": _effective_from_value(
+                        request.form.get("effective_from")),
                 })
                 save_db()
                 flash(f"Rate added for {name} ({comp}).")
             else:
                 flash("Name and company are required.")
+        elif action == "add_change":
+            # Duplicate a rate row as a rate change from a date
+            # (raise / position change); edit the new row's values.
+            rid = request.form.get("id") or ""
+            src = next((r for r in DB["rates"]
+                        if r.get("id") == rid), None)
+            eff = _effective_from_value(
+                request.form.get("effective_from"))
+            if src is not None and eff:
+                DB["rates"].append(dict(
+                    src, id="rate-" + uuid.uuid4().hex[:8],
+                    effective_from=eff))
+                save_db()
+                flash(f"Rate change added for {src['name']} "
+                      f"from {eff} — edit the new row, then Save all.")
+            else:
+                flash("Pick a From date for the rate change.")
         elif action == "delete":
             rid = request.form.get("id") or ""
             before = len(DB["rates"])
@@ -4150,7 +4252,8 @@ def rates():
     for r in _annotated_rates(sorted(
             DB["rates"],
             key=lambda x: ((x.get("company") or ""),
-                           (x.get("name") or "").lower()))):
+                           (x.get("name") or "").lower(),
+                           (x.get("effective_from") or "")))):
         grouped.setdefault(r.get("company") or "", []).append(r)
     inactive_count = sum(1 for rows_ in grouped.values()
                          for r in rows_ if not r["active"])
@@ -4193,6 +4296,9 @@ def company_rates(company):
                     if "payroll_company" in request.form:
                         r["payroll_company"] = _payroll_company_value(
                             request.form.get("payroll_company"))
+                    if "effective_from" in request.form:
+                        r["effective_from"] = _effective_from_value(
+                            request.form.get("effective_from"))
                     save_db()
                     flash(f"Rate updated for {r['name']} ({co['name']}).")
                     break
@@ -4213,8 +4319,11 @@ def company_rates(company):
                 po = request.form.get("position_" + str(r.get("id")))
                 pc = request.form.get(
                     "payroll_company_" + str(r.get("id")))
+                ef = request.form.get(
+                    "effective_from_" + str(r.get("id")))
                 if (sid is None and bid is None and bnight is None
-                        and sh is None and po is None and pc is None):
+                        and sh is None and po is None and pc is None
+                        and ef is None):
                     continue
                 try:
                     r["staffing"] = float(sid) if sid not in (None, "") else None
@@ -4236,6 +4345,8 @@ def company_rates(company):
                     r["position"] = po.strip() or None
                 if pc is not None:
                     r["payroll_company"] = _payroll_company_value(pc)
+                if ef is not None:
+                    r["effective_from"] = _effective_from_value(ef)
                 updated += 1
             if updated:
                 save_db()
@@ -4264,11 +4375,29 @@ def company_rates(company):
                     "position": (request.form.get("position") or "").strip() or None,
                     "payroll_company": _payroll_company_value(
                         request.form.get("payroll_company")),
+                    "effective_from": _effective_from_value(
+                        request.form.get("effective_from")),
                 })
                 save_db()
                 flash(f"Rate added for {name} ({co['name']}).")
             else:
                 flash("Employee name is required.")
+        elif action == "add_change":
+            rid = request.form.get("id") or ""
+            src = next((r for r in DB["rates"]
+                        if r.get("id") == rid
+                        and r.get("company") == co["name"]), None)
+            eff = _effective_from_value(
+                request.form.get("effective_from"))
+            if src is not None and eff:
+                DB["rates"].append(dict(
+                    src, id="rate-" + uuid.uuid4().hex[:8],
+                    effective_from=eff))
+                save_db()
+                flash(f"Rate change added for {src['name']} "
+                      f"from {eff} — edit the new row, then Save all.")
+            else:
+                flash("Pick a From date for the rate change.")
         elif action == "delete":
             rid = request.form.get("id") or ""
             before = len(DB["rates"])
@@ -4281,7 +4410,8 @@ def company_rates(company):
         return redirect(url_for(".company_rates", company=co["slug"]))
     rows = _annotated_rates(sorted(
         (r for r in DB["rates"] if r.get("company") == co["name"]),
-        key=lambda x: (x.get("name") or "").lower()))
+        key=lambda x: ((x.get("name") or "").lower(),
+                       (x.get("effective_from") or ""))))
     # Employees who have payroll entries for this company but no rate
     # row at all — they never show up in the rates list, so the user
     # cannot tell who is missing a rate. List them here with an
@@ -5725,7 +5855,10 @@ def _group_employees():
 
     for r in DB.get("rates", []):
         p = _person_for(r.get("name") or "", r.get("employee_id"))
-        p["companies"][r.get("company")] = r
+        cur = p["companies"].get(r.get("company"))
+        if cur is None or (r.get("effective_from") or "") >= \
+                (cur.get("effective_from") or ""):
+            p["companies"][r.get("company")] = r
         if (r.get("employee_id") or "").strip():
             p["employee_id"] = (r.get("employee_id") or "").strip()
     for e in DB.get("entries", []):
@@ -6111,8 +6244,10 @@ def employee_detail_post(person):
         position = (request.form.get("position") or "").strip() or None
         payroll_company = _payroll_company_value(
             request.form.get("payroll_company"))
-        rate = next((r for r in rates
-                     if r.get("company") == co["name"]), None)
+        rid = request.form.get("rate_id") or ""
+        rate = next((r for r in rates if r.get("id") == rid), None) \
+            or _latest_rate([r for r in rates
+                             if r.get("company") == co["name"]])
         if rate is None:
             flash(f"{old_name} is not in {co['name']} yet — "
                   f"add them to that company first.")
@@ -6123,6 +6258,9 @@ def employee_detail_post(person):
             rate["shift"] = shift
             rate["position"] = position
             rate["payroll_company"] = payroll_company
+            if "effective_from" in request.form:
+                rate["effective_from"] = _effective_from_value(
+                    request.form.get("effective_from"))
             save_db()
             flash(f"Updated {old_name}'s rate in {co['name']}.")
         return redirect(url_for(".employee_detail",
