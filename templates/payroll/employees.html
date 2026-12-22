@@ -8,6 +8,7 @@
 .emp-table { table-layout: fixed; }
 .emp-table th, .emp-table td { text-align: center; }
 .emp-table th:first-child, .emp-table td:first-child { text-align: left; }
+.emp-table td:first-child { overflow: hidden; text-overflow: ellipsis; }
 /* Add employee: 5 fields on the first row, so Billing sits next to
    Staffing instead of wrapping below it. */
 .form-grid.add-emp-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
@@ -73,14 +74,14 @@
       <tbody>
         {% for row in by_company[c.name] %}
         <tr data-active="{{ 'true' if row.person.get('active', True) else 'false' }}">
-          <td><a href="{{ url_for('.employee_detail', person=row.person.employee_id or row.person.name) }}">{{ row.person.name }}</a>{% if row.rate is none %} <span class="badge">No rate</span>{% endif %}{% if not row.person.get('active', True) %} <span class="badge">Inactive</span>{% endif %}</td>
+          <td title="{{ row.person.name }}"><a href="{{ url_for('.employee_detail', person=row.person.employee_id or row.person.name) }}">{{ row.person.name }}</a>{% if row.rate is none %} <span class="badge">No rate</span>{% endif %}{% if not row.person.get('active', True) %} <span class="badge">Inactive</span>{% endif %}</td>
           <td>{{ row.person.employee_id or '—' }}</td>
           <td class="num">{{ row.rate.staffing if row.rate and row.rate.staffing is not none else '—' }}</td>
           <td class="num">{{ row.rate.billing if row.rate and row.rate.billing is not none else '—' }}</td>
           <td class="num">{{ row.entries }}</td>
           <td class="num">{{ fmt_hours(row.hours) }}</td>
           <td>
-            <form method="post" action="{{ url_for('.employee_status', person=row.person.employee_id or row.person.name) }}" class="inline-form">
+            <form data-ajax data-toggle-active method="post" action="{{ url_for('.employee_status', person=row.person.employee_id or row.person.name) }}" class="inline-form">
               <input type="hidden" name="active" value="{{ '0' if row.person.get('active', True) else '1' }}">
               <button class="btn small{{ '' if row.person.get('active', True) else ' secondary' }}" type="submit" title="{{ 'Click to set Inactive' if row.person.get('active', True) else 'Click to set Active' }}">{{ 'Active' if row.person.get('active', True) else 'Inactive' }}</button>
             </form>
