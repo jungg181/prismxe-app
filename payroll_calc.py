@@ -17,6 +17,7 @@ Rules (from the KB Link / Hanseong payroll sheets, verified 2026-11-05):
   here as arguments — never hardcoded in more than one place.
 """
 
+import re
 from datetime import date, timedelta
 
 DEFAULT_OT_THRESHOLD = 40.0
@@ -54,6 +55,55 @@ def _is_night_shift(shift):
         if "pm" in start and "am" in end:
             return True
     return False
+
+NIGHT_PREMIUM = 4.0
+
+
+def _clock_minutes(value):
+    """'19:02' / '7:02 PM' / '7PM' / '19' -> minutes after midnight,
+    else None."""
+    s = str(value or "").strip().upper()
+    if not s:
+        return None
+    m = re.match(r"^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?$", s)
+    if not m:
+        return None
+    h = int(m.group(1)); mi = int(m.group(2) or 0); ap = m.group(3)
+    if ap == "PM" and h != 12:
+        h += 12
+    if ap == "AM" and h == 12:
+        h = 0
+    if h > 23 or mi > 59:
+        return None
+    return h * 60 + mi
+
+
+def _entry_is_night(entry, rate):
+    """Night (7PM-7AM) determination for ONE entry/day: from the
+    actual clock-in time when present (>=19:00 or <07:00 = night),
+    else fall back to the rate row's shift text."""
+    mins = _clock_minutes((entry or {}).get("clock_in"))
+    if mins is not None:
+        return mins >= 19 * 60 or mins < 7 * 60
+    return _is_night_shift((rate or {}).get("shift"))
+
+
+def _night_billing(rate, billing):
+    """Night billing rate, or None when no night premium applies.
+    billing_night when set; otherwise base + $4 for workers on a
+    7AM-7PM / 7PM-7AM rotation (shift text says so). Flat-rate
+    companies (COA, FireWatcher: no billing_night, no rotation
+    shift) keep the day rate at night, as before."""
+    if billing is None:
+        return None
+    bn = (rate or {}).get("billing_night")
+    if bn is not None:
+        return float(bn)
+    shift = ((rate or {}).get("shift") or "").strip().lower()
+    if "night" in shift or "7pm" in shift.replace(" ", "") \
+            or "7am" in shift.replace(" ", ""):
+        return float(billing) + NIGHT_PREMIUM
+    return None
 
 
 def _hours(value):
@@ -179,11 +229,14 @@ def compute_payroll(entries, rates, company, start, end,
         (YYYY-MM-DD), payroll_hours (float). Extra keys are ignored.
     rates: iterable of dicts with keys name, company, staffing, billing.
         staffing/billing may be None (blank in the source sheet).
-        A rate row may also carry billing_night: the client charge
-        for night-shift workers. When the row's shift is a night
-        shift and billing_night is set, the night rate is used for
-        billing (staffing pay is unchanged); otherwise the day
-        billing rate applies.
+        Night billing is per DAY worked: an entry whose clock-in is
+        7PM-7AM (>=19:00 or <07:00) bills at billing_night when set,
+        else base billing + $4 for 7AM-7PM/7PM-7AM rotation workers.
+        Entries without a clock-in fall back to the rate row's shift
+        text. Staffing pay never changes with shift. Rows carry
+        billing (day rate), billing_night (effective night rate or
+        None), reg/ot day/night hour splits and days_detail so
+        invoice lines and recap totals are exact for mixed weeks.
     company: company display name, e.g. "KB Link" or "Hanseong".
     start, end: date objects (inclusive) or YYYY-MM-DD strings.
 
@@ -231,6 +284,7 @@ def compute_payroll(entries, rates, company, start, end,
     weekly = {}   # employee -> {monday_iso: hours} (in-period only)
     per_day = {}  # employee -> {date_iso: hours} (in-period only)
     per_day_all = {}  # employee -> {date_iso: hours} (all dates)
+    entries_all = {}  # employee -> {date_iso: [(clock_mins, hours, night)]}
     employees = []
     for e in entries or []:
         if (e.get("company") or "").strip() != company:
@@ -246,7 +300,12 @@ def compute_payroll(entries, rates, company, start, end,
         diso = d.isoformat()
         if name not in per_day_all:
             per_day_all[name] = {}
+            entries_all[name] = {}
         per_day_all[name][diso] = per_day_all[name].get(diso, 0.0) + h
+        rate_row = rate_by_key.get((name, company))
+        entries_all[name].setdefault(diso, []).append(
+            (_clock_minutes(e.get("clock_in")), h,
+             _entry_is_night(e, rate_row)))
         if diso not in day_set:
             continue
         if name not in weekly:
@@ -265,28 +324,51 @@ def compute_payroll(entries, rates, company, start, end,
         # OT lands on the later days of the week, so the per-day reg/OT
         # adds up exactly to the totals.
         days_ot = {}
+        days_detail = {}
         reg = 0.0
         ot = 0.0
+        split = {"reg_day": 0.0, "reg_night": 0.0,
+                 "ot_day": 0.0, "ot_night": 0.0}
         for monday_iso in weekly[name]:
             monday = date.fromisoformat(monday_iso)
             running = 0.0
             for i in range(7):
                 d = monday + timedelta(days=i)
                 diso = d.isoformat()
-                h = per_day_all[name].get(diso, 0.0)
-                if h <= 0:
+                day_entries = sorted(
+                    entries_all[name].get(diso, []),
+                    key=lambda t: (t[0] is None, t[0] or 0))
+                if not day_entries:
                     continue
-                # Round the regular part first so reg + OT equals the
-                # day's hours exactly (no rounding drift across days).
-                reg_part = round(max(0.0, min(h, ot_threshold - running)), 2)
-                ot_part = round(h - reg_part, 2)
-                running += h
-                if diso in day_set:
-                    days_ot[diso] = ot_part
-                    reg += reg_part
-                    ot += ot_part
+                detail = {"reg_day": 0.0, "reg_night": 0.0,
+                          "ot_day": 0.0, "ot_night": 0.0}
+                day_ot = 0.0
+                for _mins, h, is_night in day_entries:
+                    if h <= 0:
+                        continue
+                    # Round the regular part first so reg + OT equals
+                    # the entry's hours exactly (no rounding drift).
+                    reg_part = round(
+                        max(0.0, min(h, ot_threshold - running)), 2)
+                    ot_part = round(h - reg_part, 2)
+                    running += h
+                    if diso in day_set:
+                        detail["reg_night" if is_night
+                               else "reg_day"] += reg_part
+                        detail["ot_night" if is_night
+                               else "ot_day"] += ot_part
+                        day_ot += ot_part
+                        reg += reg_part
+                        ot += ot_part
+                if diso in day_set and day_entries:
+                    days_ot[diso] = round(day_ot, 2)
+                    days_detail[diso] = {
+                        k: round(v, 2) for k, v in detail.items()}
+                    for k in split:
+                        split[k] += detail[k]
         reg = round(reg, 2)
         ot = round(ot, 2)
+        split = {k: round(v, 2) for k, v in split.items()}
         rate = rate_by_key.get((name, company))
         staffing = rate.get("staffing") if rate else None
         billing = rate.get("billing") if rate else None
@@ -297,18 +379,21 @@ def compute_payroll(entries, rates, company, start, end,
         # ride on the rate row, so they are blank until entered.
         shift = (rate.get("shift") or "").strip() if rate else ""
         position = (rate.get("position") or "").strip() if rate else ""
-        # Night shift: the night billing rate applies when one is set.
-        # A rate row with no night billing falls back to the day rate,
-        # so other companies are unaffected. Staffing pay never changes.
-        billing_night = rate.get("billing_night") if rate else None
-        if billing_night is not None and _is_night_shift(shift):
-            billing = float(billing_night)
+        # Effective night billing rate (per-day application below).
+        # billing stays the DAY rate; night days bill billing_night.
+        billing_night = _night_billing(rate, billing)
         if staffing is None or billing is None:
             # No usable rate row: pay/billing stay blank, never $0.
             rows.append({
                 "employee": name, "reg_hours": reg, "ot_hours": ot,
                 "total_hours": round(reg + ot, 2),
                 "staffing": staffing, "billing": billing,
+                "billing_night": billing_night,
+                "reg_day_hours": split["reg_day"],
+                "reg_night_hours": split["reg_night"],
+                "ot_day_hours": split["ot_day"],
+                "ot_night_hours": split["ot_night"],
+                "days_detail": days_detail,
                 "shift": shift, "position": position,
                 "gross_pay": None, "billing_gross": None,
                 "no_rate": True,
@@ -319,11 +404,29 @@ def compute_payroll(entries, rates, company, start, end,
             })
             continue
         gross = _money(reg * staffing + ot * staffing * ot_multiplier)
-        bill = _money(reg * billing + ot * billing * ot_multiplier)
+        night_rate = billing_night if billing_night is not None \
+            else billing
+        bill = _money(
+            split["reg_day"] * billing
+            + split["reg_night"] * night_rate
+            + (split["ot_day"] * billing
+               + split["ot_night"] * night_rate) * ot_multiplier)
+        for detail in days_detail.values():
+            detail["billing"] = _money(
+                detail["reg_day"] * billing
+                + detail["reg_night"] * night_rate
+                + (detail["ot_day"] * billing
+                   + detail["ot_night"] * night_rate) * ot_multiplier)
         rows.append({
             "employee": name, "reg_hours": reg, "ot_hours": ot,
             "total_hours": round(reg + ot, 2),
             "staffing": staffing, "billing": billing,
+            "billing_night": billing_night,
+            "reg_day_hours": split["reg_day"],
+            "reg_night_hours": split["reg_night"],
+            "ot_day_hours": split["ot_day"],
+            "ot_night_hours": split["ot_night"],
+            "days_detail": days_detail,
             "shift": shift, "position": position,
             "gross_pay": gross, "billing_gross": bill,
             "no_rate": False,
@@ -433,6 +536,10 @@ def compute_jobsite_pnl(entries, rates, jobsite_id,
             billing = rate.get("billing") if rate else None
             staffing = float(staffing) if staffing is not None else None
             billing = float(billing) if billing is not None else None
+            if billing is not None and _entry_is_night(e, rate):
+                bn = _night_billing(rate, billing)
+                if bn is not None:
+                    billing = bn
             if staffing is None or billing is None:
                 no_rate.add(name)
                 lines.append({
@@ -502,18 +609,41 @@ def invoice_lines(rows, expenses=None, ot_multiplier=DEFAULT_OT_MULTIPLIER):
                                if r.get("company") else ""))
             continue
         billing = float(r["billing"])
-        lines.append({
-            "employee": r["employee"], "company": r.get("company") or "",
-            "type": "Regular",
-            "qty": r["reg_hours"], "unit": _money(billing),
-            "total": _money(r["reg_hours"] * billing),
-        })
-        lines.append({
-            "employee": r["employee"], "company": r.get("company") or "",
-            "type": "Overtime",
-            "qty": r["ot_hours"], "unit": _money(billing * ot_multiplier),
-            "total": _money(r["ot_hours"] * billing * ot_multiplier),
-        })
+        bn = r.get("billing_night")
+        night_rate = float(bn) if bn is not None else billing
+        if night_rate == billing:
+            # No premium: one Regular + one Overtime line, as before.
+            r = dict(r, reg_day_hours=r["reg_hours"], reg_night_hours=0.0,
+                     ot_day_hours=r["ot_hours"], ot_night_hours=0.0)
+        # Day/night splits from compute_payroll; older rows without
+        # them bill everything at the day rate, as before.
+        parts = [
+            ("Regular", r.get("reg_day_hours", r["reg_hours"]), billing),
+            ("Regular (Night)", r.get("reg_night_hours", 0.0),
+             night_rate),
+            ("Overtime", r.get("ot_day_hours", r["ot_hours"]),
+             billing * ot_multiplier),
+            ("Overtime (Night)", r.get("ot_night_hours", 0.0),
+             night_rate * ot_multiplier),
+        ]
+        has_night = (parts[1][1] or 0) > 0 or (parts[3][1] or 0) > 0
+        for label, qty, unit in parts:
+            qty = qty or 0.0
+            # Night lines only when night hours exist; the plain
+            # Regular/Overtime lines always show (zero OT included,
+            # like the sheets) unless all hours were night.
+            if "Night" in label and not qty:
+                continue
+            if label in ("Regular", "Overtime") and not qty \
+                    and has_night and night_rate != billing:
+                continue
+            lines.append({
+                "employee": r["employee"],
+                "company": r.get("company") or "",
+                "type": label,
+                "qty": qty, "unit": _money(unit),
+                "total": _money(qty * unit),
+            })
     labour_total = _money(sum(line["total"] for line in lines))
     expense_rows = []
     for ex in expenses or []:
