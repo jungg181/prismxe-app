@@ -237,7 +237,6 @@
     #emp-table tr.paid-date-row > th.billing-toggle-cell{text-align:center;padding-left:0;padding-right:0}
     #emp-table tr.paid-date-row > th.paid-date-th{padding-left:2px;padding-right:2px}
     #emp-table .paid-date-cell{display:flex;flex-direction:column;align-items:center;gap:2px;white-space:nowrap}
-    #emp-table .paid-date-cell label{color:var(--text-muted);font-size:.8rem;font-weight:600}
     #paid-date-picker{width:121px;min-height:32px;box-sizing:border-box;padding:4px 2px;font-size:.85rem;text-align:center}
   </style>
   <div class="table-scroll">
@@ -246,7 +245,7 @@
       <thead><tr class="paid-date-row">
         <th></th><th></th><th></th><th></th>
         <th class="billing-col billing-toggle-cell" colspan="2"><button class="btn secondary small" type="button" id="billing-toggle" onclick="toggleBilling()" title="Billing Rate / Billing Gross are masked by default">Show Billing</button></th>
-        <th class="paid-date-th"><span class="paid-date-cell"><label for="paid-date-picker">Paid date</label><input type="date" id="paid-date-picker" value="{{ paid_today }}" title="Date the money was given — recorded on every Paid mark"></span></th><th></th>
+        <th class="paid-date-th"><span class="paid-date-cell"><input type="date" id="paid-date-picker" value="{{ paid_today }}" aria-label="Paid date" title="Paid date — date the money was given, recorded on every Paid mark"></span></th><th></th>
       </tr><tr>
         <th>Employee</th><th>Hours</th>
         <th class="num">Staffing Rate</th><th class="num">Gross Pay</th>
