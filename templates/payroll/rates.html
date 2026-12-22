@@ -75,6 +75,7 @@
     <div class="rate-row">
       <div class="rate-grid">
         <div><label>From</label><input name="effective_from_{{ r.id }}" form="save-all-{{ group_idx }}" type="date" value="{{ r.effective_from or '' }}" aria-label="Effective from for {{ r.name }}"></div>
+        <div><label>Start date (import from)</label><input name="start_date_{{ r.id }}" form="save-all-{{ group_idx }}" type="date" value="{{ r.start_date or '' }}" aria-label="Start date for {{ r.name }}" title="Hours before this date are never imported"></div>
         <div><label>Shift</label><input name="shift_{{ r.id }}" form="save-all-{{ group_idx }}" type="text" list="shift-list" value="{{ r.shift or '' }}" aria-label="Shift for {{ r.name }}"></div>
         <div><label>Position</label><input name="position_{{ r.id }}" form="save-all-{{ group_idx }}" type="text" list="position-list" value="{{ r.position or '' }}" aria-label="Position for {{ r.name }}"></div>
         <div><label>Payroll Company</label><select name="payroll_company_{{ r.id }}" form="save-all-{{ group_idx }}" aria-label="Payroll Company for {{ r.name }}"><option value="">Default routing</option>{% for c in companies %}<option value="{{ c.name }}"{% if r.payroll_company == c.name %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></div>
