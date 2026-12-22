@@ -32,24 +32,26 @@
 
 <div class="card">
   <h2 style="margin-top:0">Companies &amp; rates</h2>
-  <p class="small muted">One rate per company — a worker can belong to several companies, each with its own staffing and billing rate, shift and position. Night Billing applies per day worked 7PM–7AM (by clock-in time); blank = day Billing + $4 for rotation workers.</p>
+  <p class="small muted">A worker can belong to several companies, each with its own rate. <strong>From</strong> = rate applies from that date (blank = from the start); add a new row on the Rates page for a raise. Night Billing applies per day worked 7PM–7AM (by clock-in time); blank = day Billing + $4 for rotation workers.</p>
   {% if rates %}
   <div class="table-scroll">
     <table style="table-layout:fixed">
-      <colgroup><col><col style="width:120px"><col style="width:80px"><col style="width:170px"><col style="width:110px"><col style="width:110px"><col style="width:110px"><col style="width:150px"></colgroup>
-      <thead><tr><th>Company</th><th>Shift</th><th>Position</th><th>Payroll Company</th><th class="num">Staffing ($/h)</th><th class="num">Billing Day ($/h)</th><th class="num">Billing Night ($/h)</th><th></th></tr></thead>
+      <colgroup><col><col style="width:150px"><col style="width:120px"><col style="width:110px"><col style="width:170px"><col style="width:110px"><col style="width:110px"><col style="width:110px"><col style="width:150px"></colgroup>
+      <thead><tr><th>Company</th><th>From</th><th>Shift</th><th>Position</th><th>Payroll Company</th><th class="num">Staffing ($/h)</th><th class="num">Billing Day ($/h)</th><th class="num">Billing Night ($/h)</th><th></th></tr></thead>
       <tbody>
         {% for r in rates %}
         <tr>
           <td><a href="{{ url_for('.company_payroll', company=companies | selectattr('name', 'equalto', r.company) | map(attribute='slug') | first) }}">{{ r.company }}</a></td>
+          <td><input type="date" name="effective_from" style="width:140px" value="{{ r.effective_from or '' }}" form="rate-{{ loop.index }}"></td>
           <td>
             <form method="post" action="{{ url_for('.employee_detail_post', person=person.employee_id or person.name) }}" id="rate-{{ loop.index }}">
               <input type="hidden" name="action" value="save_rate">
+              <input type="hidden" name="rate_id" value="{{ r.id }}">
               <input type="hidden" name="to_company" value="{{ companies | selectattr('name', 'equalto', r.company) | map(attribute='slug') | first }}">
               <input type="text" name="shift" list="shift-list" style="width:110px" value="{{ r.shift or '' }}">
             </form>
           </td>
-          <td><input type="text" name="position" list="position-list" style="width:70px" value="{{ r.position or '' }}" form="rate-{{ loop.index }}"></td>
+          <td><input type="text" name="position" list="position-list" style="width:100px" value="{{ r.position or '' }}" form="rate-{{ loop.index }}"></td>
           <td><select name="payroll_company" form="rate-{{ loop.index }}" aria-label="Payroll Company" style="width:160px"><option value="">Default routing</option>{% for c in companies %}<option value="{{ c.name }}"{% if r.payroll_company == c.name %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></td>
           <td class="num"><input type="number" name="staffing" step="0.01" min="0" style="width:110px" value="{{ r.staffing if r.staffing is not none else '' }}" form="rate-{{ loop.index }}"></td>
           <td class="num"><input type="number" name="billing" step="0.01" min="0" style="width:110px" value="{{ r.billing if r.billing is not none else '' }}" form="rate-{{ loop.index }}"></td>
