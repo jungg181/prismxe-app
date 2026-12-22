@@ -15,24 +15,26 @@
 <p class="sub">{{ start }} → {{ end }} · Overtime: hours over 40 in a Mon–Sun week at 1.5×{% if combine_cos %} · Combined with {{ combine_cos|map(attribute='name')|join(', ') }}{% endif %}</p>
 
 <div class="card">
-  <form method="get" action="{{ url_for('.company_payroll', company=company.slug) }}">
-    <div class="form-grid">
-      <div><label for="from">From</label><input type="date" id="from" name="from" value="{{ start }}" required></div>
-      <div><label for="to">To</label><input type="date" id="to" name="to" value="{{ end }}" required></div>
-    </div>
-    <div style="margin-top:12px;display:flex;align-items:center;gap:20px;flex-wrap:wrap">
-      <span class="muted small" style="flex:none">Combine with</span>
+  <form method="get" action="{{ url_for('.company_payroll', company=company.slug) }}" class="top-form">
+    <section class="tf-sec">
+      <p class="tf-title">Period</p>
+      <div class="tf-period">
+        <div><label for="from">From</label><input type="date" id="from" name="from" value="{{ start }}" required></div>
+        <div><label for="to">To</label><input type="date" id="to" name="to" value="{{ end }}" required></div>
+      </div>
+    </section>
+    <section class="tf-sec">
+      <p class="tf-title">Combine with</p>
+      <div class="tf-checks">
       {% for c in companies %}{% if c.slug != company.slug %}
-      <label style="display:inline-flex;align-items:center;gap:6px;font-size:14px;white-space:nowrap"><input type="checkbox" name="combine" value="{{ c.slug }}"{% if c.slug in combine_slugs %} checked{% endif %} class="combine-box" onchange="syncCombineAll()" style="width:auto;height:18px;margin:0;flex:none"> {{ c.name }}</label>
+      <label><input type="checkbox" name="combine" value="{{ c.slug }}"{% if c.slug in combine_slugs %} checked{% endif %} class="combine-box" onchange="syncCombineAll()" style="width:auto;height:18px;margin:0;flex:none"> {{ c.name }}</label>
       {% endif %}{% endfor %}
-      <label style="display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600;white-space:nowrap"><input type="checkbox" id="combine-all" onchange="toggleCombineAll(this)" style="width:auto;height:18px;margin:0;flex:none"> Select All</label>
-    </div>
-    <script>
-    function syncCombineAll(){var b=document.querySelectorAll('.combine-box'),a=document.getElementById('combine-all');if(!a||!b.length)return;var n=0;b.forEach(function(x){if(x.checked)n++});a.checked=(n===b.length);a.indeterminate=(n>0&&n<b.length);}
-    function toggleCombineAll(a){document.querySelectorAll('.combine-box').forEach(function(x){x.checked=a.checked});a.indeterminate=false;}
-    syncCombineAll();
-    </script>
-    <div class="btn-row" style="margin-top:12px">
+      <label style="font-weight:600"><input type="checkbox" id="combine-all" onchange="toggleCombineAll(this)" style="width:auto;height:18px;margin:0;flex:none"> Select All</label>
+      </div>
+    </section>
+    <section class="tf-sec tf-actions-sec">
+      <p class="tf-title">Actions</p>
+      <div class="tf-actions">
       <button class="btn" type="submit">Show Payroll</button>
       <a class="btn secondary" href="{{ url_for('.entries', company=company.slug, **{'from': start, 'to': end}) }}">Time Entries</a>
       <a class="btn secondary" href="{{ url_for('.import_app', company=company.slug, **{'from': start, 'to': end}) }}">Import from App</a>
@@ -40,14 +42,16 @@
       <a class="btn secondary" href="{{ url_for('.invoices_list', company=company.slug) }}">Invoices</a>
       <a class="btn secondary" href="{{ url_for('.export_csv', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}">Export CSV</a>
       <a class="btn secondary" href="{{ url_for('.export_xlsx', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}">Export XLSX</a>
-    </div>
+      <button class="btn secondary" type="submit" formmethod="post" formaction="{{ url_for('.request_job_names_sync', company=company.slug, **{'from': start, 'to': end}) }}" title="Sync the tracker projects into the Payroll-Link picker now">Timecard Sync</button>
+      </div>
+      {% if request.args.get('sync') == 'requested' %}<p style="margin:10px 0 0"><span class="badge ok">Sync requested</span> <span class="small muted">refresh in a moment for the new projects</span></p>{% endif %}
+    </section>
   </form>
-  <div class="btn-row" style="margin-top:12px">
-    <form method="post" action="{{ url_for('.request_job_names_sync', company=company.slug, **{'from': start, 'to': end}) }}" style="display:inline">
-      <button class="btn secondary" type="submit" title="Sync the tracker projects into the Payroll-Link picker now">Timecard Sync</button>
-    </form>
-    {% if request.args.get('sync') == 'requested' %}<span class="badge ok">Sync requested</span><span class="small muted">refresh in a moment for the new projects</span>{% endif %}
-  </div>
+  <script>
+  function syncCombineAll(){var b=document.querySelectorAll('.combine-box'),a=document.getElementById('combine-all');if(!a||!b.length)return;var n=0;b.forEach(function(x){if(x.checked)n++});a.checked=(n===b.length);a.indeterminate=(n>0&&n<b.length);}
+  function toggleCombineAll(a){document.querySelectorAll('.combine-box').forEach(function(x){x.checked=a.checked});a.indeterminate=false;}
+  syncCombineAll();
+  </script>
 </div>
 
 {% if result.rows %}
