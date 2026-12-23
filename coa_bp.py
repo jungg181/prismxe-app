@@ -38,7 +38,8 @@ BASE_URL = os.environ.get('BASE_URL', 'https://app.prismxe.com')
 SHEETS_URL = os.environ.get('CM_SHEETS_URL', '')
 COA_DRIVE_FOLDER_ID = '1b5hO9wUMl1GO4UBhRd6YUdptGdSRC0r7'
 
-COLLECTIONS = ['sites', 'workers', 'timecards', 'confirmations', 'messages']
+COLLECTIONS = ['sites', 'workers', 'timecards', 'confirmations', 'messages',
+               'chat_rooms']
 
 # Google sign-in (Google Identity Services). The OAuth Web client ID is set
 # in the server env; with no client ID the Google button is simply hidden
@@ -48,6 +49,14 @@ GOOGLE_CLIENT_ID = (os.environ.get('COA_GOOGLE_CLIENT_ID')
 # Admin chat is gated by the same password as the portal (PORTAL_PASSWORD).
 PORTAL_PASSWORD = os.environ.get('PORTAL_PASSWORD', '')
 CHAT_MAX_LEN = 1000
+# Chat attachments (images + videos). Files live next to the DB on the
+# server and are served only to the admin or a member of the conversation.
+CHAT_UPLOAD_DIR = os.environ.get(
+    'COA_CHAT_UPLOAD_DIR', os.path.join(BASE_DIR, 'chat_uploads'))
+CHAT_IMAGE_EXTS = {'jpg', 'jpeg', 'png', 'gif', 'webp'}
+CHAT_VIDEO_EXTS = {'mp4', 'webm', 'mov'}
+CHAT_IMAGE_MAX = 10 * 1024 * 1024    # 10 MB
+CHAT_VIDEO_MAX = 50 * 1024 * 1024    # 50 MB
 MAX_DEVICE_TOKENS = 5
 
 POSITION_LIST = ['Carpenter', 'Spotter', 'Accounting', 'Maintenance',
@@ -439,14 +448,48 @@ def _next_seq():
     return max((m.get('seq') or 0 for m in DB['messages']), default=0) + 1
 
 
-def _add_message(worker_id, sender, text):
+def _save_attachment(file_storage):
+    """Validate + store an uploaded chat image/video. Returns
+    (attachment_dict, None) or (None, error)."""
+    name = (getattr(file_storage, 'filename', '') or '').strip()
+    if not name:
+        return None, 'Choose a photo or video.'
+    ext = name.rsplit('.', 1)[-1].lower() if '.' in name else ''
+    if ext in CHAT_IMAGE_EXTS:
+        kind, cap = 'image', CHAT_IMAGE_MAX
+    elif ext in CHAT_VIDEO_EXTS:
+        kind, cap = 'video', CHAT_VIDEO_MAX
+    else:
+        return None, 'Only photos (JPG, PNG, GIF, WebP) and videos (MP4, WebM, MOV) can be sent.'
+    data = file_storage.read(cap + 1)
+    if len(data) > cap:
+        return None, ('That %s is too large (max %d MB).'
+                      % (kind, cap // (1024 * 1024)))
+    if not data:
+        return None, 'That file is empty.'
+    os.makedirs(CHAT_UPLOAD_DIR, exist_ok=True)
+    stored = '%s.%s' % (uuid.uuid4().hex, ext)
+    with open(os.path.join(CHAT_UPLOAD_DIR, stored), 'wb') as f:
+        f.write(data)
+    return {'kind': kind, 'filename': stored,
+            'original': name[:120], 'size': len(data)}, None
+
+
+def _add_message(worker_id, sender, text, room_id=None, sender_worker=None,
+                 attachment=None):
     text = (text or '').strip()[:CHAT_MAX_LEN]
-    if not text:
+    if not text and not attachment:
         return None
     m = {'id': new_id(), 'seq': _next_seq(), 'worker_id': worker_id,
-         'sender': sender, 'text': text, 'at': now_iso(),
+         'room_id': room_id, 'sender': sender, 'text': text,
+         'at': now_iso(),
          'read_by_admin': sender == 'admin',
          'read_by_worker': sender == 'worker'}
+    if sender_worker is not None:
+        m['sender_worker_id'] = sender_worker.get('id')
+        m['sender_name'] = sender_worker.get('name') or ''
+    if attachment:
+        m['attachment'] = attachment
     DB['messages'].append(m)
     save_db()
     return m
@@ -454,17 +497,62 @@ def _add_message(worker_id, sender, text):
 
 def _thread(worker_id, after=0):
     return [m for m in DB['messages']
-            if m.get('worker_id') == worker_id and (m.get('seq') or 0) > after]
+            if not m.get('room_id')
+            and m.get('worker_id') == worker_id and (m.get('seq') or 0) > after]
+
+
+def _room_messages(room_id, after=0):
+    return [m for m in DB['messages']
+            if m.get('room_id') == room_id and (m.get('seq') or 0) > after]
 
 
 def _msg_json(m):
-    return {'seq': m['seq'], 'sender': m['sender'], 'text': m['text'],
-            'at': m['at'], 'time': fmt_dt(m['at'])}
+    att = m.get('attachment')
+    return {'seq': m['seq'], 'sender': m['sender'], 'text': m.get('text', ''),
+            'at': m['at'], 'time': fmt_dt(m['at']),
+            'sender_name': m.get('sender_name') or '',
+            'sender_worker_id': m.get('sender_worker_id') or '',
+            'attachment': ({'kind': att.get('kind'),
+                            'url': url_for('coa.chat_file',
+                                           filename=att.get('filename')),
+                            'original': att.get('original') or ''}
+                           if att else None)}
 
 
 def _admin_unread_total():
     return sum(1 for m in DB['messages']
                if m.get('sender') == 'worker' and not m.get('read_by_admin'))
+
+
+def _room(room_id):
+    return find('chat_rooms', room_id)
+
+
+def _room_member(room, worker_id):
+    return bool(room) and worker_id in (room.get('member_ids') or [])
+
+
+def _room_unread(room, worker_id):
+    seen = (room.get('read_seq') or {}).get(worker_id, 0)
+    return sum(1 for m in DB['messages']
+               if m.get('room_id') == room['id']
+               and (m.get('seq') or 0) > seen
+               and m.get('sender_worker_id') != worker_id)
+
+
+def _room_json(room, worker_id=None):
+    msgs = _room_messages(room['id'])
+    last = msgs[-1] if msgs else None
+    return {'id': room['id'], 'name': room.get('name') or 'Chat room',
+            'member_ids': room.get('member_ids') or [],
+            'members': [{'id': wid, 'name': worker_name(wid)}
+                        for wid in (room.get('member_ids') or [])],
+            'last_text': (last.get('text') or
+                          ('Photo' if (last.get('attachment') or {}).get('kind') == 'image'
+                           else 'Video' if last and last.get('attachment') else ''))
+                         if last else '',
+            'last_time': fmt_dt(last['at']) if last else '',
+            'unread': _room_unread(room, worker_id) if worker_id else 0}
 
 
 def _admin_authed():
@@ -520,8 +608,16 @@ def api_chat():
         return jsonify({'ok': False, 'error': 'verify',
                         'message': 'Verify your registration to use chat.'}), 401
     if request.method == 'POST':
-        d = request.get_json(force=True, silent=True) or {}
-        m = _add_message(w['id'], 'worker', d.get('text'))
+        att, err = None, None
+        if request.files.get('file'):
+            att, err = _save_attachment(request.files['file'])
+            if err:
+                return jsonify({'ok': False, 'error': err}), 400
+            text = request.form.get('text')
+        else:
+            d = request.get_json(force=True, silent=True) or {}
+            text = d.get('text')
+        m = _add_message(w['id'], 'worker', text, attachment=att)
         if not m:
             return jsonify({'ok': False, 'error': 'Type a message.'}), 400
         return jsonify({'ok': True, 'message': _msg_json(m)})
@@ -546,9 +642,90 @@ def api_chat_unread():
     if not w:
         return jsonify({'ok': False, 'unread': 0}), 401
     n = sum(1 for m in DB['messages']
-            if m.get('worker_id') == w['id'] and m.get('sender') == 'admin'
-            and not m.get('read_by_worker'))
+            if not m.get('room_id') and m.get('worker_id') == w['id']
+            and m.get('sender') == 'admin' and not m.get('read_by_worker'))
+    n += sum(_room_unread(r, w['id']) for r in DB['chat_rooms']
+             if _room_member(r, w['id']))
     return jsonify({'ok': True, 'unread': n})
+
+
+@bp.route('/api/chat/rooms')
+def api_chat_rooms():
+    """Rooms this worker belongs to."""
+    w = _worker_from_token()
+    if not w:
+        return jsonify({'ok': False, 'error': 'verify'}), 401
+    rooms = [_room_json(r, w['id']) for r in DB['chat_rooms']
+             if _room_member(r, w['id'])]
+    return jsonify({'ok': True, 'rooms': rooms})
+
+
+@bp.route('/api/chat/rooms/<rid>', methods=['GET', 'POST'])
+def api_chat_room(rid):
+    """Worker side of a chat room. Members only — a removed member gets
+    403 immediately. GET ?after=<seq>; POST text and/or file."""
+    w = _worker_from_token()
+    if not w:
+        return jsonify({'ok': False, 'error': 'verify'}), 401
+    room = _room(rid)
+    if not room:
+        return jsonify({'ok': False, 'error': 'Room not found.'}), 404
+    if not _room_member(room, w['id']):
+        return jsonify({'ok': False,
+                        'error': 'You are not a member of this room.'}), 403
+    if request.method == 'POST':
+        att, err = None, None
+        if request.files.get('file'):
+            att, err = _save_attachment(request.files['file'])
+            if err:
+                return jsonify({'ok': False, 'error': err}), 400
+            text = request.form.get('text')
+        else:
+            d = request.get_json(force=True, silent=True) or {}
+            text = d.get('text')
+        m = _add_message(None, 'worker', text, room_id=rid,
+                         sender_worker=w, attachment=att)
+        if not m:
+            return jsonify({'ok': False, 'error': 'Type a message.'}), 400
+        room.setdefault('read_seq', {})[w['id']] = m['seq']
+        save_db()
+        return jsonify({'ok': True, 'message': _msg_json(m)})
+    try:
+        after = int(request.args.get('after', 0))
+    except (TypeError, ValueError):
+        after = 0
+    rows = _room_messages(rid, after)
+    if rows:
+        room.setdefault('read_seq', {})[w['id']] = rows[-1]['seq']
+        save_db()
+    return jsonify({'ok': True, 'room': _room_json(room, w['id']),
+                    'messages': [_msg_json(m) for m in rows]})
+
+
+@bp.route('/chat/file/<filename>')
+def chat_file(filename):
+    """Serve a chat attachment to the admin, the 1:1 worker, or a member
+    of the room it was posted in. Nobody else."""
+    if filename != os.path.basename(filename):
+        abort(404)
+    msg = next((m for m in DB['messages']
+                if (m.get('attachment') or {}).get('filename') == filename),
+               None)
+    if not msg:
+        abort(404)
+    if not _admin_authed():
+        w = _worker_from_token()
+        if not w:
+            abort(403)
+        if msg.get('room_id'):
+            if not _room_member(_room(msg['room_id']), w['id']):
+                abort(403)
+        elif msg.get('worker_id') != w['id']:
+            abort(403)
+    path = os.path.join(CHAT_UPLOAD_DIR, filename)
+    if not os.path.isfile(path):
+        abort(404)
+    return send_file(path)
 
 
 @bp.route('/sw.js')
@@ -1782,6 +1959,8 @@ def chat_inbox():
         return gate
     threads = {}
     for m in DB['messages']:
+        if m.get('room_id') or not m.get('worker_id'):
+            continue
         t = threads.setdefault(m['worker_id'], {'last': None, 'unread': 0})
         if t['last'] is None or (m.get('seq') or 0) > (t['last'].get('seq') or 0):
             t['last'] = m
@@ -1800,7 +1979,120 @@ def chat_inbox():
                      'unread': t['unread']})
     rows.sort(key=lambda r: (r['unread'] == 0, -r['last_seq']))
     workers = sorted(DB['workers'], key=lambda w: (w.get('name') or '').lower())
-    return render_template('coa/chat_inbox.html', rows=rows, workers=workers)
+    rooms = [_room_json(r) for r in DB['chat_rooms']]
+    return render_template('coa/chat_inbox.html', rows=rows, workers=workers,
+                           rooms=rooms)
+
+
+@bp.route('/chat/rooms', methods=['POST'])
+def chat_room_create():
+    """Admin creates a room and picks its first members (several at once)."""
+    gate = _require_admin()
+    if gate:
+        return gate
+    name = (request.form.get('name') or '').strip()[:80] or 'Chat room'
+    member_ids = [wid for wid in request.form.getlist('member_ids')
+                  if find('workers', wid)]
+    room = {'id': new_id(), 'name': name, 'member_ids': member_ids,
+            'created_at': now_iso(), 'created_by': 'admin', 'read_seq': {}}
+    DB['chat_rooms'].append(room)
+    save_db()
+    return redirect(url_for('coa.chat_room', rid=room['id']))
+
+
+@bp.route('/chat/room/<rid>')
+def chat_room(rid):
+    gate = _require_admin()
+    if gate:
+        return gate
+    room = _room(rid)
+    if not room:
+        abort(404)
+    msgs = _room_messages(rid)
+    changed = False
+    for m in msgs:
+        if m['sender'] == 'worker' and not m.get('read_by_admin'):
+            m['read_by_admin'] = True
+            changed = True
+    if changed:
+        save_db()
+    workers = sorted(DB['workers'], key=lambda w: (w.get('name') or '').lower())
+    return render_template('coa/chat_room.html', room=_room_json(room),
+                           messages=[_msg_json(m) for m in msgs],
+                           workers=workers)
+
+
+@bp.route('/chat/room/<rid>/poll')
+def chat_room_poll(rid):
+    if not _admin_authed():
+        return jsonify({'ok': False}), 401
+    if not _room(rid):
+        abort(404)
+    try:
+        after = int(request.args.get('after', 0))
+    except (TypeError, ValueError):
+        after = 0
+    rows = _room_messages(rid, after)
+    changed = False
+    for m in rows:
+        if m['sender'] == 'worker' and not m.get('read_by_admin'):
+            m['read_by_admin'] = True
+            changed = True
+    if changed:
+        save_db()
+    return jsonify({'ok': True, 'messages': [_msg_json(m) for m in rows],
+                    'unread_total': _admin_unread_total()})
+
+
+@bp.route('/chat/room/<rid>/send', methods=['POST'])
+def chat_room_send(rid):
+    if not _admin_authed():
+        return jsonify({'ok': False, 'error': 'Password required.'}), 401
+    if not _room(rid):
+        abort(404)
+    att, err = None, None
+    if request.files.get('file'):
+        att, err = _save_attachment(request.files['file'])
+        if err:
+            return jsonify({'ok': False, 'error': err}), 400
+        text = request.form.get('text')
+    else:
+        d = request.get_json(force=True, silent=True) or {}
+        text = d.get('text')
+    m = _add_message(None, 'admin', text, room_id=rid, attachment=att)
+    if not m:
+        return jsonify({'ok': False, 'error': 'Type a message.'}), 400
+    return jsonify({'ok': True, 'message': _msg_json(m)})
+
+
+@bp.route('/chat/room/<rid>/members', methods=['POST'])
+def chat_room_add_member(rid):
+    """Admin adds one or several members at once."""
+    gate = _require_admin()
+    if gate:
+        return gate
+    room = _room(rid)
+    if not room:
+        abort(404)
+    for wid in request.form.getlist('member_ids'):
+        if find('workers', wid) and wid not in room['member_ids']:
+            room['member_ids'].append(wid)
+    save_db()
+    return redirect(url_for('coa.chat_room', rid=rid))
+
+
+@bp.route('/chat/room/<rid>/members/<wid>/remove', methods=['POST'])
+def chat_room_remove_member(rid, wid):
+    """Admin force-removes a member; access ends immediately."""
+    gate = _require_admin()
+    if gate:
+        return gate
+    room = _room(rid)
+    if not room:
+        abort(404)
+    room['member_ids'] = [x for x in room['member_ids'] if x != wid]
+    save_db()
+    return redirect(url_for('coa.chat_room', rid=rid))
 
 
 @bp.route('/chat/<wid>')
@@ -1855,8 +2147,16 @@ def chat_send(wid):
         return jsonify({'ok': False, 'error': 'Password required.'}), 401
     if not find('workers', wid):
         abort(404)
-    d = request.get_json(force=True, silent=True) or {}
-    m = _add_message(wid, 'admin', d.get('text'))
+    att, err = None, None
+    if request.files.get('file'):
+        att, err = _save_attachment(request.files['file'])
+        if err:
+            return jsonify({'ok': False, 'error': err}), 400
+        text = request.form.get('text')
+    else:
+        d = request.get_json(force=True, silent=True) or {}
+        text = d.get('text')
+    m = _add_message(wid, 'admin', text, attachment=att)
     if not m:
         return jsonify({'ok': False, 'error': 'Type a message.'}), 400
     return jsonify({'ok': True, 'message': _msg_json(m)})
