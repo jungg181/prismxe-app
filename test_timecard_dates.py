@@ -36,8 +36,9 @@ for label, mod, url in (("COA", cb, "/coa/timecards/t1/edit"),
     r = c.get(url)
     html = r.get_data(as_text=True)
     check(f"{label} edit page 200", r.status_code == 200, r.status_code)
-    check(f"{label} has clock-in date", 'name="clock_in_date"' in html and "Clock-in date" in html)
-    check(f"{label} has clock-out date", 'name="clock_out_date"' in html and "Clock-out date" in html)
+    check(f"{label} has clock-in date", 'name="clock_in_date"' in html and "<h2>Clock in</h2>" in html)
+    check(f"{label} has clock-out date", 'name="clock_out_date"' in html and "<h2>Clock out</h2>" in html)
+    check(f"{label} grouped layout", html.count('class="tc-group"') == 2 and 'class="tc-groups"' in html)
     check(f"{label} no single Date field", 'name="date"' not in html)
     # multi-day: in Dec 10 09:02, out Dec 14 21:16 = 108.23h - 1 meal = 107.23
     r = c.post(url, data={"worker_id": "w1", "site_id": "s1",
