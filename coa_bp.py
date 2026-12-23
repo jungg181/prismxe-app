@@ -1163,7 +1163,7 @@ def timecards():
                            clock_in_distance_km=clock_in_distance_km,
                            clock_out_distance_km=clock_out_distance_km,
                            fmt_coords=fmt_coords,
-                           worker_name=worker_name,
+                           worker_name=worker_name, out_day_note=_out_day_note,
                            workers=sorted(DB['workers'], key=lambda x: (x.get('name') or '').lower()))
 
 
@@ -1500,13 +1500,22 @@ def timecard_edit(tid):
 _HHMM = __import__('re').compile(r'^([01]?\d|2[0-3]):([0-5]\d)$')
 
 
-def _parse_shift(day, ci, co):
-    """(clock_in dt, clock_out dt or None, error). HH:MM Arizona times; a
-    clock-out at/before the clock-in is the next day; >20h is refused."""
+def _parse_shift(day, ci, co, out_day=None):
+    """(clock_in dt, clock_out dt or None, error). HH:MM Arizona times.
+    out_day is the clock-out date (defaults to the clock-in date); a
+    same-date clock-out at/before the clock-in is the next day (night
+    shift) and >20h is refused. An explicit later clock-out date is
+    taken as-is, so multi-day cards recalculate across dates."""
     try:
         base = datetime.strptime((day or '').strip(), '%Y-%m-%d')
     except ValueError:
-        return None, None, 'Enter a valid date.'
+        return None, None, 'Enter a valid clock-in date.'
+    out_base = base
+    if (out_day or '').strip():
+        try:
+            out_base = datetime.strptime(out_day.strip(), '%Y-%m-%d')
+        except ValueError:
+            return None, None, 'Enter a valid clock-out date.'
     ci, co = (ci or '').strip(), (co or '').strip()
     if not _HHMM.match(ci):
         return None, None, 'Enter the clock-in time (e.g. 07:00).'
@@ -1517,12 +1526,26 @@ def _parse_shift(day, ci, co):
     new_out = None
     if co:
         h2, m2 = map(int, co.split(':'))
-        new_out = base.replace(hour=h2, minute=m2)
-        if new_out <= new_in:
+        new_out = out_base.replace(hour=h2, minute=m2)
+        if out_base == base and new_out <= new_in:
             new_out += timedelta(days=1)
-        if new_out - new_in > timedelta(hours=20):
+        elif new_out <= new_in:
+            return None, None, 'Clock-out is before clock-in — check the dates.'
+        if out_base == base and new_out - new_in > timedelta(hours=20):
             return None, None, 'That shift would be over 20 hours — check the times.'
     return new_in, new_out, None
+
+
+def _out_day_note(clock_in, clock_out):
+    """'' same day, 'next day', or '+N days' for the list note."""
+    if not clock_in or not clock_out:
+        return ''
+    try:
+        d = (datetime.fromisoformat(clock_out).date()
+             - datetime.fromisoformat(clock_in).date()).days
+    except ValueError:
+        return ''
+    return '' if d <= 0 else ('next day' if d == 1 else f'+{d} days')
 
 
 @bp.route('/timecards/add-times', methods=['POST'])
@@ -1536,7 +1559,9 @@ def timecard_add_times():
     site_id = d.get('site_id') or w.get('site_id') or ''
     if not find('sites', site_id):
         return jsonify({'ok': False, 'error': 'Choose a jobsite.'}), 400
-    new_in, new_out, err = _parse_shift(d.get('date'), d.get('clock_in'), d.get('clock_out'))
+    new_in, new_out, err = _parse_shift(d.get('clock_in_date') or d.get('date'),
+                                        d.get('clock_in'), d.get('clock_out'),
+                                        d.get('clock_out_date'))
     if err:
         return jsonify({'ok': False, 'error': err}), 400
     if not new_out and open_timecard(w['id']):
@@ -1562,16 +1587,20 @@ def timecard_add_times():
 
 @bp.route('/timecards/<tid>/times', methods=['POST'])
 def timecard_times(tid):
-    """Quick inline fix from the Timecards list: date + clock in + clock
-    out (HH:MM, Arizona time). A clock-out at/before the clock-in is the
-    next day (night shift). Blank clock-out = still on shift. Hours are
-    recalculated; an approved card goes back to Clocked Out for re-approval.
-    Every change is kept in the card's 'edits' history."""
+    """Quick inline fix from the Timecards list: clock-in date + time and
+    clock-out date + time (HH:MM, Arizona time). A same-date clock-out
+    at/before the clock-in is the next day (night shift); a later
+    clock-out date recalculates across dates. Blank clock-out = still on
+    shift. Hours are recalculated; an approved card goes back to Clocked
+    Out for re-approval. Every change is kept in the card's 'edits'
+    history."""
     t = find('timecards', tid)
     if not t:
         return jsonify({'ok': False, 'error': 'Timecard not found.'}), 404
     d = request.get_json(force=True, silent=True) or {}
-    new_in, new_out, err = _parse_shift(d.get('date'), d.get('clock_in'), d.get('clock_out'))
+    new_in, new_out, err = _parse_shift(d.get('clock_in_date') or d.get('date'),
+                                        d.get('clock_in'), d.get('clock_out'),
+                                        d.get('clock_out_date'))
     if err:
         return jsonify({'ok': False, 'error': err}), 400
     if not new_out and open_timecard(t['worker_id']) not in (None, t):
@@ -1594,7 +1623,10 @@ def timecard_times(tid):
         save_db()
     return jsonify({'ok': True, 'hours': t['hours'], 'status': t['status'],
                     'status_label': t['status'].replace('_', ' ').title(),
+                    'clock_in_date': new_in.date().isoformat(),
+                    'clock_out_date': new_out.date().isoformat() if new_out else '',
                     'clock_out_next_day': bool(new_out and new_out.date() != new_in.date()),
+                    'clock_out_note': _out_day_note(t['clock_in'], t['clock_out']),
                     'edited': len(t.get('edits', []))})
 
 
