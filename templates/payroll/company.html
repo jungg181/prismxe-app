@@ -267,7 +267,7 @@
         </tr>
         <tr id="adv-{{ loop.index }}" style="display:none">
           <td colspan="8" style="background:var(--card);padding:10px 14px;text-align:left">
-            <div class="small muted" style="margin-bottom:8px">Prepaid already paid to {{ r.employee }}{% if combine_cos %} ({{ r.company_name }}){% endif %} — counted inside Paid above, and deducted on the pay stub of the period its date falls in. Remaining = Gross Pay − Paid (incl. prepaid).</div>
+            <div class="small muted" style="margin-bottom:8px">Prepaid is money already paid to {{ r.employee }}{% if combine_cos %} ({{ r.company_name }}){% endif %} in advance. It is already counted inside Paid above and is deducted from Net Pay on the pay stub for the pay period containing its date. Remaining = Gross Pay − Paid.</div>
             <table id="adv-table-{{ loop.index }}" style="width:auto;margin:0 0 10px{% if not r.advances %};display:none{% endif %}">
               <thead><tr><th>Date</th><th class="num">Amount</th><th>Note</th><th></th></tr></thead>
               <tbody id="adv-list-{{ loop.index }}">
