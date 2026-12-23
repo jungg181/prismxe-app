@@ -4745,14 +4745,10 @@ def _pay_stub_pdf_bytes(co, start, end, rows):
         adv_total = r.get("advance_total") or 0.0
         if advs:
             y += 4
-            pdf.set_xy(LEFT, y)
-            pdf.set_font("helvetica", "B", 9)
-            pdf.set_text_color(0, 0, 0)
-            pdf.cell(W, 5, "Less: Prepaid")
-            y += 6
             for a in advs:
                 d = _parse_date(a.get("date"), None)
-                label = f"Prepaid {mdy(d) if d else a.get('date')}"
+                label = ("Less: Prepaid (advance paid "
+                         f"{mdy(d) if d else a.get('date')})")
                 if (a.get("note") or "").strip():
                     label += f" - {a['note'].strip()}"
                 y = row(y, [label, "", "",
