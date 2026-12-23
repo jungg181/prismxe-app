@@ -1637,10 +1637,16 @@ def timecard_new():
 
 
 def _timecard_from_form(form):
-    ci_date, ci_time = form.get('date', ''), form.get('clock_in', '')
+    ci_date = form.get('clock_in_date', '') or form.get('date', '')
+    co_date = form.get('clock_out_date', '') or ci_date
+    ci_time = form.get('clock_in', '')
     co_time = form.get('clock_out', '')
     clock_in = f"{ci_date}T{ci_time}:00" if ci_date and ci_time else None
-    clock_out = f"{ci_date}T{co_time}:00" if ci_date and co_time else None
+    clock_out = f"{co_date}T{co_time}:00" if co_date and co_time else None
+    # Night shift: a same-day clock-out at/before clock-in is next day.
+    if clock_in and clock_out and clock_out <= clock_in:
+        clock_out = (datetime.fromisoformat(clock_out)
+                     + timedelta(days=1)).isoformat(timespec='seconds')
     status = 'clocked_in'
     hours = 0.0
     if clock_out:
@@ -1690,9 +1696,10 @@ def timecard_edit(tid):
             t['clock_in'] = upd['clock_in']
         if upd['clock_out']:
             t['clock_out'] = upd['clock_out']
-            t['hours'] = upd['hours']
             if t['status'] == 'clocked_in':
                 t['status'] = 'clocked_out'
+        if t.get('clock_in') and t.get('clock_out'):
+            t['hours'] = compute_hours(t['clock_in'], t['clock_out'])
         t['notes'] = upd['notes']
         save_db()
         flash('Timecard updated.')
