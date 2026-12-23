@@ -2095,6 +2095,34 @@ def chat_room_remove_member(rid, wid):
     return redirect(url_for('coa.chat_room', rid=rid))
 
 
+@bp.route('/chat/room/<rid>/delete', methods=['POST'])
+def chat_room_delete(rid):
+    """Admin deletes a room: the room, all its messages and their
+    attachment files go; members lose access immediately."""
+    gate = _require_admin()
+    if gate:
+        return gate
+    room = _room(rid)
+    if not room:
+        abort(404)
+    filenames = {(m.get('attachment') or {}).get('filename')
+                 for m in DB['messages'] if m.get('room_id') == rid}
+    DB['messages'] = [m for m in DB['messages']
+                      if m.get('room_id') != rid]
+    DB['chat_rooms'] = [r for r in DB['chat_rooms'] if r['id'] != rid]
+    save_db()
+    still_used = {(m.get('attachment') or {}).get('filename')
+                  for m in DB['messages']}
+    for filename in filenames - still_used:
+        if not filename or filename != os.path.basename(filename):
+            continue
+        try:
+            os.remove(os.path.join(CHAT_UPLOAD_DIR, filename))
+        except OSError:
+            pass
+    return redirect(url_for('coa.chat_inbox'))
+
+
 @bp.route('/chat/<wid>')
 def chat_thread(wid):
     gate = _require_admin()
