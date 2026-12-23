@@ -199,6 +199,7 @@
     .money-stack .money-amount{text-align:right;font-variant-numeric:tabular-nums}
     .money-stack .gross-amount{font-weight:700}
     .money-stack .paid-gross{color:#4ade80}
+    .money-stack .commission-line{color:#c084fc;font-size:.82rem}
     .money-stack .left-gross,.money-stack .remaining{color:#fbbf24;font-weight:700}
     .stat-stack{grid-template-columns:84px 140px;grid-auto-rows:30px;justify-content:center;margin-top:6px}
     .stat-stack .money-label{font-size:.88rem;font-weight:600}
@@ -241,7 +242,7 @@
   </style>
   <div class="table-scroll">
     <table id="emp-table">
-      <colgroup><col style="width:330px"><col style="width:150px"><col style="width:140px"><col style="width:230px"><col class="billing-col" style="width:180px"><col class="billing-col" style="width:130px"><col style="width:125px"><col style="width:355px"></colgroup>
+      <colgroup><col style="width:300px"><col style="width:140px"><col style="width:120px"><col style="width:215px"><col class="billing-col" style="width:160px"><col class="billing-col" style="width:115px"><col style="width:125px"><col style="width:460px"></colgroup>
       <thead><tr class="paid-date-row">
         <th></th><th></th><th></th><th></th>
         <th class="billing-col billing-toggle-cell" colspan="2"><button class="btn secondary small" type="button" id="billing-toggle" onclick="toggleBilling()" title="Billing Rate / Billing Gross are masked by default">Show Billing</button></th>
@@ -258,11 +259,11 @@
           <td class="emp" title="{{ r.employee }}"><a href="{{ url_for('.employee_page', company=r.company_slug, name=r.employee) }}">{{ r.employee }}</a><div class="emp-company">{{ r.company_name }}</div><div class="emp-position"><input class="position-input" title="{{ r.position_value }}" type="text" list="position-options" value="{{ r.position_value }}" placeholder="Position" data-employee="{{ r.employee }}" data-url="{{ url_for('.update_employee_position', company=r.company_slug) }}" aria-label="Position for {{ r.employee }}"><span class="position-status"></span></div></td>
           <td class="hours-cell"><div class="hours-line"><span class="hours-label">Regular</span><span id="reg-{{ loop.index }}">{{ fmt_hours(r.u_reg) }}</span></div><div class="hours-line"><span class="hours-label">Overtime</span><span id="ot-{{ loop.index }}">{{ fmt_hours(r.u_ot) }}</span></div><div class="hours-line is-total"><span class="hours-label">Total</span><span id="total-{{ loop.index }}">{{ fmt_hours(r.u_hours) }}</span></div></td>
           <td class="num" style="white-space:nowrap">{{ '—' if r.staffing is none else (r.staffing_label or money(r.staffing)) }}</td>
-          <td class="num gross-cell" id="gross-{{ loop.index }}"><div class="money-stack" id="gross-stack-{{ loop.index }}"><span class="money-label">Gross</span><span class="money-amount gross-amount" id="gross-total-{{ loop.index }}">{{ '—' if r.gross_pay is none else money(r.gross_pay) }}</span>{% if r.paid_gross is not none %}<span class="money-label paid-gross" title="Paid days + prepaid">Paid</span><span class="money-amount paid-gross" id="gross-paid-{{ loop.index }}">{{ money(r.paid_gross) }}</span><span class="money-label left-gross">Remaining</span><span class="money-amount left-gross" id="gross-left-{{ loop.index }}">{{ money(r.remaining_gross) }}</span>{% else %}<span class="money-label">&nbsp;</span><span class="money-amount">&nbsp;</span><span class="money-label">&nbsp;</span><span class="money-amount">&nbsp;</span>{% endif %}</div></td>
+          <td class="num gross-cell" id="gross-{{ loop.index }}"><div class="money-stack" id="gross-stack-{{ loop.index }}"><span class="money-label">Gross</span><span class="money-amount gross-amount" id="gross-total-{{ loop.index }}">{{ '—' if r.gross_pay is none else money(r.gross_pay) }}</span><span class="money-label commission-line" id="gross-comm-label-{{ loop.index }}"{% if not r.commission_total %} style="display:none"{% endif %} title="Referral commission included in Gross">incl. Commission</span><span class="money-amount commission-line" id="gross-comm-{{ loop.index }}"{% if not r.commission_total %} style="display:none"{% endif %}>{{ money(r.commission_total or 0) }}</span>{% if r.paid_gross is not none %}<span class="money-label paid-gross" title="Paid days + prepaid">Paid</span><span class="money-amount paid-gross" id="gross-paid-{{ loop.index }}">{{ money(r.paid_gross) }}</span><span class="money-label left-gross">Remaining</span><span class="money-amount left-gross" id="gross-left-{{ loop.index }}">{{ money(r.remaining_gross) }}</span>{% else %}<span class="money-label">&nbsp;</span><span class="money-amount">&nbsp;</span><span class="money-label">&nbsp;</span><span class="money-amount">&nbsp;</span>{% endif %}</div></td>
           <td class="num billing-col" style="white-space:nowrap"><span class="billing-mask">******</span><span class="billing-real" style="display:none">{{ '—' if r.billing is none else (r.billing_label or money(r.billing)) }}{% if r.billing_night is not none and r.billing is not none and r.billing_night != r.billing %} <span class="small muted" title="Night rate (7PM-7AM days)">/ {{ money(r.billing_night) }}N</span>{% endif %}</span></td>
           <td class="num billing-col"><span class="billing-mask">******</span><span class="billing-real" style="display:none">{{ '—' if r.billing_gross is none else money(r.billing_gross) }}</span></td>
           <td id="paid-summary-{{ loop.index }}" style="white-space:nowrap" data-emp-name="{{ r.employee }}" data-row-company="{{ r.company_slug }}" data-bulk-url="{{ url_for('.bulk_paid', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}">{% if ps and ps.worked > 0 %}<form class="bulk-paid-form" method="post" action="{{ url_for('.bulk_paid', company=company.slug, combine=combine_slugs, **{'from': start, 'to': end}) }}" style="display:inline"><input type="hidden" name="employee" value="{{ r.employee }}"><input type="hidden" name="row_company" value="{{ r.company_slug }}"><input type="hidden" name="action" value="{{ 'undo' if ps.paid == ps.worked else 'mark' }}"><input type="hidden" name="paid_date" class="paid-date-field" value="{{ paid_today }}"><button class="paid-btn {{ 'is-paid' if ps.paid == ps.worked else ('is-partial' if ps.paid > 0 else 'is-unpaid') }}" type="submit" title="{{ 'All ' ~ ps.worked ~ ' day(s) paid — click to undo' if ps.paid == ps.worked else 'Click to mark all ' ~ ps.worked ~ ' day(s) in this period paid' }}">{{ '● Paid' if ps.paid == ps.worked else ('◐ ' ~ ps.paid ~ '/' ~ ps.worked if ps.paid > 0 else '○ Unpaid') }}</button></form>{% else %}<span class="small muted">—</span>{% endif %}</td>
-          <td style="white-space:nowrap">{% if r.no_rate %}<span class="badge">No rate</span> {% endif %}{% if r.day_list %}<button class="btn secondary small" type="button" onclick="var el=document.getElementById('days-{{ loop.index }}');var open=el.style.display==='none';el.style.display=open?'':'none';this.textContent=open?'▾ Days':'▸ Days';if(open){var sc=this.closest('.table-scroll');if(sc)sc.scrollLeft=0;}">▸ Days</button> {% endif %}<a class="btn secondary small" href="{{ url_for('.pay_stub_pdf', company=r.company_slug, employee=r.employee, **{'from': start, 'to': end}) }}" title="Pay stub PDF for {{ r.employee }}">Pay Stub</a> <button class="btn secondary small" id="prepaid-btn-{{ loop.index }}" type="button" onclick="var el=document.getElementById('adv-{{ loop.index }}');el.style.display=el.style.display==='none'?'':'none';">Prepaid{% if r.advance_total %} {{ money(r.advance_total).replace('.00','') }}{% endif %}</button></td>
+          <td style="white-space:nowrap">{% if r.no_rate %}<span class="badge">No rate</span> {% endif %}{% if r.day_list %}<button class="btn secondary small" type="button" onclick="var el=document.getElementById('days-{{ loop.index }}');var open=el.style.display==='none';el.style.display=open?'':'none';this.textContent=open?'▾ Days':'▸ Days';if(open){var sc=this.closest('.table-scroll');if(sc)sc.scrollLeft=0;}">▸ Days</button> {% endif %}<a class="btn secondary small" href="{{ url_for('.pay_stub_pdf', company=r.company_slug, employee=r.employee, **{'from': start, 'to': end}) }}" title="Pay stub PDF for {{ r.employee }}">Pay Stub</a> <button class="btn secondary small" id="prepaid-btn-{{ loop.index }}" type="button" onclick="var el=document.getElementById('adv-{{ loop.index }}');el.style.display=el.style.display==='none'?'':'none';">Prepaid{% if r.advance_total %} {{ money(r.advance_total).replace('.00','') }}{% endif %}</button> <button class="btn secondary small" id="commission-btn-{{ loop.index }}" type="button" onclick="var el=document.getElementById('comm-{{ loop.index }}');el.style.display=el.style.display==='none'?'':'none';">Commission{% if r.commission_total %} {{ money(r.commission_total).replace('.00','') }}{% endif %}</button></td>
         </tr>
         <tr id="adv-{{ loop.index }}" style="display:none">
           <td colspan="8" style="background:var(--card);padding:10px 14px;text-align:left">
@@ -283,6 +284,26 @@
               <div><label class="small muted">Note</label><input type="text" name="note" style="width:200px"></div>
               <button class="btn small" type="submit">Add Prepaid</button>
               <a class="btn secondary small" href="{{ url_for('.pay_stub_pdf', company=r.company_slug, employee=r.employee, **{'from': start, 'to': end}) }}">Pay Stub PDF</a>
+            </form>
+          </td>
+        </tr>
+        <tr id="comm-{{ loop.index }}" style="display:none">
+          <td colspan="8" style="background:var(--card);padding:10px 14px;text-align:left">
+            <div class="small muted" style="margin-bottom:8px">Referral commission for {{ r.employee }}{% if combine_cos %} ({{ r.company_name }}){% endif %} — earns the rate on every hour each linked employee works. Added to Gross Pay above and shown on the pay stub; Billing does not change.</div>
+            <table id="comm-table-{{ loop.index }}" style="width:auto;margin:0 0 10px{% if not r.commissions %};display:none{% endif %}">
+              <thead><tr><th>Referred employee</th><th>Their company</th><th class="num">Hours this period</th><th class="num">Rate</th><th class="num">Commission</th><th></th></tr></thead>
+              <tbody id="comm-list-{{ loop.index }}">
+                {% for d in r.commissions %}
+                <tr><td style="white-space:nowrap">{{ d.referred_employee }}</td><td>{{ d.referred_company }}</td><td class="num">{{ fmt_hours(d.hours) }}h</td><td class="num">{{ money(d.rate) }}/hr</td><td class="num">{{ money(d.amount) }}</td><td><form class="commission-form" data-emp-idx="{{ loop.index }}" method="post" action="{{ url_for('.delete_commission', company=r.company_slug, comm_id=d.id, combine=combine_slugs, page_company=company.slug, **{'from': start, 'to': end}) }}" data-confirm="Remove commission link {{ d.referred_employee }} → {{ r.employee }}?" style="display:inline"><button class="btn danger small" type="submit">Remove</button></form></td></tr>
+                {% endfor %}
+                <tr class="total" id="comm-total-{{ loop.index }}"><td colspan="4">Total Commission this period</td><td class="num">{{ money(r.commission_total or 0) }}</td><td></td></tr>
+              </tbody>
+            </table>
+            <form class="commission-form" data-emp-idx="{{ loop.index }}" method="post" action="{{ url_for('.add_commission', company=r.company_slug, combine=combine_slugs, page_company=company.slug, **{'from': start, 'to': end}) }}" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">
+              <input type="hidden" name="employee" value="{{ r.employee }}">
+              <div><label class="small muted">Referred employee</label><select name="referred" required style="width:300px"><option value="">— pick employee —</option>{% for o in commission_options %}{% if o.employee != r.employee %}<option value="{{ o.company_slug }}||{{ o.employee }}">{{ o.employee }} ({{ o.company }})</option>{% endif %}{% endfor %}</select></div>
+              <div><label class="small muted">Rate ($/hr)</label><input type="number" name="rate" step="0.01" min="0.01" value="1.00" required style="width:110px"></div>
+              <button class="btn small" type="submit">Add link</button>
             </form>
           </td>
         </tr>
@@ -946,6 +967,73 @@ document.addEventListener('submit', function(ev){
   .then(function(){ if(btn && btn.isConnected) btn.disabled = false; });
 });
 
+// Commission add/remove in place: rebuild that employee's link
+// list, Gross/Paid/Remaining, page totals and button label.
+document.addEventListener('submit', function(ev){
+  var form = ev.target;
+  if(!form.classList || !form.classList.contains('commission-form')) return;
+  ev.preventDefault();
+  var confirmText = form.getAttribute('data-confirm');
+  if(confirmText && !confirm(confirmText)) return;
+  var idx = form.getAttribute('data-emp-idx');
+  var btn = form.querySelector('button[type="submit"]');
+  if(btn) btn.disabled = true;
+  fetch(form.getAttribute('action'), {method: 'POST', body: new FormData(form),
+    headers: {'X-Requested-With': 'fetch'}})
+  .then(function(r){ return r.json().then(function(d){
+    if(!r.ok || !d.ok) throw new Error(d.message || 'save failed');
+    return d; }); })
+  .then(function(d){
+    if(window.payrollToast) window.payrollToast(d.message || 'Saved.');
+    var tbody = document.getElementById('comm-list-' + idx);
+    var table = document.getElementById('comm-table-' + idx);
+    if(tbody){
+      var addForm = document.querySelector(
+        '#comm-' + idx + ' form.commission-form[action*="/commissions?"],'
+        + '#comm-' + idx + ' form.commission-form:not([data-confirm])');
+      var base = addForm ? addForm.getAttribute('action') : form.getAttribute('action');
+      var rows = (d.commissions || []).map(function(c){
+        var delAction = base.replace('/commissions', '/commissions/' + c.id + '/delete');
+        return '<tr><td style="white-space:nowrap">' + escHtml(c.referred_employee) +
+          '</td><td>' + escHtml(c.referred_company) + '</td><td class="num">' +
+          hoursFmt(c.hours) + 'h</td><td class="num">' + moneyFmt(c.rate) +
+          '/hr</td><td class="num">' + moneyFmt(c.amount) + '</td><td>' +
+          '<form class="commission-form" data-emp-idx="' + idx +
+          '" method="post" action="' + escHtml(delAction) +
+          '" data-confirm="Remove this commission link?" style="display:inline">' +
+          '<button class="btn danger small" type="submit">Remove</button></form></td></tr>';
+      }).join('');
+      tbody.innerHTML = rows +
+        '<tr class="total" id="comm-total-' + idx + '"><td colspan="4">' +
+        'Total Commission this period</td><td class="num">' +
+        moneyFmt(d.commission_total) + '</td><td></td></tr>';
+      if(table) table.style.display = (d.commissions || []).length ? '' : 'none';
+    }
+    var setMoney = function(id, v){
+      var el = document.getElementById(id);
+      if(el && v !== null && v !== undefined) el.textContent = moneyFmt(v);
+    };
+    setMoney('gross-total-' + idx, d.gross_pay);
+    setMoney('gross-paid-' + idx, d.paid_gross);
+    setMoney('gross-left-' + idx, d.remaining_gross);
+    var commLabel = document.getElementById('gross-comm-label-' + idx);
+    var commAmt = document.getElementById('gross-comm-' + idx);
+    if(commLabel) commLabel.style.display = d.commission_total ? '' : 'none';
+    if(commAmt){
+      commAmt.style.display = d.commission_total ? '' : 'none';
+      commAmt.textContent = moneyFmt(d.commission_total || 0);
+    }
+    updatePaidTotals(d);
+    var cbtn = document.getElementById('commission-btn-' + idx);
+    if(cbtn) cbtn.textContent = 'Commission' + (d.commission_total
+      ? ' ' + moneyFmt(d.commission_total).replace('.00', '') : '');
+  })
+  .catch(function(err){
+    alert((err && err.message) || 'Could not save. Nothing was changed.');
+  })
+  .then(function(){ if(btn && btn.isConnected) btn.disabled = false; });
+});
+
 // Filter the employee table by paid state: All employees / Paid
 // employees / Unpaid employees. Paid employees = every worked day is paid (fully paid). Unpaid
 // employees = at least one worked day is still unpaid — including an
@@ -968,7 +1056,7 @@ function filterByPaid(mode){
   for(var i = 0; i < rows.length; i++){
     var row = rows[i];
     if(row.classList.contains('total')) continue;
-    if(row.id && (row.id.indexOf('days-') === 0 || row.id.indexOf('adv-') === 0)) continue;
+    if(row.id && (row.id.indexOf('days-') === 0 || (row.id.indexOf('adv-') === 0 || row.id.indexOf('comm-') === 0))) continue;
     var paid = parseInt(row.getAttribute('data-paid') || '0', 10);
     var worked = parseInt(row.getAttribute('data-worked') || '0', 10);
     var show = true;
@@ -976,7 +1064,7 @@ function filterByPaid(mode){
     if(mode === 'unpaid') show = paid < worked;
     row.style.display = show ? '' : 'none';
     var next = row.nextElementSibling;
-    while(next && next.id && (next.id.indexOf('days-') === 0 || next.id.indexOf('adv-') === 0)){
+    while(next && next.id && (next.id.indexOf('days-') === 0 || (next.id.indexOf('adv-') === 0 || next.id.indexOf('comm-') === 0))){
       next.style.display = 'none';
       next = next.nextElementSibling;
     }
@@ -1013,10 +1101,10 @@ function sortEmployees(mode){
   for(var i = 0; i < rows.length; i++){
     var row = rows[i];
     if(row.classList.contains('total')){ totalRow = row; continue; }
-    if(row.id && (row.id.indexOf('days-') === 0 || row.id.indexOf('adv-') === 0)) continue; // attached to previous group
+    if(row.id && (row.id.indexOf('days-') === 0 || (row.id.indexOf('adv-') === 0 || row.id.indexOf('comm-') === 0))) continue; // attached to previous group
     var group = [row];
     var next = row.nextElementSibling;
-    while(next && next.id && (next.id.indexOf('days-') === 0 || next.id.indexOf('adv-') === 0)){ group.push(next); next = next.nextElementSibling; }
+    while(next && next.id && (next.id.indexOf('days-') === 0 || (next.id.indexOf('adv-') === 0 || next.id.indexOf('comm-') === 0))){ group.push(next); next = next.nextElementSibling; }
     groups.push(group);
   }
   function numVal(cell){
