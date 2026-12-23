@@ -69,8 +69,8 @@
   {% if by_company[c.name] %}
   <div class="table-scroll">
     <table class="emp-table">
-      <colgroup><col><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"></colgroup>
-      <thead><tr><th>Employee</th><th>Employee ID</th><th class="num">Staffing</th><th class="num">Billing</th><th class="num">Entries</th><th class="num">Hours</th><th>Status</th></tr></thead>
+      <colgroup><col><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:150px"><col style="width:120px"></colgroup>
+      <thead><tr><th>Employee</th><th>Employee ID</th><th class="num">Staffing</th><th class="num">Billing</th><th class="num">Entries</th><th class="num">Hours</th><th>Commission</th><th>Status</th></tr></thead>
       <tbody>
         {% for row in by_company[c.name] %}
         <tr data-active="{{ 'true' if row.person.get('active', True) else 'false' }}">
@@ -80,10 +80,31 @@
           <td class="num">{{ row.rate.billing if row.rate and row.rate.billing is not none else '—' }}</td>
           <td class="num">{{ row.entries }}</td>
           <td class="num">{{ fmt_hours(row.hours) }}</td>
+          {% set comm_links = commissions_by.get((c.name, row.person.name), []) %}
+          <td><button class="btn secondary small" id="commission-btn-{{ c.slug }}-{{ loop.index }}" type="button" onclick="var el=document.getElementById('comm-{{ c.slug }}-{{ loop.index }}');el.style.display=el.style.display==='none'?'':'none';">Commission{% if comm_links %} ({{ comm_links|length }}){% endif %}</button></td>
           <td>
             <form data-ajax data-toggle-active method="post" action="{{ url_for('.employee_status', person=row.person.employee_id or row.person.name) }}" class="inline-form">
               <input type="hidden" name="active" value="{{ '0' if row.person.get('active', True) else '1' }}">
               <button class="btn small{{ '' if row.person.get('active', True) else ' secondary' }}" type="submit" title="{{ 'Click to set Inactive' if row.person.get('active', True) else 'Click to set Active' }}">{{ 'Active' if row.person.get('active', True) else 'Inactive' }}</button>
+            </form>
+          </td>
+        </tr>
+        <tr class="comm-panel" id="comm-{{ c.slug }}-{{ loop.index }}" style="display:none">
+          <td colspan="8" style="background:var(--card);padding:10px 14px;text-align:left">
+            <div class="small muted" style="margin-bottom:8px">Referral commission for {{ row.person.name }} ({{ c.name }}) — earns the rate on every hour each linked employee works. Added to Gross Pay on the {{ c.name }} payroll and shown on the pay stub; Billing does not change.</div>
+            <table id="comm-table-{{ c.slug }}-{{ loop.index }}" style="width:auto;margin:0 0 10px{% if not comm_links %};display:none{% endif %}">
+              <thead><tr><th>Referred employee</th><th>Their company</th><th class="num">Rate</th><th></th></tr></thead>
+              <tbody id="comm-list-{{ c.slug }}-{{ loop.index }}">
+                {% for d in comm_links %}
+                <tr><td style="white-space:nowrap">{{ d.referred_employee }}</td><td>{{ d.referred_company }}</td><td class="num">{{ money(d.rate) }}/hr</td><td><form class="commission-form" data-emp-idx="{{ c.slug }}-{{ loop.index }}" method="post" action="{{ url_for('.delete_commission', company=c.slug, comm_id=d.id, return_to='employees') }}" data-confirm="Remove commission link {{ d.referred_employee }} → {{ row.person.name }}?" style="display:inline"><button class="btn danger small" type="submit">Remove</button></form></td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+            <form class="commission-form" data-emp-idx="{{ c.slug }}-{{ loop.index }}" method="post" action="{{ url_for('.add_commission', company=c.slug, return_to='employees') }}" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">
+              <input type="hidden" name="employee" value="{{ row.person.name }}">
+              <div><label class="small muted">Referred employee</label><select name="referred" required style="width:300px"><option value="">— pick employee —</option>{% for o in commission_options %}{% if o.employee != row.person.name %}<option value="{{ o.company_slug }}||{{ o.employee }}">{{ o.employee }} ({{ o.company }})</option>{% endif %}{% endfor %}</select></div>
+              <div><label class="small muted">Rate ($/hr)</label><input type="number" name="rate" step="0.01" min="0.01" value="1.00" required style="width:110px"></div>
+              <button class="btn small" type="submit">Add link</button>
             </form>
           </td>
         </tr>
@@ -112,7 +133,8 @@ function applyEmpFilters(){
   });
   document.querySelectorAll('.emp-company').forEach(function(card){
     var companyMatch = (empCompany === 'all' || card.dataset.company === empCompany);
-    var rows = card.querySelectorAll('tbody tr');
+    card.querySelectorAll('tbody tr.comm-panel').forEach(function(tr){ tr.style.display='none'; });
+    var rows = card.querySelectorAll('tbody tr:not(.comm-panel)');
     var shown = 0;
     rows.forEach(function(tr){
       var match = companyMatch &&
@@ -150,5 +172,54 @@ function filterCompany(slug){
   }
   applyEmpFilters();
 })();
+
+// Commission add/remove in place (Employees page): rebuild that
+// employee's link list and button count without a reload.
+function commEsc(s){ return String(s == null ? '' : s)
+  .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+  .replace(/"/g,'&quot;'); }
+document.addEventListener('submit', function(ev){
+  var form = ev.target;
+  if(!form.classList || !form.classList.contains('commission-form')) return;
+  ev.preventDefault();
+  var confirmText = form.getAttribute('data-confirm');
+  if(confirmText && !confirm(confirmText)) return;
+  var idx = form.getAttribute('data-emp-idx');
+  var btn = form.querySelector('button[type="submit"]');
+  if(btn) btn.disabled = true;
+  fetch(form.getAttribute('action'), {method: 'POST', body: new FormData(form),
+    headers: {'X-Requested-With': 'fetch'}})
+  .then(function(r){ return r.json().then(function(d){
+    if(!r.ok || !d.ok) throw new Error(d.message || 'save failed');
+    return d; }); })
+  .then(function(d){
+    if(window.payrollToast) window.payrollToast(d.message || 'Saved.');
+    var tbody = document.getElementById('comm-list-' + idx);
+    var table = document.getElementById('comm-table-' + idx);
+    if(tbody){
+      var addForm = document.querySelector(
+        '#comm-' + idx + ' form.commission-form:not([data-confirm])');
+      var base = addForm ? addForm.getAttribute('action') : form.getAttribute('action');
+      tbody.innerHTML = (d.commissions || []).map(function(c){
+        var delAction = base.replace('/commissions?', '/commissions/' + c.id + '/delete?');
+        return '<tr><td style="white-space:nowrap">' + commEsc(c.referred_employee) +
+          '</td><td>' + commEsc(c.referred_company) + '</td><td class="num">$' +
+          Number(c.rate).toFixed(2) + '/hr</td><td>' +
+          '<form class="commission-form" data-emp-idx="' + idx +
+          '" method="post" action="' + commEsc(delAction) +
+          '" data-confirm="Remove this commission link?" style="display:inline">' +
+          '<button class="btn danger small" type="submit">Remove</button></form></td></tr>';
+      }).join('');
+      if(table) table.style.display = (d.commissions || []).length ? '' : 'none';
+    }
+    var cbtn = document.getElementById('commission-btn-' + idx);
+    if(cbtn) cbtn.textContent = 'Commission' +
+      ((d.commissions || []).length ? ' (' + d.commissions.length + ')' : '');
+  })
+  .catch(function(err){
+    alert((err && err.message) || 'Could not save. Nothing was changed.');
+  })
+  .then(function(){ if(btn && btn.isConnected) btn.disabled = false; });
+});
 </script>
 {% endblock %}
