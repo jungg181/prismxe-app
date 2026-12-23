@@ -89,6 +89,12 @@ select option{background:var(--card)}
 .composer button{flex:none;width:46px;height:46px;border-radius:50%;border:none;background:var(--brand);color:#06120f;
   font-size:1.2rem;font-weight:700;cursor:pointer}
 .chat-pad{height:72px}
+.bubble img{max-width:100%;border-radius:8px;display:block}
+.bubble video{max-width:100%;border-radius:8px;display:block}
+#chat-target{width:100%;margin:8px 0 4px;padding:10px;border-radius:10px}
+.composer .attach{flex:none;width:46px;height:46px;border-radius:50%;background:var(--card-2);
+  border:1px solid var(--line);display:flex;align-items:center;justify-content:center;
+  font-size:1.15rem;cursor:pointer}
 
 /* tab bar */
 .tabs{position:fixed;left:0;right:0;bottom:0;background:rgba(10,13,18,.96);backdrop-filter:blur(10px);
@@ -214,7 +220,9 @@ select option{background:var(--card)}
       <button class="btn primary" onclick="verifyEmail()">Verify</button>
     </div>
     <div id="chat-main" class="hidden">
-      <p class="sub" style="text-align:center;margin:8px 0 4px;font-size:.78rem">Chat with your COA supervisor</p>
+      <select id="chat-target" onchange="switchChat(this.value)">
+        <option value="">Supervisor</option>
+      </select>
       <div class="msgs" id="msgs"></div>
       <div class="chat-pad"></div>
     </div>
@@ -231,6 +239,9 @@ select option{background:var(--card)}
 </main>
 
 <div class="composer hidden" id="composer"><div class="in">
+  <label class="attach" title="Send a photo or video">📎
+    <input type="file" id="chat-file" accept="image/*,video/mp4,video/webm,video/quicktime" hidden onchange="sendChatFile(this)">
+  </label>
   <textarea id="chat-input" placeholder="Message" rows="1" maxlength="1000"></textarea>
   <button onclick="sendChat()" aria-label="Send">➤</button>
 </div></div>
@@ -259,7 +270,7 @@ const K = {id:'coa_worker_id', name:'coa_worker_name', tok:'coa_device_token',
            noInstall:'coa_hide_install'};
 const GCID = {{ (google_client_id or '')|tojson }};
 const FIXED_SITE = {{ (fixed_site.id if fixed_site else '')|tojson }};
-let me = null, tab = 'clock', shiftStart = null, chatSeq = 0, chatTimer = null;
+let me = null, tab = 'clock', shiftStart = null, chatSeq = 0, chatTimer = null, chatRoom = '';
 
 const ls = {get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},
             set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}},
@@ -484,13 +495,47 @@ async function loadHistory(){
 
 /* ---------- chat ---------- */
 function bubble(m){
+  const mine = m.sender === 'worker' && (!chatRoom || m.sender_worker_id === me);
   const d = document.createElement('div');
-  d.className = 'bubble ' + (m.sender === 'worker' ? 'me' : 'them');
-  d.textContent = m.text;
+  d.className = 'bubble ' + (mine ? 'me' : 'them');
+  if (m.attachment) {
+    const el = document.createElement(m.attachment.kind === 'image' ? 'img' : 'video');
+    if (m.attachment.kind === 'video') { el.controls = true; el.preload = 'metadata'; }
+    el.alt = m.attachment.original || '';
+    // Attachments need the device token, so load as a blob.
+    fetch(m.attachment.url, {headers: authHeaders()})
+      .then(r => r.ok ? r.blob() : null)
+      .then(b => { if (b) el.src = URL.createObjectURL(b); })
+      .catch(() => {});
+    if (m.attachment.kind === 'image') {
+      const a = document.createElement('a'); a.href = '#';
+      a.onclick = e => { e.preventDefault(); if (el.src) window.open(el.src, '_blank'); };
+      a.appendChild(el); d.appendChild(a);
+    } else d.appendChild(el);
+  }
+  d.appendChild(document.createTextNode(m.text || ''));
   const t = document.createElement('span'); t.className = 'tm';
-  t.textContent = (m.sender === 'admin' ? 'Supervisor · ' : '') + m.time;
+  t.textContent = (m.sender === 'admin' ? 'Supervisor · '
+                   : (chatRoom && !mine && m.sender_name ? m.sender_name + ' · ' : '')) + m.time;
   d.appendChild(t); return d;
 }
+async function loadRooms(){
+  try {
+    const r = await fetch('/coa/api/chat/rooms', {headers: authHeaders()});
+    if (!r.ok) return;
+    const d = await r.json(); if (!d.ok) return;
+    const sel = $('chat-target'), cur = sel.value;
+    sel.innerHTML = '<option value="">Supervisor</option>' +
+      d.rooms.map(rm => `<option value="${esc(rm.id)}"># ${esc(rm.name)}${rm.unread ? ' (' + rm.unread + ')' : ''}</option>`).join('');
+    sel.value = [...sel.options].some(o => o.value === cur) ? cur : '';
+    if (sel.value !== chatRoom) switchChat(sel.value);
+  } catch(e) {}
+}
+function switchChat(rid){
+  chatRoom = rid || ''; chatSeq = 0; $('msgs').innerHTML = '';
+  fetchChat();
+}
+function chatUrl(){ return chatRoom ? '/coa/api/chat/rooms/' + encodeURIComponent(chatRoom) : '/coa/api/chat'; }
 function addMsgs(list){
   const box = $('msgs');
   const empty = box.querySelector('.chat-empty'); if (list.length && empty) empty.remove();
@@ -499,8 +544,9 @@ function addMsgs(list){
 }
 async function fetchChat(){
   try {
-    const r = await fetch('/coa/api/chat?after=' + chatSeq, {headers: authHeaders()});
+    const r = await fetch(chatUrl() + '?after=' + chatSeq, {headers: authHeaders()});
     if (r.status === 401) { needVerify(); return; }
+    if (r.status === 403) { chatRoom = ''; $('chat-target').value = ''; chatSeq = 0; $('msgs').innerHTML = ''; loadRooms(); return; }
     const d = await r.json();
     if (d.ok) {
       $('chat-verify').classList.add('hidden'); $('chat-main').classList.remove('hidden');
@@ -515,18 +561,30 @@ function needVerify(){
   stopChat(); $('chat-main').classList.add('hidden'); $('composer').classList.add('hidden');
   $('chat-verify').classList.remove('hidden'); renderGoogle('g-btn-2');
 }
-function openChat(){ fetchChat(); stopChat(); chatTimer = setInterval(fetchChat, 4000); }
+function openChat(){ loadRooms(); fetchChat(); stopChat(); chatTimer = setInterval(() => { fetchChat(); loadRooms(); }, 4000); }
 function stopChat(){ if (chatTimer) clearInterval(chatTimer); chatTimer = null; }
 async function sendChat(){
   const ta = $('chat-input'); const text = ta.value.trim(); if (!text) return;
   ta.value = ''; ta.style.height = '46px';
   try {
-    const r = await fetch('/coa/api/chat', {method:'POST', headers: Object.assign({'Content-Type':'application/json'}, authHeaders()),
+    const r = await fetch(chatUrl(), {method:'POST', headers: Object.assign({'Content-Type':'application/json'}, authHeaders()),
       body: JSON.stringify({text})});
     if (r.status === 401) { needVerify(); return; }
     const d = await r.json();
     if (d.ok) addMsgs([d.message]); else { flash(d.error || 'Not sent.', 'err'); ta.value = text; }
   } catch(e) { flash('Not sent — check your connection.', 'err'); ta.value = text; }
+}
+async function sendChatFile(input){
+  const f = input.files[0]; input.value = ''; if (!f) return;
+  const ta = $('chat-input');
+  const fd = new FormData(); fd.append('file', f); fd.append('text', ta.value.trim());
+  try {
+    const r = await fetch(chatUrl(), {method:'POST', headers: authHeaders(), body: fd});
+    if (r.status === 401) { needVerify(); return; }
+    const d = await r.json();
+    if (d.ok) { ta.value = ''; addMsgs([d.message]); }
+    else flash(d.error || 'Not sent.', 'err');
+  } catch(e) { flash('Not sent — check your connection.', 'err'); }
 }
 $('chat-input').addEventListener('input', e => { e.target.style.height = '46px'; e.target.style.height = Math.min(120, e.target.scrollHeight) + 'px'; });
 function setBadge(n){ const b = $('chat-badge'); b.textContent = n > 9 ? '9+' : n; b.classList.toggle('hidden', !n); }
