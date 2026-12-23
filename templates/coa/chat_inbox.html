@@ -27,6 +27,33 @@
   <button class="btn primary" type="submit">Open</button>
 </form>
 
+<h2 style="margin:18px 0 8px">Chat rooms</h2>
+<form method="post" action="{{ url_for('coa.chat_room_create') }}" style="max-width:760px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:12px">
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+    <input name="name" placeholder="Room name (e.g. Night crew)" maxlength="80" style="width:260px;max-width:100%">
+    <select name="member_ids" multiple size="4" style="min-width:260px">
+      {% for w in workers %}<option value="{{ w.id }}">{{ w.name }}{% if w.position %} · {{ w.position }}{% endif %}</option>{% endfor %}
+    </select>
+    <button class="btn primary" type="submit">Create room</button>
+  </div>
+  <p class="muted small" style="margin:8px 0 0">Pick several workers to message them all at once in one room. Hold Ctrl (or Cmd) to select more than one. You can add or remove members inside the room any time.</p>
+</form>
+<div class="inbox" style="margin-bottom:18px">
+{% for room in rooms %}
+  <a class="ib-row" href="{{ url_for('coa.chat_room', rid=room.id) }}">
+    <div class="ib-av">#</div>
+    <div class="ib-main">
+      <div class="ib-name">{{ room.name }} <span class="muted small">· {{ room.members|length }} member(s)</span></div>
+      <div class="ib-last">{{ room.last_text or 'No messages yet.' }}</div>
+    </div>
+    <div class="ib-side">{{ room.last_time }}</div>
+  </a>
+{% else %}
+  <div style="padding:22px 16px" class="muted">No chat rooms yet. Create one above.</div>
+{% endfor %}
+</div>
+
+<h2 style="margin:18px 0 8px">Workers</h2>
 <div class="inbox">
 {% for r in rows %}
   <a class="ib-row {{ 'unread' if r.unread }}" href="{{ url_for('coa.chat_thread', wid=r.worker_id) }}">
