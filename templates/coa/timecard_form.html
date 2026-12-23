@@ -3,8 +3,27 @@
 {% block content %}
 <h1>Edit Timecard</h1>
 <p class="muted">Fix clock in/out times. Hours are recalculated automatically (1h meal break deducted on shifts ≥ 5h).</p>
+<style>
+/* Timecard form: Worker/Jobsite on one row, then Clock-in and Clock-out
+   as two equal groups (date + time side by side in each). */
+.tc-top{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.tc-top label{min-width:0}
+.tc-top select{width:100%;max-width:none;box-sizing:border-box}
+.tc-groups{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+.tc-group{border:1px solid var(--line);border-radius:12px;padding:14px 16px 16px;background:var(--card)}
+.tc-group h2{margin:0 0 12px;font-size:.78rem;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.tc-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.tc-fields label{min-width:0}
+.tc-fields input{width:100%;max-width:none;box-sizing:border-box}
+.tc-reported{margin-top:16px;max-width:calc(50% - 8px)}
+.tc-reported input{width:100%;max-width:none;box-sizing:border-box}
+@media (max-width:720px){
+  .tc-top,.tc-groups{grid-template-columns:1fr}
+  .tc-reported{max-width:none}
+}
+</style>
 <form class="form" method="post">
-  <div class="grid2">
+  <div class="tc-top">
     <label>Worker
       <select name="worker_id" required>
         {% for w in workers %}<option value="{{ w.id }}" {% if t.worker_id==w.id %}selected{% endif %}>{{ w.name }}</option>{% endfor %}
@@ -16,13 +35,23 @@
       </select>
     </label>
   </div>
-  <div class="grid3">
-    <label>Clock-in date <input type="date" name="clock_in_date" required value="{{ (t.clock_in[:10] if t.clock_in) or '' }}"></label>
-    <label>Clock in <input type="time" name="clock_in" value="{{ t.clock_in[11:16] if t.clock_in }}"></label>
-    <label>Clock-out date <input type="date" name="clock_out_date" value="{{ (t.clock_out[:10] if t.clock_out) or (t.clock_in[:10] if t.clock_in) or '' }}"></label>
-    <label>Clock out <input type="time" name="clock_out" value="{{ t.clock_out[11:16] if t.clock_out }}"></label>
+  <div class="tc-groups">
+    <section class="tc-group">
+      <h2>Clock in</h2>
+      <div class="tc-fields">
+      <label>Date <input type="date" name="clock_in_date" required value="{{ (t.clock_in[:10] if t.clock_in) or '' }}"></label>
+      <label>Time <input type="time" name="clock_in" value="{{ t.clock_in[11:16] if t.clock_in }}"></label>
+      </div>
+    </section>
+    <section class="tc-group">
+      <h2>Clock out</h2>
+      <div class="tc-fields">
+      <label>Date <input type="date" name="clock_out_date" value="{{ (t.clock_out[:10] if t.clock_out) or (t.clock_in[:10] if t.clock_in) or '' }}"></label>
+      <label>Time <input type="time" name="clock_out" value="{{ t.clock_out[11:16] if t.clock_out }}"></label>
+      </div>
+    </section>
   </div>
-  <label><span>Worker-reported hours <span class="muted small">(optional)</span></span>
+  <label class="tc-reported"><span>Worker-reported hours <span class="muted small">(optional)</span></span>
     <input type="number" name="reported_hours" id="reported_hours" step="0.1" min="0" max="999" value="{{ t.reported_hours if t.reported_hours is not none }}">
   </label>
   <div class="card" style="margin:12px 0"><div class="card-body" id="hours-summary" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
