@@ -1468,12 +1468,14 @@ def timecard_edit(tid):
         abort(404)
     if request.method == 'POST':
         date = request.form.get('date', '').strip()
+        in_date = request.form.get('clock_in_date', '').strip() or date
+        out_date = request.form.get('clock_out_date', '').strip() or in_date
         ci = request.form.get('clock_in', '').strip()
         co = request.form.get('clock_out', '').strip()
-        if date and ci:
-            t['clock_in'] = f"{date}T{ci}:00"
-        if date and co:
-            t['clock_out'] = f"{date}T{co}:00"
+        if in_date and ci:
+            t['clock_in'] = f"{in_date}T{ci}:00"
+        if out_date and co:
+            t['clock_out'] = f"{out_date}T{co}:00"
             # Night shift: a clock-out at/before the clock-in is the next day.
             if t.get('clock_in') and t['clock_out'] <= t['clock_in']:
                 nd = (datetime.fromisoformat(t['clock_out']) + timedelta(days=1))
