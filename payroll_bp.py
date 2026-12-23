@@ -2245,7 +2245,6 @@ def company_payroll(company):
         issues=_issues_for(included, rows, start, end),
         companies=DB.get("companies", []),
         position_options=position_options,
-        commission_options=_commission_options(),
         paid_today=datetime.now(PHOENIX).date().isoformat(),
         money=_money, fmt_hours=_fmt_hours)
 
@@ -5089,6 +5088,14 @@ def _commission_payload(co, employee, start, end):
             "paid_summary": _paid_unpaid_summary(summary_rows)}
 
 
+def _commission_redirect(co, start, end):
+    """Plain-form-post return: Employees page when the link was
+    managed there, else the company payroll page."""
+    if request.args.get("return_to") == "employees":
+        return redirect(url_for(".employees"))
+    return _paid_redirect(co, start, end)
+
+
 @bp.post("/<company>/commissions")
 def add_commission(company):
     """Link a referred employee to a recipient: the recipient
@@ -5124,7 +5131,7 @@ def add_commission(company):
         if _is_fetch():
             return jsonify({"ok": False, "message": error}), 400
         flash(error)
-        return _paid_redirect(co, start, end)
+        return _commission_redirect(co, start, end)
     DB.setdefault("commissions", []).append({
         "id": "comm-" + uuid.uuid4().hex[:8],
         "company": co["name"], "employee": employee,
@@ -5140,7 +5147,7 @@ def add_commission(company):
             **_commission_payload(co, employee, start, end))
     flash(f"Commission linked: {employee} earns {_money(rate)}/hr "
           f"on {ref_name}'s hours.")
-    return _paid_redirect(co, start, end)
+    return _commission_redirect(co, start, end)
 
 
 @bp.post("/<company>/commissions/<comm_id>/delete")
@@ -5164,7 +5171,7 @@ def delete_commission(company, comm_id):
                 **_commission_payload(
                     co, gone.get("employee") or "", start, end))
         flash("Commission link removed.")
-    return _paid_redirect(co, start, end)
+    return _commission_redirect(co, start, end)
 
 
 @bp.get("/<company>/invoice/pdf")
@@ -7250,10 +7257,16 @@ def employees():
                 "entries": len(centries), "hours": hours})
     for cname in by_company:
         by_company[cname].sort(key=lambda r: (r["person"]["name"] or "").lower())
+    commissions_by = {}
+    for link in DB.get("commissions", []):
+        commissions_by.setdefault(
+            (link.get("company"), link.get("employee")), []).append(link)
     return render_template(
         "payroll/employees.html", companies=companies,
         by_company=by_company, total=len(persons),
-        fmt_hours=_fmt_hours)
+        commission_options=_commission_options(),
+        commissions_by=commissions_by,
+        money=_money, fmt_hours=_fmt_hours)
 
 
 @bp.post("/employees")
