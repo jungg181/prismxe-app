@@ -87,7 +87,7 @@ BACKUP_FLAG_PATH = os.path.join(BASE_DIR, ".payroll_backup_requested")
 COLLECTIONS = ["companies", "rates", "entries", "expenses", "settings",
                "aliases", "variances", "jobsites", "jobsite_costs",
                "invoices", "payroll_review_tokens", "payroll_corrections",
-               "paid_markers", "job_names", "advances"]
+               "paid_markers", "job_names", "advances", "commissions"]
 
 # Email goes through the same Apps Script sendEmail action the CM
 # payroll emails used (sender info@prismxe.com) — the URL lives in
@@ -292,13 +292,121 @@ def _period_supplied():
     return start, end
 
 
+def _referred_hours(referred_company, referred_employee, start, end):
+    """Payroll hours one referred employee worked in a period
+    (alias-resolved, in their own company). Counted whether or
+    not they have a rate -- commission is on hours worked."""
+    total = 0.0
+    for e in resolve_aliases(
+            [x for x in DB.get("entries", [])
+             if x.get("company") == referred_company],
+            DB.get("aliases", []), referred_company):
+        if ((e.get("employee") or "") == referred_employee
+                and start.isoformat() <= (e.get("date") or "")
+                <= end.isoformat()):
+            try:
+                total += float(e.get("payroll_hours") or 0)
+            except (TypeError, ValueError):
+                pass
+    return round(total, 2)
+
+
+def _commission_detail(company_name, employee, start, end):
+    """Referral commission links for one recipient in one company,
+    with the period hours/amount each link earns: referred
+    employee's worked hours x the link rate (default $1/hr)."""
+    out = []
+    for c in DB.get("commissions", []):
+        if (c.get("company") != company_name
+                or (c.get("employee") or "") != employee):
+            continue
+        try:
+            rate = float(c.get("rate"))
+        except (TypeError, ValueError):
+            rate = 1.0
+        hours = _referred_hours(c.get("referred_company") or "",
+                                c.get("referred_employee") or "",
+                                start, end)
+        out.append({
+            "id": c.get("id"),
+            "referred_employee": c.get("referred_employee") or "",
+            "referred_company": c.get("referred_company") or "",
+            "rate": rate, "hours": hours,
+            "amount": round(hours * rate, 2)})
+    out.sort(key=lambda d: d["referred_employee"].lower())
+    return out
+
+
+def _attach_commissions(co, result, start, end):
+    """Add referral commission into each recipient row's Gross
+    Pay (and the period total). Billing and hours never change.
+    A recipient with no worked hours in the period still gets a
+    row when commission is owed. A no-rate recipient keeps blank
+    pay (commission shown in the panel/stub, not added to a
+    blank Gross)."""
+    recipients = {}
+    for c in DB.get("commissions", []):
+        if c.get("company") == co["name"] and c.get("employee"):
+            recipients.setdefault(c["employee"], None)
+    if not recipients:
+        for r in result["rows"]:
+            r.setdefault("commissions", [])
+            r.setdefault("commission_total", 0.0)
+        return result
+    by_name = {r["employee"]: r for r in result["rows"]}
+    for employee in recipients:
+        detail = _commission_detail(co["name"], employee, start, end)
+        total = round(sum(d["amount"] for d in detail), 2)
+        row = by_name.get(employee)
+        if row is None:
+            if total <= 0:
+                continue
+            days = result.get("days") or []
+            row = {
+                "employee": employee, "reg_hours": 0.0,
+                "ot_hours": 0.0, "total_hours": 0.0,
+                "staffing": None, "billing": None,
+                "billing_night": None, "staffing_label": "",
+                "billing_label": "",
+                "rate_segments": [{
+                    "effective_from": "", "staffing": None,
+                    "billing": None, "billing_night": None,
+                    "position": "", "shift": "",
+                    "reg_day_hours": 0.0, "reg_night_hours": 0.0,
+                    "ot_day_hours": 0.0, "ot_night_hours": 0.0,
+                    "reg_hours": 0.0, "ot_hours": 0.0,
+                    "gross_pay": None, "billing_gross": None}],
+                "reg_day_hours": 0.0, "reg_night_hours": 0.0,
+                "ot_day_hours": 0.0, "ot_night_hours": 0.0,
+                "days_detail": {}, "shift": "", "position": "",
+                "gross_pay": 0.0, "billing_gross": None,
+                "no_rate": False, "commission_only": True,
+                "days": {d: 0.0 for d in days},
+                "days_ot": {d: 0.0 for d in days}}
+            result["rows"].append(row)
+            by_name[employee] = row
+        row["commissions"] = detail
+        row["commission_total"] = total
+        if row.get("gross_pay") is not None and total:
+            row["gross_pay"] = round(row["gross_pay"] + total, 2)
+            result["totals"]["total_gross_pay"] = round(
+                (result["totals"].get("total_gross_pay") or 0)
+                + total, 2)
+    for r in result["rows"]:
+        r.setdefault("commissions", [])
+        r.setdefault("commission_total", 0.0)
+    result["rows"].sort(key=lambda r: r["employee"].lower())
+    return result
+
+
 def _payroll_for(company, start, end):
     s = _settings()
-    return compute_payroll(DB.get("entries", []), DB.get("rates", []),
-                           company["name"], start, end,
-                           ot_threshold=s["ot_threshold"],
-                           ot_multiplier=s["ot_multiplier"],
-                           aliases=DB.get("aliases", []))
+    result = compute_payroll(DB.get("entries", []), DB.get("rates", []),
+                             company["name"], start, end,
+                             ot_threshold=s["ot_threshold"],
+                             ot_multiplier=s["ot_multiplier"],
+                             aliases=DB.get("aliases", []))
+    return _attach_commissions(company, result, start, end)
 
 
 def _unpaid_summary(result, paid_dates):
@@ -354,6 +462,22 @@ def _unpaid_summary(result, paid_dates):
         else:
             ug = round(ureg * r["staffing"]
                        + uot * r["staffing"] * ot_mult, 2)
+        # Referral commission sits inside Gross Pay; the unpaid
+        # part shrinks with the paid share of worked days, so
+        # marking every day Paid leaves Remaining $0. A
+        # commission-only row (no worked days) stays fully owed.
+        commission = r.get("commission_total") or 0.0
+        if commission:
+            worked = [d for d, h in (r.get("days") or {}).items()
+                      if (h or 0) > 0]
+            if worked:
+                paid_worked = len(
+                    [d for d in worked
+                     if d in paid_dates.get(emp, {})])
+                frac = 1.0 - paid_worked / len(worked)
+            else:
+                frac = 1.0
+            ug = round(ug + commission * frac, 2)
         gross[emp] = ug
         gross_total += ug
     return {
@@ -1516,7 +1640,7 @@ _RESTORE_COLLECTIONS = ["companies", "rates", "entries", "expenses",
                         "aliases", "variances", "jobsites",
                         "jobsite_costs", "invoices",
                         "payroll_review_tokens", "payroll_corrections",
-                        "paid_markers", "advances"]
+                        "paid_markers", "advances", "commissions"]
 
 
 def _restore_data(raw):
@@ -1852,10 +1976,14 @@ def edit_company(slug):
     co["pdf_bottom_margin"] = pdf_bottom_margin
     if renamed:
         for coll in ("entries", "rates", "aliases", "variances",
-                     "expenses"):
+                     "expenses", "commissions", "advances",
+                     "paid_markers"):
             for row in DB.get(coll, []):
                 if row.get("company") == old_name:
                     row["company"] = name
+                if coll == "commissions" and \
+                        row.get("referred_company") == old_name:
+                    row["referred_company"] = name
     save_db()
     flash(f"Company {name} updated."
           + (" Entries, rates and mappings moved to the new name."
@@ -2117,8 +2245,30 @@ def company_payroll(company):
         issues=_issues_for(included, rows, start, end),
         companies=DB.get("companies", []),
         position_options=position_options,
+        commission_options=_commission_options(),
         paid_today=datetime.now(PHOENIX).date().isoformat(),
         money=_money, fmt_hours=_fmt_hours)
+
+
+def _commission_options():
+    """Every payroll employee pickable as a referred worker:
+    rate-row names plus entry names, per company, with the
+    company labelled (a referred worker can be in any company)."""
+    seen = {}
+    for c in DB.get("companies", []):
+        names = set()
+        for r in DB.get("rates", []):
+            if r.get("company") == c["name"] and r.get("name"):
+                names.add(r["name"])
+        for e in DB.get("entries", []):
+            if e.get("company") == c["name"] and e.get("employee"):
+                names.add(e["employee"])
+        for name in names:
+            seen[(c["slug"], name)] = {
+                "employee": name, "company": c["name"],
+                "company_slug": c["slug"]}
+    return sorted(seen.values(),
+                  key=lambda o: (o["employee"].lower(), o["company"]))
 
 
 @bp.post("/<company>/employee-position")
@@ -4582,6 +4732,12 @@ def _pay_stub_pdf_bytes(co, start, end, rows):
                             money(ot_rate), money(amt)])
         y = row(y, ["Total Hours", hrs(r["total_hours"]), "", ""],
                 bold=True)
+        for d in r.get("commissions") or []:
+            if d.get("amount"):
+                y = row(y, [
+                    f"Commission - {d['referred_employee']}",
+                    hrs(d["hours"]), money(d["rate"]),
+                    money(d["amount"])])
         y += 4
         gross = r.get("gross_pay")
         y = row(y, ["Gross Pay", "", "", money(gross)], bold=True,
@@ -4814,7 +4970,8 @@ def pay_stubs_pdf(company):
     start, end = _period_args()
     result = _attach_advances(co, _payroll_for(co, start, end),
                               start, end)
-    rows = [r for r in result["rows"] if r["total_hours"]]
+    rows = [r for r in result["rows"]
+            if r["total_hours"] or r.get("commission_total")]
     if not rows:
         return "No employees in this period", 404
     data = _pay_stub_pdf_bytes(co, start, end, rows)
@@ -4915,6 +5072,99 @@ def delete_advance(company, adv_id):
                                      _combine_companies(co)],
                             **{"from": start.isoformat(),
                                "to": end.isoformat()}))
+
+
+def _commission_payload(co, employee, start, end):
+    rows = _company_page_data(co, start, end)["result"]["rows"]
+    row = next((r for r in rows if r["employee"] == employee), {})
+    summary_rows = []
+    for _c in _page_companies(co):
+        summary_rows.extend(
+            _company_page_data(_c, start, end)["result"]["rows"])
+    return {"commissions": row.get("commissions") or [],
+            "commission_total": row.get("commission_total") or 0,
+            "gross_pay": row.get("gross_pay"),
+            "paid_gross": row.get("paid_gross"),
+            "remaining_gross": row.get("remaining_gross"),
+            "paid_summary": _paid_unpaid_summary(summary_rows)}
+
+
+@bp.post("/<company>/commissions")
+def add_commission(company):
+    """Link a referred employee to a recipient: the recipient
+    earns rate $/hr (default $1) on every hour the referred
+    employee works, added to Gross Pay each period."""
+    co = find_company(company)
+    if co is None:
+        return "Unknown company", 404
+    start, end = _period_args()
+    employee = (request.form.get("employee") or "").strip()
+    raw = (request.form.get("referred") or "").strip()
+    ref_slug, _, ref_name = raw.partition("||")
+    ref_co = find_company(ref_slug)
+    ref_name = ref_name.strip()
+    try:
+        rate = round(float(request.form.get("rate") or 1), 2)
+    except (TypeError, ValueError):
+        rate = 0.0
+    error = None
+    if not employee or ref_co is None or not ref_name:
+        error = "Pick a referred employee first."
+    elif rate <= 0 or rate > 100:
+        error = "Commission rate must be over $0 (max $100/hr)."
+    elif ref_name.lower() == employee.lower():
+        error = "An employee cannot earn commission on themselves."
+    elif any(c.get("company") == co["name"]
+             and (c.get("employee") or "") == employee
+             and (c.get("referred_employee") or "") == ref_name
+             and c.get("referred_company") == ref_co["name"]
+             for c in DB.get("commissions", [])):
+        error = f"{ref_name} is already linked to {employee}."
+    if error:
+        if _is_fetch():
+            return jsonify({"ok": False, "message": error}), 400
+        flash(error)
+        return _paid_redirect(co, start, end)
+    DB.setdefault("commissions", []).append({
+        "id": "comm-" + uuid.uuid4().hex[:8],
+        "company": co["name"], "employee": employee,
+        "referred_employee": ref_name,
+        "referred_company": ref_co["name"], "rate": rate,
+        "created_at": datetime.now(PHOENIX).isoformat(
+            timespec="seconds")})
+    save_db()
+    if _is_fetch():
+        return _fetch_ok(
+            f"Commission linked: {employee} earns "
+            f"{_money(rate)}/hr on {ref_name}'s hours.",
+            **_commission_payload(co, employee, start, end))
+    flash(f"Commission linked: {employee} earns {_money(rate)}/hr "
+          f"on {ref_name}'s hours.")
+    return _paid_redirect(co, start, end)
+
+
+@bp.post("/<company>/commissions/<comm_id>/delete")
+def delete_commission(company, comm_id):
+    co = find_company(company)
+    if co is None:
+        return "Unknown company", 404
+    start, end = _period_args()
+    links = DB.setdefault("commissions", [])
+    gone = next((c for c in links if c.get("id") == comm_id
+                 and c.get("company") == co["name"]), {})
+    kept = [c for c in links
+            if not (c.get("id") == comm_id
+                    and c.get("company") == co["name"])]
+    if len(kept) != len(links):
+        DB["commissions"] = kept
+        save_db()
+        if _is_fetch():
+            return _fetch_ok(
+                "Commission link removed.",
+                **_commission_payload(
+                    co, gone.get("employee") or "", start, end))
+        flash("Commission link removed.")
+    return _paid_redirect(co, start, end)
 
 
 @bp.get("/<company>/invoice/pdf")
