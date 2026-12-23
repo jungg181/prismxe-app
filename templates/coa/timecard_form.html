@@ -17,12 +17,13 @@
     </label>
   </div>
   <div class="grid3">
-    <label>Date <input type="date" name="date" required value="{{ (t.clock_in[:10] if t.clock_in) or '' }}"></label>
+    <label>Clock-in date <input type="date" name="clock_in_date" required value="{{ (t.clock_in[:10] if t.clock_in) or '' }}"></label>
     <label>Clock in <input type="time" name="clock_in" value="{{ t.clock_in[11:16] if t.clock_in }}"></label>
+    <label>Clock-out date <input type="date" name="clock_out_date" value="{{ (t.clock_out[:10] if t.clock_out) or (t.clock_in[:10] if t.clock_in) or '' }}"></label>
     <label>Clock out <input type="time" name="clock_out" value="{{ t.clock_out[11:16] if t.clock_out }}"></label>
   </div>
   <label><span>Worker-reported hours <span class="muted small">(optional)</span></span>
-    <input type="number" name="reported_hours" id="reported_hours" step="0.1" min="0" max="24" value="{{ t.reported_hours if t.reported_hours is not none }}">
+    <input type="number" name="reported_hours" id="reported_hours" step="0.1" min="0" max="999" value="{{ t.reported_hours if t.reported_hours is not none }}">
   </label>
   <div class="card" style="margin:12px 0"><div class="card-body" id="hours-summary" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
     <span>System: <b id="sys-h">—</b></span>
@@ -36,7 +37,8 @@
 </form>
 <script>
 (function(){
-  var dateEl=document.querySelector('input[name="date"]'),
+  var dateEl=document.querySelector('input[name="clock_in_date"]'),
+      outDateEl=document.querySelector('input[name="clock_out_date"]'),
       inEl=document.querySelector('input[name="clock_in"]'),
       outEl=document.querySelector('input[name="clock_out"]'),
       repEl=document.getElementById('reported_hours'),
@@ -45,9 +47,10 @@
       pill=document.getElementById('match-pill');
   function mins(t){ if(!t) return null; var p=t.split(':'); return (+p[0])*60+(+p[1]); }
   function calc(){
-    var d=dateEl.value, i=mins(inEl.value), o=mins(outEl.value), sys=null;
+    var d=dateEl.value, od=outDateEl.value||d, i=mins(inEl.value), o=mins(outEl.value), sys=null;
     if(d&&i!==null&&o!==null){
-      var h=(o-i)/60; if(h<0)h+=24;
+      var days=Math.round((new Date(od+'T00:00')-new Date(d+'T00:00'))/86400000);
+      var h=days*24+(o-i)/60; if(h<0)h+=24;
       if(h>=5)h-=1;
       sys=Math.max(0,Math.round(h*100)/100);
     }
@@ -63,7 +66,7 @@
       }
     }
   }
-  [dateEl,inEl,outEl,repEl].forEach(function(el){el.addEventListener('input',calc);el.addEventListener('change',calc);});
+  [dateEl,outDateEl,inEl,outEl,repEl].forEach(function(el){el.addEventListener('input',calc);el.addEventListener('change',calc);});
   calc();
 })();
 </script>
