@@ -5080,7 +5080,13 @@ def _commission_payload(co, employee, start, end):
     for _c in _page_companies(co):
         summary_rows.extend(
             _company_page_data(_c, start, end)["result"]["rows"])
-    return {"commissions": row.get("commissions") or [],
+    # Link list comes straight from the stored links, not the
+    # period row: a recipient with no worked hours (or no
+    # commission owed) in the default period has no row, and
+    # returning [] then hid the just-added link's Remove button
+    # on the Employees page until a manual refresh.
+    detail = _commission_detail(co["name"], employee, start, end)
+    return {"commissions": detail,
             "commission_total": row.get("commission_total") or 0,
             "gross_pay": row.get("gross_pay"),
             "paid_gross": row.get("paid_gross"),
