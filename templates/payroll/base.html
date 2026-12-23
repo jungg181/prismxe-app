@@ -361,12 +361,13 @@ tr.zero td{color:var(--text-disabled)}
        || form.classList.contains('paid-form')
        || form.classList.contains('bulk-paid-form')
        || form.classList.contains('prepaid-form')
+       || form.classList.contains('commission-form')
        || form.hasAttribute('data-autosave')) return;
     if(form.enctype && form.enctype.indexOf('multipart') >= 0) return;
     try{
       var open = [];
       document.querySelectorAll('[id]').forEach(function(el){
-        if(/^(days|adv)-/.test(el.id) && el.style.display !== 'none'
+        if(/^(days|adv|comm)-/.test(el.id) && el.style.display !== 'none'
            && el.style.display !== '') open.push(el.id);
         if(el.id.indexOf('add-') === 0 && el.style.display === 'block') open.push(el.id);
       });
