@@ -126,6 +126,7 @@ r = c.post(f"/coa/chat/room/{rid}/send",
            content_type="multipart/form-data")
 check("video upload ok",
       r.get_json()["message"]["attachment"]["kind"] == "video")
+video_url = r.get_json()["message"]["attachment"]["url"]
 r = c.post(f"/coa/chat/room/{rid}/send",
            data={"file": (io.BytesIO(b"MZ"), "evil.exe")},
            content_type="multipart/form-data")
@@ -164,6 +165,36 @@ check("1:1 thread has old + new, no room msgs",
 r = c.get(f"/coa/chat/room/{rid}")
 check("room page has Remove + Add selected",
       b"Remove" in r.data and b"Add selected" in r.data)
+check("room page has Delete room", b"Delete room" in r.data)
+r = c.get("/coa/chat")
+check("inbox room row has Delete", b"Delete" in r.data)
+
+# delete room: admin only; room + messages + attachment files go,
+# members lose access immediately, 1:1 untouched
+upload_dir = os.path.join(TMP, "chat_uploads")
+room_files = [os.path.basename(url), os.path.basename(video_url)]
+check("room attachment files on disk",
+      all(os.path.isfile(os.path.join(upload_dir, f)) for f in room_files))
+r = c2.post(f"/coa/chat/room/{rid}/delete")  # no admin session
+check("non-admin cannot delete room",
+      r.status_code == 302 and len(cb.DB["chat_rooms"]) == 1)
+r = c.post(f"/coa/chat/room/{rid}/delete")
+check("admin delete redirects to inbox",
+      r.status_code == 302 and r.headers["Location"].endswith("/coa/chat"))
+check("room deleted", cb.DB["chat_rooms"] == [])
+check("room messages deleted, 1:1 kept",
+      all(not m.get("room_id") for m in cb.DB["messages"])
+      and any(m["text"] == "old 1:1" for m in cb.DB["messages"]))
+check("room attachment files deleted",
+      all(not os.path.exists(os.path.join(upload_dir, f))
+          for f in room_files))
+check("member room list empty after delete",
+      c.get("/coa/api/chat/rooms", headers=hdr("w1")).get_json()["rooms"] == [])
+check("member room access gone after delete",
+      c.get(f"/coa/api/chat/rooms/{rid}", headers=hdr("w1")).status_code == 404)
+check("deleted attachment no longer served", c.get(url).status_code == 404)
+check("admin room page gone after delete",
+      c.get(f"/coa/chat/room/{rid}").status_code == 404)
 
 print(f"\n{len(passed)} passed, {len(failed)} failed")
 sys.exit(1 if failed else 0)
