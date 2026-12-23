@@ -9,6 +9,8 @@
 .bubble{max-width:78%;padding:9px 13px;border-radius:14px;font-size:.92rem;line-height:1.38;white-space:pre-wrap;word-wrap:break-word}
 .bubble.admin{align-self:flex-end;background:var(--brand);color:#fff;border-bottom-right-radius:4px}
 .bubble.worker{align-self:flex-start;background:var(--input-bg);border:1px solid var(--line);border-bottom-left-radius:4px}
+.bubble img{max-width:100%;border-radius:8px;display:block}
+.bubble video{max-width:100%;border-radius:8px;display:block}
 .bubble .tm{display:block;font-size:.7rem;margin-top:4px;opacity:.65}
 .th-form{display:flex;gap:8px;margin-top:10px;align-items:flex-end}
 .th-form textarea{flex:1;max-width:none!important;resize:none;height:46px;min-height:46px;max-height:140px;background:var(--input-bg);color:var(--ink);border:1.5px solid #c3cad5;border-radius:10px;padding:12px;font:inherit}
@@ -26,16 +28,19 @@
   {% if not has_device %}<div class="msg info">{{ w.name }} hasn't opened chat on their phone yet. They'll see your messages after verifying in the app's Chat tab.</div>{% endif %}
   <div class="th-box" id="box">
     {% for m in messages %}
-      <div class="bubble {{ m.sender }}">{{ m.text }}<span class="tm">{{ 'You' if m.sender == 'admin' else w.name }} · {{ m.time }}</span></div>
+      <div class="bubble {{ m.sender }}">{% if m.attachment %}{% if m.attachment.kind == 'image' %}<a href="{{ m.attachment.url }}" target="_blank"><img src="{{ m.attachment.url }}" alt="Photo"></a>{% else %}<video controls preload="metadata" src="{{ m.attachment.url }}"></video>{% endif %}{% endif %}{{ m.text }}<span class="tm">{{ 'You' if m.sender == 'admin' else w.name }} · {{ m.time }}</span></div>
     {% else %}
       <div class="empty" id="empty">No messages yet.</div>
     {% endfor %}
   </div>
   <form class="th-form" onsubmit="send();return false">
+    <label class="btn secondary" title="Send a photo or video" style="cursor:pointer">📎
+      <input type="file" id="file" accept="image/*,video/mp4,video/webm,video/quicktime" hidden onchange="sendFile(this)">
+    </label>
     <textarea id="ta" placeholder="Message {{ w.name }}" maxlength="1000"></textarea>
     <button class="btn primary" type="submit">Send</button>
   </form>
-  <p class="muted small" style="margin-top:6px">Enter to send · Shift+Enter for a new line</p>
+  <p class="muted small" style="margin-top:6px">Enter to send · Shift+Enter for a new line · 📎 photo (max 10 MB) or video (max 50 MB)</p>
 </div>
 <script>
 const WID = {{ w.id|tojson }}, WNAME = {{ w.name|tojson }};
@@ -46,7 +51,16 @@ box.scrollTop = box.scrollHeight;
 function add(m){
   if (m.seq <= seq) return; seq = m.seq;
   const e = document.getElementById('empty'); if (e) e.remove();
-  const d = document.createElement('div'); d.className = 'bubble ' + m.sender; d.textContent = m.text;
+  const d = document.createElement('div'); d.className = 'bubble ' + m.sender;
+  if (m.attachment) {
+    if (m.attachment.kind === 'image') {
+      const a = document.createElement('a'); a.href = m.attachment.url; a.target = '_blank';
+      const img = document.createElement('img'); img.src = m.attachment.url; a.appendChild(img); d.appendChild(a);
+    } else {
+      const v = document.createElement('video'); v.controls = true; v.preload = 'metadata'; v.src = m.attachment.url; d.appendChild(v);
+    }
+  }
+  d.appendChild(document.createTextNode(m.text || ''));
   const t = document.createElement('span'); t.className = 'tm'; t.textContent = (m.sender === 'admin' ? 'You' : WNAME) + ' · ' + m.time;
   d.appendChild(t); box.appendChild(d); box.scrollTop = box.scrollHeight;
 }
@@ -65,6 +79,15 @@ async function send(){
     const d = await r.json();
     if (d.ok) add(d.message); else { alert(d.error || 'Not sent.'); ta.value = text; }
   } catch(e) { alert('Not sent — check your connection.'); ta.value = text; }
+}
+async function sendFile(input){
+  const f = input.files[0]; input.value = ''; if (!f) return;
+  const fd = new FormData(); fd.append('file', f); fd.append('text', ta.value.trim());
+  try {
+    const r = await fetch(BASE + '/send', {method:'POST', body: fd});
+    const d = await r.json();
+    if (d.ok) { ta.value = ''; add(d.message); } else alert(d.error || 'Not sent.');
+  } catch(e) { alert('Not sent — check your connection.'); }
 }
 ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
 setInterval(poll, 4000);
