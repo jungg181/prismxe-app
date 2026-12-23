@@ -25,7 +25,7 @@ from flask import (Flask, render_template, request, jsonify, send_file,
 
 app = Flask(__name__, template_folder="templates", static_folder="static")
 app.secret_key = os.environ.get("SECRET_KEY", "dev-secret-key-change-me")
-app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024  # 16 MB
+app.config["MAX_CONTENT_LENGTH"] = 52 * 1024 * 1024  # 52 MB (COA chat videos up to 50 MB)
 
 # Portal entry password (Render env PORTAL_PASSWORD). When set, the
 # portal page and the app-catalog JSON require it once per session.
