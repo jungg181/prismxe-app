@@ -293,10 +293,10 @@
           <td colspan="8" style="background:var(--card);padding:10px 14px">
             <div class="small muted" style="margin-bottom:6px">Day-by-day hours for {{ r.employee }}{% if combine_cos %} ({{ r.company_name }}){% endif %} — fix a wrong day here; hours and clock times save together (or press Save on the row), totals and overtime recalculate automatically.</div>
             <table style="width:auto;margin:0">
-              <thead><tr><th>Date</th><th>Day</th><th>Clock-In</th><th>Clock-Out</th><th>Meal</th><th class="num">Hours</th><th>Paid</th><th>Payroll-Link</th></tr></thead>
+              <thead><tr><th>Clock-In Date</th><th>Day</th><th>Clock-In</th><th>Clock-Out</th><th>Clock-Out Date</th><th>Meal</th><th class="num">Hours</th><th>Paid</th><th>Payroll-Link</th></tr></thead>
               <tbody>
                 {% for d in r.day_list %}
-                <tr>
+                <tr data-in-date="{{ d.date }}">
                   <td style="white-space:nowrap">{{ d.date }}</td>
                   <td>{{ d.weekday }}</td>
                   <td>
@@ -311,6 +311,13 @@
                     <input name="clock_out" form="hrs-{{ d.id }}" type="text" value="{{ d.clock_out }}"{{ (' class="filled"' if d.clock_out else '') | safe }} aria-label="Clock-out for {{ r.employee }} on {{ d.date }}" style="width:90px">
                     {% else %}
                     <input name="clock_out" form="hrs-new-{{ emp_idx }}-{{ loop.index }}" type="text" value="" aria-label="Clock-out for {{ r.employee }} on {{ d.date }} (no entry yet)" style="width:90px">
+                    {% endif %}
+                  </td>
+                  <td>
+                    {% if d.id %}
+                    <input name="clock_out_date" form="hrs-{{ d.id }}" type="date" value="{{ d.clock_out_date }}"{{ (' class="filled"' if d.clock_out_date else '') | safe }} aria-label="Clock-out date for {{ r.employee }} on {{ d.date }}" style="width:150px">
+                    {% else %}
+                    <input name="clock_out_date" form="hrs-new-{{ emp_idx }}-{{ loop.index }}" type="date" value="" aria-label="Clock-out date for {{ r.employee }} on {{ d.date }} (no entry yet)" style="width:150px">
                     {% endif %}
                   </td>
                   <td style="text-align:center">
@@ -473,14 +480,50 @@ function parseClock(s) {
   if (h > 23 || min > 59) return null;
   return h * 60 + min;
 }
-function calcHours(clockIn, clockOut, meal) {
+function dayDiff(inDate, outDate) {
+  if (!inDate || !outDate) return null;
+  var a = Date.parse(inDate + 'T00:00:00Z');
+  var b = Date.parse(outDate + 'T00:00:00Z');
+  if (isNaN(a) || isNaN(b)) return null;
+  return Math.round((b - a) / 86400000);
+}
+function shiftDate(iso, days) {
+  var t = Date.parse(iso + 'T00:00:00Z');
+  if (isNaN(t)) return iso;
+  return new Date(t + days * 86400000).toISOString().slice(0, 10);
+}
+function calcHours(clockIn, clockOut, meal, inDate, outDate) {
   var a = parseClock(clockIn), b = parseClock(clockOut);
   if (a === null || b === null) return null;
-  if (b < a) b += 1440;
+  var dd = dayDiff(inDate, outDate);
+  if (dd === null) { if (b < a) b += 1440; }
+  else b += dd * 1440;
   var h = (b - a) / 60;
   if (meal) h -= 1;
   if (h < 0) h = 0;
   return Math.round(h * 100) / 100;
+}
+// Keep the Clock-Out Date in step when a clock time changes:
+// overnight (out at/before in) lands on the next day, an evening
+// out on the same day; a date further out (multi-day) is kept.
+function syncOutDate(row) {
+  var ci = row.querySelector('input[name="clock_in"]');
+  var co = row.querySelector('input[name="clock_out"]');
+  var od = row.querySelector('input[name="clock_out_date"]');
+  var inDate = row.getAttribute('data-in-date') || '';
+  if (!ci || !co || !od || !inDate) return;
+  var a = parseClock(ci.value), b = parseClock(co.value);
+  if (b === null) { od.value = ''; od.classList.remove('filled'); return; }
+  if (a === null) {
+    if (!od.value) od.value = inDate;
+  } else if (b <= a) {
+    var dd = dayDiff(inDate, od.value);
+    if (dd === null || dd < 1) od.value = shiftDate(inDate, 1);
+  } else {
+    var dd2 = dayDiff(inDate, od.value);
+    if (dd2 === null || dd2 === 1) od.value = inDate;
+  }
+  od.classList.toggle('filled', od.value !== '');
 }
 // A Meal tick with no usable clock times still deducts 1h from the
 // hours shown; unticking adds it back.
@@ -515,15 +558,21 @@ function mealAdjust(hours, meal) {
   }
   document.querySelectorAll('tr[id^="days-"] input').forEach(function(input){
     input.addEventListener('change', function(){
-      if (input.name === 'clock_in' || input.name === 'clock_out' || input.name === 'meal_break') {
+      if (input.name === 'clock_in' || input.name === 'clock_out' || input.name === 'clock_out_date' || input.name === 'meal_break') {
         var row = input.closest('tr');
         if (row) {
           var ci = row.querySelector('input[name="clock_in"]');
           var co = row.querySelector('input[name="clock_out"]');
+          var od = row.querySelector('input[name="clock_out_date"]');
           var mb = row.querySelector('input[name="meal_break"]');
           var hrs = row.querySelector('input[name="payroll_hours"]');
+          if (input.name === 'clock_in' || input.name === 'clock_out') {
+            syncOutDate(row);
+          }
           if (ci && co && hrs) {
-            var h = calcHours(ci.value, co.value, mb && mb.checked);
+            var h = calcHours(ci.value, co.value, mb && mb.checked,
+              row.getAttribute('data-in-date') || '',
+              od ? od.value : '');
             if (h !== null) { hrs.value = h; }
             else if (input.name === 'meal_break') {
               // No usable clock times: a Meal tick still deducts
