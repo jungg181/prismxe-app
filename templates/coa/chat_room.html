@@ -1,0 +1,117 @@
+{% extends "coa/base.html" %}
+{% block title %}Chat · {{ room.name }}{% endblock %}
+{% block content %}
+<style>
+.th-wrap{max-width:760px}
+.th-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.th-head h1{margin:0}
+.th-box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;height:calc(100vh - 430px);min-height:280px;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+.bubble{max-width:78%;padding:9px 13px;border-radius:14px;font-size:.92rem;line-height:1.38;white-space:pre-wrap;word-wrap:break-word}
+.bubble.admin{align-self:flex-end;background:var(--brand);color:#fff;border-bottom-right-radius:4px}
+.bubble.worker{align-self:flex-start;background:var(--input-bg);border:1px solid var(--line);border-bottom-left-radius:4px}
+.bubble .tm{display:block;font-size:.7rem;margin-top:4px;opacity:.65}
+.bubble img{max-width:100%;border-radius:8px;display:block}
+.bubble video{max-width:100%;border-radius:8px;display:block}
+.th-form{display:flex;gap:8px;margin-top:10px;align-items:flex-end}
+.th-form textarea{flex:1;max-width:none!important;resize:none;height:46px;min-height:46px;max-height:140px;background:var(--input-bg);color:var(--ink);border:1.5px solid #c3cad5;border-radius:10px;padding:12px;font:inherit}
+.th-form textarea::placeholder{color:rgba(17,24,39,.32)}
+.th-form textarea:focus{outline:none;border-color:var(--brand)}
+.empty{color:var(--muted);text-align:center;margin:auto;font-size:.88rem}
+.members{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px}
+.mem-row{display:flex;align-items:center;gap:10px;padding:5px 0}
+.mem-row .nm{flex:1}
+.add-mem{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:10px}
+.add-mem select{min-width:240px}
+</style>
+<div class="th-wrap">
+  <p style="margin:0 0 8px"><a class="muted small" href="{{ url_for('coa.chat_inbox') }}">← All chats</a></p>
+  <div class="th-head"><h1>{{ room.name }}</h1><span class="muted small">{{ room.members|length }} member(s)</span></div>
+
+  <div class="members">
+    <b>Members</b>
+    {% for mem in room.members %}
+    <div class="mem-row"><span class="nm">{{ mem.name }}</span>
+      <form method="post" action="{{ url_for('coa.chat_room_remove_member', rid=room.id, wid=mem.id) }}"
+            onsubmit="return confirm('Remove {{ mem.name }} from this room? They lose access right away.')">
+        <button class="btn danger small" type="submit">Remove</button>
+      </form>
+    </div>
+    {% else %}<p class="muted small">No members yet. Add workers below.</p>{% endfor %}
+    <form class="add-mem" method="post" action="{{ url_for('coa.chat_room_add_member', rid=room.id) }}">
+      <select name="member_ids" multiple size="4">
+        {% for w in workers %}{% if w.id not in room.member_ids %}
+        <option value="{{ w.id }}">{{ w.name }}{% if w.position %} · {{ w.position }}{% endif %}</option>
+        {% endif %}{% endfor %}
+      </select>
+      <button class="btn primary" type="submit">Add selected</button>
+    </form>
+    <p class="muted small">Hold Ctrl (or Cmd) to pick several workers at once.</p>
+  </div>
+
+  <div class="th-box" id="box">
+    {% for m in messages %}
+      <div class="bubble {{ m.sender }}">{% if m.attachment %}{% if m.attachment.kind == 'image' %}<a href="{{ m.attachment.url }}" target="_blank"><img src="{{ m.attachment.url }}" alt="Photo"></a>{% else %}<video controls preload="metadata" src="{{ m.attachment.url }}"></video>{% endif %}{% endif %}{{ m.text }}<span class="tm">{{ 'You' if m.sender == 'admin' else m.sender_name }} · {{ m.time }}</span></div>
+    {% else %}
+      <div class="empty" id="empty">No messages yet.</div>
+    {% endfor %}
+  </div>
+  <form class="th-form" onsubmit="send();return false">
+    <label class="btn secondary" title="Send a photo or video" style="cursor:pointer">📎
+      <input type="file" id="file" accept="image/*,video/mp4,video/webm,video/quicktime" hidden onchange="sendFile(this)">
+    </label>
+    <textarea id="ta" placeholder="Message everyone in {{ room.name }}" maxlength="1000"></textarea>
+    <button class="btn primary" type="submit">Send</button>
+  </form>
+  <p class="muted small" style="margin-top:6px">Enter to send · 📎 photo (max 10 MB) or video (max 50 MB)</p>
+</div>
+<script>
+const BASE = {{ url_for('coa.chat_room', rid=room.id)|tojson }};
+let seq = {{ (messages[-1].seq if messages else 0)|tojson }};
+const box = document.getElementById('box'), ta = document.getElementById('ta');
+box.scrollTop = box.scrollHeight;
+function add(m){
+  if (m.seq <= seq) return; seq = m.seq;
+  const e = document.getElementById('empty'); if (e) e.remove();
+  const d = document.createElement('div'); d.className = 'bubble ' + m.sender;
+  if (m.attachment) {
+    if (m.attachment.kind === 'image') {
+      const a = document.createElement('a'); a.href = m.attachment.url; a.target = '_blank';
+      const img = document.createElement('img'); img.src = m.attachment.url; a.appendChild(img); d.appendChild(a);
+    } else {
+      const v = document.createElement('video'); v.controls = true; v.preload = 'metadata'; v.src = m.attachment.url; d.appendChild(v);
+    }
+  }
+  d.appendChild(document.createTextNode(m.text || ''));
+  const t = document.createElement('span'); t.className = 'tm';
+  t.textContent = (m.sender === 'admin' ? 'You' : (m.sender_name || 'Worker')) + ' · ' + m.time;
+  d.appendChild(t); box.appendChild(d); box.scrollTop = box.scrollHeight;
+}
+async function poll(){
+  try {
+    const r = await fetch(BASE + '/poll?after=' + seq); if (!r.ok) return;
+    const d = await r.json(); d.messages.forEach(add);
+    const b = document.getElementById('nav-chat-badge'); if (b) { b.textContent = d.unread_total; b.style.display = d.unread_total ? '' : 'none'; }
+  } catch(e) {}
+}
+async function send(){
+  const text = ta.value.trim(); if (!text) return;
+  ta.value = '';
+  try {
+    const r = await fetch(BASE + '/send', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({text})});
+    const d = await r.json();
+    if (d.ok) add(d.message); else { alert(d.error || 'Not sent.'); ta.value = text; }
+  } catch(e) { alert('Not sent — check your connection.'); ta.value = text; }
+}
+async function sendFile(input){
+  const f = input.files[0]; input.value = ''; if (!f) return;
+  const fd = new FormData(); fd.append('file', f); fd.append('text', ta.value.trim());
+  try {
+    const r = await fetch(BASE + '/send', {method:'POST', body: fd});
+    const d = await r.json();
+    if (d.ok) { ta.value = ''; add(d.message); } else alert(d.error || 'Not sent.');
+  } catch(e) { alert('Not sent — check your connection.'); }
+}
+ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
+setInterval(poll, 4000);
+</script>
+{% endblock %}
