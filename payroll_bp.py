@@ -1173,7 +1173,49 @@ def _hours_only_clock_out(clock_in, hours, day):
     return "%d:%02d" % (out_m // 60, out_m % 60), out_date
 
 
-def _prep_entry_edit(existing, day, clock_in, clock_out, hours):
+def _effective_out_date(day, clock_in, clock_out, stored):
+    """Clock-out date to SHOW for an entry: the stored date when
+    set, else the next day for an overnight span (out at/before
+    in), else the clock-in date itself. Blank when there is no
+    clock-out time at all."""
+    if not (clock_out or "").strip():
+        return ""
+    stored = (stored or "").strip()
+    if stored:
+        return stored
+    _in_m = _clock_minutes(clock_in)
+    _out_m = _clock_minutes(clock_out)
+    if _in_m is not None and _out_m is not None and _out_m <= _in_m:
+        try:
+            return (date.fromisoformat(day)
+                    + timedelta(days=1)).isoformat()
+        except (ValueError, TypeError):
+            return day or ""
+    return day or ""
+
+
+def _span_hours(day, clock_in, clock_out, out_date, meal_break):
+    """Hours for a clock-in date/time to clock-out date/time span,
+    minus 1h for a meal break. None when either time is missing
+    or unparseable, or the span is not positive."""
+    _in_m = _clock_minutes(clock_in)
+    _out_m = _clock_minutes(clock_out)
+    if _in_m is None or _out_m is None:
+        return None
+    try:
+        _days = (date.fromisoformat(out_date or day)
+                 - date.fromisoformat(day)).days
+    except (ValueError, TypeError):
+        return None
+    _mins = _days * 1440 + _out_m - _in_m
+    if _mins <= 0:
+        return None
+    _h = _mins / 60.0 - (1.0 if meal_break else 0.0)
+    return max(0.0, round(_h, 2))
+
+
+def _prep_entry_edit(existing, day, clock_in, clock_out, hours,
+                     submitted_out_date=None):
     """Prepare an edit of an existing entry's times/hours.
 
     Returns (clock_in, clock_out, clock_out_date, old) where old is
@@ -1181,6 +1223,12 @@ def _prep_entry_edit(existing, day, clock_in, clock_out, hours):
     entry is new). The clock-out date is re-derived from the times
     only when the times changed; when nothing changed the stored
     value is kept, never silently "fixed".
+
+    submitted_out_date is the Clock-Out Date field from the Days
+    list (None when the caller has no such field). An explicit
+    date the user changed wins over the derived one, so a
+    multi-day span can be recorded; a date left as shown does
+    not block the times/hours rules below.
 
     Hours-only rule (user, 2026-11-25): when the clock times are
     unchanged but the hours changed, move clock-out to clock-in +
@@ -1197,6 +1245,35 @@ def _prep_entry_edit(existing, day, clock_in, clock_out, hours):
             "clock_out_date": existing.get("clock_out_date"),
             "payroll_hours": float(existing.get("payroll_hours") or 0),
         }
+    # Explicit Clock-Out Date from the Days list.
+    _sub = None
+    if submitted_out_date is not None:
+        _sub = (submitted_out_date or "").strip()
+        try:
+            if _sub and date.fromisoformat(_sub) < date.fromisoformat(day):
+                _sub = ""  # before clock-in: not a real out date
+        except (ValueError, TypeError):
+            _sub = ""
+        if not clock_out:
+            _sub = ""
+    _old_eff = ""
+    if old is not None:
+        _old_eff = _effective_out_date(
+            day, old["clock_in"], old["clock_out"],
+            old["clock_out_date"])
+    if _sub and _sub != _old_eff and clock_out:
+        # The user picked this date: keep it (same-day is stored
+        # as None, the existing convention).
+        return clock_in, clock_out, (None if _sub == day else _sub), old
+    if (_sub and _sub == _old_eff and _sub != day and old is not None
+            and not (hours is not None
+                     and float(hours) != old["payroll_hours"]
+                     and clock_in == old["clock_in"]
+                     and clock_out == old["clock_out"])):
+        # Date left as shown (e.g. derived next day): persist it
+        # explicitly. Skipped for an hours-only edit, which moves
+        # clock-out (and its date) below.
+        return clock_in, clock_out, _sub, old
     if old is None:
         # New entry: derive the clock-out date from the times.
         _in_m = _clock_minutes(clock_in)
@@ -2147,6 +2224,7 @@ def _company_page_data(co, start, end):
                 day_list.append({"id": None, "date": d, "weekday": _wd,
                                  "payroll_hours": 0, "meal_break": False,
                                  "clock_in": "", "clock_out": "",
+                                 "clock_out_date": "",
                                  "payroll_link": ""})
             else:
                 for e in es:
@@ -2157,6 +2235,10 @@ def _company_page_data(co, start, end):
                         "meal_break": bool(e.get("meal_break")),
                         "clock_in": _norm_clock(e.get("clock_in") or ""),
                         "clock_out": _norm_clock(e.get("clock_out") or ""),
+                        "clock_out_date": _effective_out_date(
+                            d, e.get("clock_in") or "",
+                            e.get("clock_out") or "",
+                            e.get("clock_out_date")),
                         "payroll_link": (e.get("payroll_link") or ""),
                     })
         r["company_name"] = co["name"]
@@ -2595,10 +2677,24 @@ def update_entry_hours(company, entry_id):
     clock_out = (request.form.get("clock_out") or "").strip()
     meal_break = (request.form.get("meal_break") == "1")
     payroll_link = (request.form.get("payroll_link") or "").strip()
+    submitted_out_date = request.form.get("clock_out_date")
     for e in DB["entries"]:
         if e.get("id") == entry_id and e.get("company") == co["name"]:
+            _old_eff = _effective_out_date(
+                e.get("date"), e.get("clock_in") or "",
+                e.get("clock_out") or "", e.get("clock_out_date"))
             clock_in, clock_out, _out_date, _old = _prep_entry_edit(
-                e, e.get("date"), clock_in, clock_out, hours)
+                e, e.get("date"), clock_in, clock_out, hours,
+                submitted_out_date=submitted_out_date)
+            if (submitted_out_date is not None
+                    and (submitted_out_date or "").strip() != _old_eff):
+                # Clock-Out Date was changed: hours follow the
+                # full date+time span.
+                _span = _span_hours(
+                    e.get("date"), clock_in, clock_out,
+                    _out_date or e.get("date"), meal_break)
+                if _span is not None:
+                    hours = _span
             e["payroll_hours"] = hours
             e["clock_in"] = clock_in
             e["clock_out"] = clock_out
@@ -2655,8 +2751,22 @@ def add_day_hours(company):
         # clock-in date; clock_out_date records the next day. When
         # only the hours changed, clock-out moves to clock-in +
         # hours (see _prep_entry_edit).
+        submitted_out_date = request.form.get("clock_out_date")
+        _old_eff = ""
+        if existing is not None:
+            _old_eff = _effective_out_date(
+                day, existing.get("clock_in") or "",
+                existing.get("clock_out") or "",
+                existing.get("clock_out_date"))
         clock_in, clock_out, _out_date, _old = _prep_entry_edit(
-            existing, day, clock_in, clock_out, hours)
+            existing, day, clock_in, clock_out, hours,
+            submitted_out_date=submitted_out_date)
+        if (submitted_out_date is not None
+                and (submitted_out_date or "").strip() != _old_eff):
+            _span = _span_hours(day, clock_in, clock_out,
+                                _out_date or day, meal_break)
+            if _span is not None:
+                hours = _span
         if existing is not None:
             existing["payroll_hours"] = hours
             existing["clock_in"] = clock_in
