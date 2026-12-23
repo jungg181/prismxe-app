@@ -25,7 +25,12 @@
 </style>
 <div class="th-wrap">
   <p style="margin:0 0 8px"><a class="muted small" href="{{ url_for('coa.chat_inbox') }}">← All chats</a></p>
-  <div class="th-head"><h1>{{ room.name }}</h1><span class="muted small">{{ room.members|length }} member(s)</span></div>
+  <div class="th-head"><h1>{{ room.name }}</h1><span class="muted small">{{ room.members|length }} member(s)</span>
+    <form method="post" action="{{ url_for('coa.chat_room_delete', rid=room.id) }}" style="margin-left:auto"
+          onsubmit='return confirm({{ ("Delete room \"" ~ room.name ~ "\"? All its messages and photos/videos will be deleted. This cannot be undone.")|tojson }})'>
+      <button class="btn danger small" type="submit">Delete room</button>
+    </form>
+  </div>
 
   <div class="members">
     <b>Members</b>
