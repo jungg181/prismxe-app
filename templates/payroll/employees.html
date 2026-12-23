@@ -9,6 +9,11 @@
 .emp-table th, .emp-table td { text-align: center; }
 .emp-table th:first-child, .emp-table td:first-child { text-align: left; }
 .emp-table td:first-child { overflow: hidden; text-overflow: ellipsis; }
+/* Commission panel spans all columns: undo the first-column
+   ellipsis/nowrap clipping so the description wraps and the
+   nested links table (with Remove buttons) stays visible. */
+.emp-table tr.comm-panel > td { white-space: normal; overflow: visible; text-overflow: clip; }
+.emp-table tr.comm-panel table { white-space: normal; max-width: 100%; }
 /* Add employee: 5 fields on the first row, so Billing sits next to
    Staffing instead of wrapping below it. */
 .form-grid.add-emp-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
@@ -80,7 +85,7 @@
           <td class="num">{{ row.rate.billing if row.rate and row.rate.billing is not none else '—' }}</td>
           <td class="num">{{ row.entries }}</td>
           <td class="num">{{ fmt_hours(row.hours) }}</td>
-          {% set comm_links = commissions_by.get((c.name, row.person.name), []) %}
+          {% set comm_links = commissions_by.get((c.name, row.person.name), []) %}{% set emp_idx = loop.index %}
           <td><button class="btn secondary small" id="commission-btn-{{ c.slug }}-{{ loop.index }}" type="button" onclick="var el=document.getElementById('comm-{{ c.slug }}-{{ loop.index }}');el.style.display=el.style.display==='none'?'':'none';">Commission{% if comm_links %} ({{ comm_links|length }}){% endif %}</button></td>
           <td>
             <form data-ajax data-toggle-active method="post" action="{{ url_for('.employee_status', person=row.person.employee_id or row.person.name) }}" class="inline-form">
@@ -96,7 +101,7 @@
               <thead><tr><th>Referred employee</th><th>Their company</th><th class="num">Rate</th><th></th></tr></thead>
               <tbody id="comm-list-{{ c.slug }}-{{ loop.index }}">
                 {% for d in comm_links %}
-                <tr><td style="white-space:nowrap">{{ d.referred_employee }}</td><td>{{ d.referred_company }}</td><td class="num">{{ money(d.rate) }}/hr</td><td><form class="commission-form" data-emp-idx="{{ c.slug }}-{{ loop.index }}" method="post" action="{{ url_for('.delete_commission', company=c.slug, comm_id=d.id, return_to='employees') }}" data-confirm="Remove commission link {{ d.referred_employee }} → {{ row.person.name }}?" style="display:inline"><button class="btn danger small" type="submit">Remove</button></form></td></tr>
+                <tr><td style="white-space:nowrap">{{ d.referred_employee }}</td><td>{{ d.referred_company }}</td><td class="num">{{ money(d.rate) }}/hr</td><td><form class="commission-form" data-emp-idx="{{ c.slug }}-{{ emp_idx }}" method="post" action="{{ url_for('.delete_commission', company=c.slug, comm_id=d.id, return_to='employees') }}" data-confirm="Remove commission link {{ d.referred_employee }} → {{ row.person.name }}?" style="display:inline"><button class="btn danger small" type="submit">Remove</button></form></td></tr>
                 {% endfor %}
               </tbody>
             </table>
@@ -133,8 +138,8 @@ function applyEmpFilters(){
   });
   document.querySelectorAll('.emp-company').forEach(function(card){
     var companyMatch = (empCompany === 'all' || card.dataset.company === empCompany);
-    card.querySelectorAll('tbody tr.comm-panel').forEach(function(tr){ tr.style.display='none'; });
-    var rows = card.querySelectorAll('tbody tr:not(.comm-panel)');
+    card.querySelectorAll('.emp-table > tbody > tr.comm-panel').forEach(function(tr){ tr.style.display='none'; });
+    var rows = card.querySelectorAll('.emp-table > tbody > tr:not(.comm-panel)');
     var shown = 0;
     rows.forEach(function(tr){
       var match = companyMatch &&
