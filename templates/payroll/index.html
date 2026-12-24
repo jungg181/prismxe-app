@@ -38,17 +38,17 @@ details.accordion summary{cursor:pointer;font-weight:600}
 {% block content %}
 <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
   <h1 style="flex:1;margin-bottom:4px">Payroll</h1>
-  <button class="btn" type="button" onclick="openModal('add-company-modal')">+ Add company</button>
+  {% if payroll_is_admin %}<button class="btn" type="button" onclick="openModal('add-company-modal')">+ Add company</button>{% endif %}
 </div>
 <p class="sub">Weekly overtime (Mon–Sun, over 40h at 1.5×). Rates come from PrismXe Info and can be edited per company under Rates. Track profit per job under <a href="{{ url_for('.jobsites') }}">Jobsites</a>.</p>
 
-<div class="backup-bar">
+{% if payroll_is_admin %}<div class="backup-bar">
   <a class="btn secondary small" href="{{ url_for('.backup_zip', **{'from': default_from, 'to': default_to}) }}">☁️ Backup now</a>
   <button class="btn secondary small" type="button" onclick="openModal('restore-modal')">📥 Restore</button>
   <span class="small muted">Last backup: {{ last_backup_at[:16].replace('T', ' ') if last_backup_at else 'never' }}</span>
   <span class="spacer"></span>
   <span class="small muted">Google Drive backup: Backup now queues an upload to Drive (PrismXE Data / PrismXE_Backups) and downloads JSON + CSV</span>
-</div>
+</div>{% endif %}
 
 <div class="card">
   <form method="get" action="{{ url_for('.index') }}">
