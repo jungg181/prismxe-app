@@ -26,6 +26,11 @@
 <body>
 <div class="card">
   <div class="brand"><span class="mark">P</span><span>Payroll</span></div>
+  {% if already %}
+  <p class="muted">This browser is already signed in as <b>{{ already }}</b>.</p>
+  <p><a href="{{ next or '/payroll/' }}" style="color:#1ABB9C">Continue to Payroll as {{ already }}</a></p>
+  <p class="muted"><a href="/payroll/logout?full=1" style="color:#1ABB9C">Sign out</a> and sign in as someone else.</p>
+  {% else %}
   <p class="muted">Sign in to Payroll.</p>
   <form method="post" action="{{ url_for('payroll.payroll_login') }}">
     <input type="hidden" name="next" value="{{ next }}">
@@ -38,6 +43,7 @@
     <button type="submit">Sign in</button>
     {% if error %}<div class="err">{{ error }}</div>{% endif %}
   </form>
+  {% endif %}
   <p class="muted" style="margin:14px 0 0">Accounting? <a href="/master/signup" style="color:#1ABB9C">Sign up</a> — admin confirmation required.</p>
 </div>
 </body>
