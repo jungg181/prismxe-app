@@ -245,7 +245,7 @@
       <colgroup><col style="width:300px"><col style="width:140px"><col style="width:120px"><col style="width:215px"><col class="billing-col" style="width:160px"><col class="billing-col" style="width:115px"><col style="width:125px"><col style="width:355px"></colgroup>
       <thead><tr class="paid-date-row">
         <th></th><th></th><th></th><th></th>
-        <th class="billing-col billing-toggle-cell" colspan="2"><button class="btn secondary small" type="button" id="billing-toggle" onclick="toggleBilling()" title="Billing Rate / Billing Gross are masked by default">Show Billing</button></th>
+        <th class="billing-col billing-toggle-cell" colspan="2">{% if not session.get('master_no_billing') %}<button class="btn secondary small" type="button" id="billing-toggle" onclick="toggleBilling()" title="Billing Rate / Billing Gross are masked by default">Show Billing</button>{% endif %}</th>
         <th class="paid-date-th"><span class="paid-date-cell"><input type="date" id="paid-date-picker" value="{{ paid_today }}" aria-label="Paid date" title="Paid date — date the money was given, recorded on every Paid mark"></span></th><th></th>
       </tr><tr>
         <th>Employee</th><th>Hours</th>
