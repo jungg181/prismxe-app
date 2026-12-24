@@ -152,11 +152,18 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .table-note{margin:12px 0 0}
 .day-wd{display:block;font-size:.68rem;color:var(--text-muted);text-transform:none;letter-spacing:0;line-height:1.2}
 .day-dt{display:block;line-height:1.2}
-.day-split{display:flex;flex-direction:column;min-width:38px}
-.day-reg{text-align:left}
+.day-split{display:flex;flex-direction:column;align-items:flex-end;min-width:38px}
+.day-reg{text-align:right}
 .day-ot{text-align:right;color:var(--amber);font-weight:500}
 .total-cell{display:flex;align-items:center;gap:12px;justify-content:flex-end}
-.total-sum{font-weight:500;border-left:1px solid var(--border-color);padding-left:12px}
+.total-sum{font-weight:500;border-left:1px solid var(--border-color);padding-left:12px;text-align:right}
+/* Hours per Day: uniform day columns, light cell dividers so each
+   day reads as its own box in both themes. */
+.hours-table{table-layout:fixed;width:max-content;min-width:100%}
+.hours-table th,.hours-table td{border-right:1px solid var(--border-color);border-bottom:1px solid var(--border-color);vertical-align:top}
+.hours-table th:last-child,.hours-table td:last-child{border-right:0}
+.hours-table tbody tr:last-child td{border-bottom:0}
+.hours-table td:first-child{overflow:hidden;text-overflow:ellipsis}
 tr.total td{font-weight:500;background:var(--bg-surface-secondary);border-top:2px solid var(--border-color)}
 tr.zero td{color:var(--text-disabled)}
 .badge{display:inline-block;font-size:.78rem;font-weight:500;padding:2px 8px;border-radius:999px;background:var(--yellow-lt);color:var(--yellow)}
