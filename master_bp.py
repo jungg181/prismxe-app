@@ -35,7 +35,8 @@ APPS = [
     ('portal', 'Portal (home page)', '/',
      'Portal password (also COA chat admin + AI Office)', 'portal', None),
     ('payroll', 'Payroll', '/payroll/',
-     'No password of its own — employees below', None, 'payroll'),
+     'Own password, set here — open until one is set; employees below',
+     'payroll', 'payroll'),
     ('coa', 'COA Dashboard + Chat', '/coa/',
      'Admin = portal password; workers use device token', 'portal', 'coa'),
     ('cm', 'Construction Manager / Staffing', '/staffing/',
@@ -70,7 +71,7 @@ PERM_LABELS = [('portal', 'Portal'), ('payroll', 'Payroll'),
                ('ai_office', 'AI Office'), ('bible', 'Bible'),
                ('checklist', 'Checklist'), ('burner', 'Burner')]
 # password key -> app key that grants managing it
-PW_APP = {'master': 'master', 'portal': 'portal',
+PW_APP = {'master': 'master', 'portal': 'portal', 'payroll': 'payroll',
           'patrol_admin': 'patrol', 'patrol_page': 'patrol',
           'gauge_admin': 'gauge'}
 # users kind -> app key
