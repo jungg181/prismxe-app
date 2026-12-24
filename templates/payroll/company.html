@@ -267,21 +267,23 @@
         </tr>
         <tr id="adv-{{ loop.index }}" style="display:none">
           <td colspan="8" style="background:var(--card);padding:10px 14px;text-align:left">
-            <div class="small muted" style="margin-bottom:8px">Prepaid is money already paid to {{ r.employee }}{% if combine_cos %} ({{ r.company_name }}){% endif %} in advance. It is already counted inside Paid above and is deducted from Net Pay on the pay stub for the pay period containing its date. Remaining = Gross Pay − Paid.</div>
+            <div class="small muted" style="margin-bottom:8px">Prepaid is money already paid to {{ r.employee }}{% if combine_cos %} ({{ r.company_name }}){% endif %} in advance. It is already counted inside Paid above and is deducted from Net Pay on the pay stub for the pay period shown on each line below — it does not appear when you view a different period. Older entries without a period use their paid date. Remaining = Gross Pay − Paid.</div>
             <table id="adv-table-{{ loop.index }}" style="width:auto;margin:0 0 10px{% if not r.advances %};display:none{% endif %}">
-              <thead><tr><th>Date</th><th class="num">Amount</th><th>Note</th><th></th></tr></thead>
+              <thead><tr><th>Paid date</th><th class="num">Amount</th><th>For period</th><th>Note</th><th></th></tr></thead>
               <tbody id="adv-list-{{ loop.index }}">
                 {% for a in r.advances %}
-                <tr><td style="white-space:nowrap">{{ a.date }}</td><td class="num">{{ money(a.amount) }}</td><td>{{ a.note }}</td><td><form class="prepaid-form" data-emp-idx="{{ loop.index }}" method="post" action="{{ url_for('.delete_advance', company=r.company_slug, adv_id=a.id, combine=combine_slugs, page_company=company.slug, **{'from': start, 'to': end}) }}" data-confirm="Delete this prepaid ({{ a.date }}, {{ money(a.amount) }}) for {{ r.employee }}?" style="display:inline"><button class="btn danger small" type="submit">Delete</button></form></td></tr>
+                <tr><td style="white-space:nowrap">{{ a.date }}</td><td class="num">{{ money(a.amount) }}</td><td style="white-space:nowrap">{% if a.period_label %}for period {{ a.period_label }}{% else %}—{% endif %}</td><td>{{ a.note }}</td><td><form class="prepaid-form" data-emp-idx="{{ loop.index }}" method="post" action="{{ url_for('.delete_advance', company=r.company_slug, adv_id=a.id, combine=combine_slugs, page_company=company.slug, **{'from': start, 'to': end}) }}" data-confirm="Delete this prepaid ({{ a.date }}, {{ money(a.amount) }}) for {{ r.employee }}?" style="display:inline"><button class="btn danger small" type="submit">Delete</button></form></td></tr>
                 {% endfor %}
-                <tr class="total" id="adv-total-{{ loop.index }}"><td>Total Prepaid</td><td class="num">{{ money(r.advance_total) }}</td><td>Net Pay: {{ '—' if r.net_pay is none else money(r.net_pay) }}</td><td></td></tr>
+                <tr class="total" id="adv-total-{{ loop.index }}"><td>Total Prepaid</td><td class="num">{{ money(r.advance_total) }}</td><td></td><td>Net Pay: {{ '—' if r.net_pay is none else money(r.net_pay) }}</td><td></td></tr>
               </tbody>
             </table>
             <form class="prepaid-form" data-emp-idx="{{ loop.index }}" method="post" action="{{ url_for('.add_advance', company=r.company_slug, combine=combine_slugs, page_company=company.slug, **{'from': start, 'to': end}) }}" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">
               <input type="hidden" name="employee" value="{{ r.employee }}">
-              <div><label class="small muted">Date</label><input type="date" name="date" value="{{ end }}" required style="width:170px"></div>
-              <div><label class="small muted">Amount ($)</label><input type="number" name="amount" step="0.01" min="0.01" required style="width:130px"></div>
-              <div><label class="small muted">Note</label><input type="text" name="note" style="width:200px"></div>
+              <div><label class="small muted">Paid date</label><input type="date" name="date" value="{{ end }}" required style="width:150px"></div>
+              <div><label class="small muted">Amount ($)</label><input type="number" name="amount" step="0.01" min="0.01" required style="width:120px"></div>
+              <div><label class="small muted">Period from</label><input type="date" name="period_from" value="{{ start }}" required style="width:150px"></div>
+              <div><label class="small muted">Period to</label><input type="date" name="period_to" value="{{ end }}" required style="width:150px"></div>
+              <div><label class="small muted">Note</label><input type="text" name="note" style="width:180px"></div>
               <button class="btn small" type="submit">Add Prepaid</button>
               <a class="btn secondary small" href="{{ url_for('.pay_stub_pdf', company=r.company_slug, employee=r.employee, **{'from': start, 'to': end}) }}">Pay Stub PDF</a>
             </form>
@@ -964,8 +966,11 @@ document.addEventListener('submit', function(ev){
       var rows = (d.advances || []).map(function(a){
         var delAction = base.replace('/advances', '/advances/' + a.id + '/delete');
         return '<tr><td style="white-space:nowrap">' + escHtml(a.date) +
-          '</td><td class="num">' + moneyFmt(a.amount) + '</td><td>' +
-          escHtml(a.note || '') + '</td><td>' +
+          '</td><td class="num">' + moneyFmt(a.amount) +
+          '</td><td style="white-space:nowrap">' +
+          (a.period_label ? 'for period ' + escHtml(a.period_label)
+                          : '—') +
+          '</td><td>' + escHtml(a.note || '') + '</td><td>' +
           '<form class="prepaid-form" data-emp-idx="' + idx +
           '" method="post" action="' + escHtml(delAction) +
           '" data-confirm="Delete this prepaid (' + escHtml(a.date) + ', ' +
@@ -974,7 +979,8 @@ document.addEventListener('submit', function(ev){
       }).join('');
       tbody.innerHTML = rows +
         '<tr class="total" id="adv-total-' + idx + '"><td>Total Prepaid</td>' +
-        '<td class="num">' + moneyFmt(d.advance_total) + '</td><td>Net Pay: ' +
+        '<td class="num">' + moneyFmt(d.advance_total) +
+        '</td><td></td><td>Net Pay: ' +
         moneyFmt(d.net_pay) + '</td><td></td></tr>';
       if(table) table.style.display = (d.advances || []).length ? '' : 'none';
     }
