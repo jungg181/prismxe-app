@@ -127,9 +127,11 @@ PAYROLL_ADMIN_ID = 'Admin'
 
 def payroll_gate_active():
     """Payroll stays open until the owner sets the Admin password in
-    Master (passwords.payroll) or adds a payroll user; then the
-    ID + password gate turns on."""
-    return is_set('payroll') or bool(list_payroll_users())
+    Master (passwords.payroll) or an ACTIVE payroll/accounting user
+    exists; then the ID + password gate turns on. A pending signup
+    alone does not lock payroll."""
+    return is_set('payroll') or any(
+        u.get('active', True) for u in list_payroll_users())
 
 
 def check_payroll(pw):
@@ -159,22 +161,68 @@ def _clean_companies(companies):
     return out
 
 
-def add_payroll_user(username, pw, companies):
+def _id_taken(d, username):
+    u = username.lower()
+    return u == PAYROLL_ADMIN_ID.lower() or any(
+        (x.get('username') or '').lower() == u
+        for x in d['payroll_users']) or any(
+        (a.get('name') or '').lower() == u for a in d['admins'])
+
+
+def add_payroll_user(username, pw, companies, name='',
+                     can_billing=False):
+    """Direct add by Master: active Accounting account."""
     username = (username or '').strip()
     if not username or len(pw or '') < 4:
         return None, 'Enter an ID and a password of 4+ characters.'
-    if username.lower() == PAYROLL_ADMIN_ID.lower():
-        return None, '"Admin" is the built-in account — pick another ID.'
     d = load()
-    if any((u.get('username') or '').lower() == username.lower()
-           for u in d['payroll_users']):
-        return None, 'A payroll user with that ID already exists.'
+    if _id_taken(d, username):
+        return None, 'That ID is already taken.'
     u = {'id': uuid.uuid4().hex[:8], 'username': username,
-         'pw_hash': _hash(pw), 'companies': _clean_companies(companies),
-         'active': True}
+         'name': (name or '').strip(), 'role': 'accounting',
+         'status': 'active', 'pw_hash': _hash(pw),
+         'companies': _clean_companies(companies),
+         'can_billing': bool(can_billing), 'active': True}
     d['payroll_users'].append(u)
     save(d)
     return u, None
+
+
+def signup_accounting(username, name, pw):
+    """Public signup: pending Accounting account. Cannot sign in
+    until Master confirms and picks visible companies."""
+    username = (username or '').strip()
+    name = (name or '').strip()
+    if not username or not name or len(pw or '') < 4:
+        return None, 'Enter your name, an ID, and a password of 4+ characters.'
+    d = load()
+    if _id_taken(d, username):
+        return None, 'That ID is already taken. Pick another ID.'
+    u = {'id': uuid.uuid4().hex[:8], 'username': username,
+         'name': name, 'role': 'accounting', 'status': 'pending',
+         'pw_hash': _hash(pw), 'companies': [],
+         'can_billing': False, 'active': False}
+    d['payroll_users'].append(u)
+    save(d)
+    return u, None
+
+
+def list_pending_users():
+    return [u for u in list_payroll_users()
+            if u.get('status') == 'pending']
+
+
+def approve_payroll_user(uid, companies, can_billing=False):
+    d = load()
+    u = _find_payroll_user(d, uid)
+    if not u or u.get('status') != 'pending':
+        return None
+    u['status'] = 'active'
+    u['active'] = True
+    u['companies'] = _clean_companies(companies)
+    u['can_billing'] = bool(can_billing)
+    save(d)
+    return u
 
 
 def _find_payroll_user(d, uid):
@@ -218,6 +266,7 @@ def verify_payroll_login(username, pw):
     if username.lower() == PAYROLL_ADMIN_ID.lower():
         if is_set('payroll') and check_payroll(pw):
             return {'username': PAYROLL_ADMIN_ID, 'admin': True,
+                    'role': 'admin', 'can_billing': True,
                     'companies': None}
         return None
     for u in list_payroll_users():
@@ -225,7 +274,8 @@ def verify_payroll_login(username, pw):
                 and u.get('active', True):
             if hmac.compare_digest(_hash(pw), u.get('pw_hash') or ''):
                 return {'username': u.get('username'),
-                        'admin': False,
+                        'admin': False, 'role': u.get('role', 'accounting'),
+                        'can_billing': bool(u.get('can_billing')),
                         'companies': _clean_companies(
                             u.get('companies'))}
             return None
