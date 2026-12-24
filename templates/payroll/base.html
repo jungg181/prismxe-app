@@ -158,8 +158,12 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .total-cell{display:flex;align-items:center;gap:12px;justify-content:flex-end}
 .total-sum{font-weight:500;border-left:1px solid var(--border-color);padding-left:12px;text-align:right}
 /* Hours per Day: uniform day columns, light cell dividers so each
-   day reads as its own box in both themes. */
+   day reads as its own box in both themes. Every day cell always
+   renders two lines (regular + overtime, blank when none) and rows
+   reserve that height, so rows with and without overtime are all
+   exactly the same height with numbers on the same baseline. */
 .hours-table{table-layout:fixed;width:max-content;min-width:100%}
+.hours-table tbody tr{height:3.95em}
 .hours-table th,.hours-table td{border-right:1px solid var(--border-color);border-bottom:1px solid var(--border-color);vertical-align:top}
 .hours-table th:last-child,.hours-table td:last-child{border-right:0}
 .hours-table tbody tr:last-child td{border-bottom:0}
