@@ -148,28 +148,100 @@ r = b.post("/bible/api/login", json={"email": "bee@x.com",
                                      "password": "bee1234"})
 check("bible user added in master can log in", r.status_code == 200)
 
-# payroll password: open until set in Master, then enforced
+# payroll login: open until Admin password set in Master, then
+# ID + password enforced; payroll users see only their companies
+import payroll_bp  # noqa: E402
+payroll_bp.DB["companies"] = [
+    {"name": "Hanseong", "slug": "hanseong", "active": True},
+    {"name": "COA - Carpenter", "slug": "coa-carpenter",
+     "active": True}]
+payroll_bp.DB["rates"] = [
+    {"id": "r1", "name": "Han Worker", "company": "Hanseong"},
+    {"id": "r2", "name": "Coa Worker", "company": "COA - Carpenter"}]
+payroll_bp.DB["entries"] = []
 fresh = client()
 check("payroll open before password set",
       fresh.get("/payroll/").status_code == 200)
 r = m.get("/master/")
-check("master prompts to set payroll password",
-      b"No password yet" in r.data)
+check("master prompts to set payroll Admin password",
+      b"No Admin password yet" in r.data and b"Payroll users" in r.data)
 m.post("/master/password/payroll", data={"password": "pay1234"})
 check("payroll gate active after set", master_auth.payroll_gate_active())
 fresh = client()
 r = fresh.get("/payroll/")
 check("payroll login required after set",
       r.status_code == 302 and "/payroll/login" in r.headers["Location"])
-r = fresh.post("/payroll/login", data={"password": "wrong"})
-check("wrong payroll pw rejected", b"Wrong" in r.data
+r = fresh.get("/payroll/login")
+check("payroll login asks ID + password",
+      b'name="username"' in r.data and b'value="Admin"' in r.data)
+r = fresh.post("/payroll/login",
+               data={"username": "Admin", "password": "wrong"})
+check("wrong Admin pw rejected", b"Wrong" in r.data
       and fresh.get("/payroll/").status_code == 302)
-r = fresh.post("/payroll/login", data={"password": "pay1234"})
-check("payroll login works", r.status_code == 302
-      and fresh.get("/payroll/").status_code == 200)
+r = fresh.post("/payroll/login",
+               data={"username": "Nobody", "password": "pay1234"})
+check("wrong ID rejected even with Admin pw", b"Wrong" in r.data)
+r = fresh.post("/payroll/login",
+               data={"username": "Admin", "password": "pay1234"})
+check("Admin login works, sees all companies",
+      r.status_code == 302
+      and b"Hanseong" in fresh.get("/payroll/").data
+      and b"COA - Carpenter" in fresh.get("/payroll/").data
+      and fresh.get("/payroll/coa-carpenter").status_code == 200)
 fresh.get("/payroll/logout")
 check("payroll lock button re-locks",
       fresh.get("/payroll/").status_code == 302)
+# add a Hanseong-only payroll user in Master
+m.post("/master/payroll-users/add",
+       data={"username": "hanmgr", "password": "han1234",
+             "companies": ["hanseong"]})
+check("payroll user saved hashed with companies",
+      master_auth.verify_payroll_login("hanmgr", "han1234")["companies"]
+      == ["hanseong"])
+u = client()
+r = u.post("/payroll/login",
+           data={"username": "hanmgr", "password": "han1234"})
+check("scoped user login works", r.status_code == 302)
+r = u.get("/payroll/")
+check("scoped user sees only Hanseong card",
+      b"Hanseong" in r.data and b"COA - Carpenter" not in r.data)
+check("scoped user opens Hanseong",
+      u.get("/payroll/hanseong").status_code == 200)
+check("scoped user blocked from COA company",
+      u.get("/payroll/coa-carpenter").status_code == 403)
+check("scoped user blocked from COA invoice/hours/stub",
+      u.get("/payroll/coa-carpenter/invoice").status_code == 403
+      and u.get("/payroll/coa-carpenter/hours/pdf").status_code == 403
+      and u.get("/payroll/coa-carpenter/pay-stubs/pdf").status_code == 403)
+r = u.get("/payroll/employees")
+check("scoped employees filtered",
+      b"Han Worker" in r.data and b"Coa Worker" not in r.data)
+r = u.get("/payroll/rates")
+check("scoped rates filtered",
+      b"Han Worker" in r.data and b"Coa Worker" not in r.data)
+check("scoped user blocked from backup/companies",
+      u.get("/payroll/backup.zip",
+            headers={"X-Forwarded-For": "203.0.113.9"}).status_code == 403
+      and u.post("/payroll/companies",
+                 data={"name": "X"}).status_code == 403)
+r = u.get("/payroll/hanseong?combine=coa-carpenter")
+check("combine-with unassigned company filtered out",
+      r.status_code == 200 and b"Coa Worker" not in r.data)
+# edit companies + reset + remove in Master
+uid = master_auth.list_payroll_users()[0]["id"]
+m.post(f"/master/payroll-users/{uid}/companies",
+       data={"companies": ["hanseong", "coa-carpenter"]})
+check("companies edit saved",
+      set(master_auth.list_payroll_users()[0]["companies"])
+      == {"hanseong", "coa-carpenter"})
+m.post(f"/master/payroll-users/{uid}/reset",
+       data={"password": "han5678"})
+check("payroll user pw reset",
+      master_auth.verify_payroll_login("hanmgr", "han5678") is not None
+      and master_auth.verify_payroll_login("hanmgr", "han1234") is None)
+m.post(f"/master/payroll-users/{uid}/delete")
+check("payroll user removed",
+      master_auth.verify_payroll_login("hanmgr", "han5678") is None)
 # master account with Payroll permission passes without payroll pw
 v2 = client()
 v2.post("/master/login", data={"name": "viewer1", "password": "view1234"})
@@ -192,7 +264,7 @@ check("backup.zip localhost cron still works", r.status_code == 200)
 r = anon.get("/payroll/backup.zip",
              headers={"X-Forwarded-For": "203.0.113.9"})
 check("backup.zip via browser gated", r.status_code == 302)
-# removing the password in Master reopens payroll
+# removing the Admin password in Master reopens payroll
 m.post("/master/password/payroll/reset")
 check("payroll open again after remove",
       client().get("/payroll/").status_code == 200)
