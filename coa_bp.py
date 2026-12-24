@@ -48,6 +48,7 @@ GOOGLE_CLIENT_ID = (os.environ.get('COA_GOOGLE_CLIENT_ID')
                     or os.environ.get('GOOGLE_CLIENT_ID') or '').strip()
 # Admin chat is gated by the same password as the portal (PORTAL_PASSWORD).
 PORTAL_PASSWORD = os.environ.get('PORTAL_PASSWORD', '')
+import master_auth
 CHAT_MAX_LEN = 1000
 # Chat attachments (images + videos). Files live next to the DB on the
 # server and are served only to the admin or a member of the conversation.
@@ -556,7 +557,7 @@ def _room_json(room, worker_id=None):
 
 
 def _admin_authed():
-    return (not PORTAL_PASSWORD) or session.get('portal_authed') is True
+    return (not master_auth.portal_gate_active()) or session.get('portal_authed') is True
 
 
 @bp.context_processor
@@ -1971,8 +1972,7 @@ def chat_login():
         return redirect(nxt)
     error = False
     if request.method == 'POST':
-        if hmac.compare_digest(request.form.get('password') or '',
-                               PORTAL_PASSWORD):
+        if master_auth.check_portal(request.form.get('password') or ''):
             session['portal_authed'] = True
             return redirect(nxt)
         error = True
