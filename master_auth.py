@@ -39,10 +39,11 @@ def load():
         if isinstance(d, dict):
             d.setdefault('passwords', {})
             d.setdefault('admins', [])
+            d.setdefault('payroll_users', [])
             return d
     except Exception:  # noqa: BLE001
         pass
-    return {'passwords': {}, 'admins': []}
+    return {'passwords': {}, 'admins': [], 'payroll_users': []}
 
 
 def save(d):
@@ -121,14 +122,114 @@ def check_gauge(pw, fallback_plain=''):
     return check('gauge_admin', pw, fallback_plain=fallback_plain)
 
 
+PAYROLL_ADMIN_ID = 'Admin'
+
+
 def payroll_gate_active():
-    """Payroll has no fallback password: it stays open until the
-    owner sets one in Master, then the gate turns on."""
-    return is_set('payroll')
+    """Payroll stays open until the owner sets the Admin password in
+    Master (passwords.payroll) or adds a payroll user; then the
+    ID + password gate turns on."""
+    return is_set('payroll') or bool(list_payroll_users())
 
 
 def check_payroll(pw):
+    """Admin password check (the old password-only payroll password
+    is now the Admin account's password)."""
     return check('payroll', pw)
+
+
+# ---- payroll users (company-scoped) ---------------------------------
+# Stored in data_master.json as payroll_users:
+#   [{id, username, pw_hash (sha256 hex), companies: [company slug],
+#     active}]
+# The Admin account is NOT in this list: its ID is "Admin" and its
+# password hash is passwords.payroll (set in Master). Admin sees
+# every company; a payroll user sees only their assigned companies.
+
+def list_payroll_users():
+    return load().get('payroll_users') or []
+
+
+def _clean_companies(companies):
+    out = []
+    for c in companies or []:
+        c = (c or '').strip().lower()
+        if c and c not in out:
+            out.append(c)
+    return out
+
+
+def add_payroll_user(username, pw, companies):
+    username = (username or '').strip()
+    if not username or len(pw or '') < 4:
+        return None, 'Enter an ID and a password of 4+ characters.'
+    if username.lower() == PAYROLL_ADMIN_ID.lower():
+        return None, '"Admin" is the built-in account — pick another ID.'
+    d = load()
+    if any((u.get('username') or '').lower() == username.lower()
+           for u in d['payroll_users']):
+        return None, 'A payroll user with that ID already exists.'
+    u = {'id': uuid.uuid4().hex[:8], 'username': username,
+         'pw_hash': _hash(pw), 'companies': _clean_companies(companies),
+         'active': True}
+    d['payroll_users'].append(u)
+    save(d)
+    return u, None
+
+
+def _find_payroll_user(d, uid):
+    return next((u for u in d['payroll_users']
+                 if u.get('id') == uid), None)
+
+
+def remove_payroll_user(uid):
+    d = load()
+    d['payroll_users'] = [u for u in d['payroll_users']
+                          if u.get('id') != uid]
+    save(d)
+
+
+def reset_payroll_user_password(uid, pw):
+    if len(pw or '') < 4:
+        return False
+    d = load()
+    u = _find_payroll_user(d, uid)
+    if not u:
+        return False
+    u['pw_hash'] = _hash(pw)
+    save(d)
+    return True
+
+
+def set_payroll_user_companies(uid, companies):
+    d = load()
+    u = _find_payroll_user(d, uid)
+    if not u:
+        return None
+    u['companies'] = _clean_companies(companies)
+    save(d)
+    return u
+
+
+def verify_payroll_login(username, pw):
+    """{'username', 'admin': bool, 'companies': [slug] or None=all}
+    on success, else None. Admin = ID "Admin" + passwords.payroll."""
+    username = (username or '').strip()
+    if username.lower() == PAYROLL_ADMIN_ID.lower():
+        if is_set('payroll') and check_payroll(pw):
+            return {'username': PAYROLL_ADMIN_ID, 'admin': True,
+                    'companies': None}
+        return None
+    for u in list_payroll_users():
+        if (u.get('username') or '').lower() == username.lower() \
+                and u.get('active', True):
+            if hmac.compare_digest(_hash(pw), u.get('pw_hash') or ''):
+                return {'username': u.get('username'),
+                        'admin': False,
+                        'companies': _clean_companies(
+                            u.get('companies'))}
+            return None
+    return None
 
 
 def check_master(pw):
