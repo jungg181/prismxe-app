@@ -37,6 +37,7 @@ ROSTER_PATH = os.path.join(BASE_DIR, 'ai_office', 'roster.json')
 ORDERS_PATH = os.path.join(BASE_DIR, 'ai_office', 'orders.json')
 STATE_PATH = os.path.join(BASE_DIR, 'data_ai_office.json')
 PORTAL_PASSWORD = os.environ.get('PORTAL_PASSWORD', '')
+import master_auth
 
 _lock = threading.Lock()
 _git_cache = {'at': 0.0, 'head': None, 'anc': {}}
@@ -165,7 +166,7 @@ def staff_status(rows):
 # ---------- auth (portal password) ----------
 
 def _authed():
-    return (not PORTAL_PASSWORD) or session.get('portal_authed') is True
+    return (not master_auth.portal_gate_active()) or session.get('portal_authed') is True
 
 
 def _gate():
@@ -183,8 +184,7 @@ def login():
         return redirect(nxt)
     error = False
     if request.method == 'POST':
-        if hmac.compare_digest(request.form.get('password') or '',
-                               PORTAL_PASSWORD):
+        if master_auth.check_portal(request.form.get('password') or ''):
             session['portal_authed'] = True
             return redirect(nxt)
         error = True
