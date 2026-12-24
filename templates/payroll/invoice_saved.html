@@ -26,6 +26,26 @@
       </tbody>
     </table>
   </div>
+  {% if summary and summary.rows %}
+  <h3 style="margin:16px 0 6px">Summary</h3>
+  <div class="table-scroll">
+    <table style="table-layout:fixed">
+      <colgroup><col style="width:34%"><col style="width:16.5%"><col style="width:16.5%"><col style="width:16.5%"><col style="width:16.5%"></colgroup>
+      <thead><tr><th>Company</th><th class="num">Regular Hours</th><th class="num">Overtime Hours</th><th class="num">Total Hours</th><th class="num">Billing Gross</th></tr></thead>
+      <tbody>
+        {% for r in summary.rows %}
+        <tr><td>{{ r.company }}</td><td class="num">{{ "%.2f"|format(r.regular_hours) }}</td><td class="num">{{ "%.2f"|format(r.overtime_hours) }}</td><td class="num">{{ "%.2f"|format(r.total_hours) }}</td><td class="num">{{ money(r.amount) }}</td></tr>
+        {% endfor %}
+        {% if summary.grand.expense_total %}
+        <tr><td>Expenses</td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num">{{ money(summary.grand.expense_total) }}</td></tr>
+        {% endif %}
+        {% if summary.combined or summary.grand.expense_total %}
+        <tr class="total"><td>Grand Total</td><td class="num">{{ "%.2f"|format(summary.grand.regular_hours) }}</td><td class="num">{{ "%.2f"|format(summary.grand.overtime_hours) }}</td><td class="num">{{ "%.2f"|format(summary.grand.total_hours) }}</td><td class="num">{{ money(summary.grand.total) }}</td></tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
   {% if rec.excluded %}
   <p class="small" style="margin-top:10px"><span class="badge">Not billed</span> {{ rec.excluded | join(', ') }} — no rate for {{ company.name }}, so no invoice line was created.</p>
   {% endif %}
