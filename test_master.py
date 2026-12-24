@@ -315,8 +315,10 @@ check("duplicate ID rejected", b"already taken" in r.data)
 r = m.get("/master/")
 check("pending shown in Master with Confirm",
       b"Pending approvals" in r.data and b"acct1" in r.data and b"Confirm" in r.data)
+check("billing checked by default on approval + direct add",
+      r.data.count(b'name="can_billing" style="width:auto" checked') == 2)
 pid = master_auth.list_pending_users()[0]["id"]
-m.post(f"/master/payroll-users/{pid}/approve", data={"companies": ["hanseong"]})
+m.post(f"/master/payroll-users/{pid}/approve", data={"companies": ["hanseong"], "can_billing": "on"})
 check("approved active accounting, hanseong only",
       master_auth.verify_payroll_login("acct1", "acct1234")["companies"] == ["hanseong"]
       and master_auth.verify_payroll_login("acct1", "acct1234")["role"] == "accounting"
@@ -329,6 +331,10 @@ check("approved accounting login, scoped",
       and ac.get("/payroll/coa-carpenter").status_code == 404)
 check("accounting has no Master console",
       ac.get("/master/").status_code == 302)
+check("accounting sees Billing (Show Billing button)",
+      master_auth.verify_payroll_login("acct1", "acct1234")["can_billing"] is True
+      and b"Show Billing" in ac.get(
+          "/payroll/hanseong?from=2026-12-01&to=2026-12-31").data)
 # reject path
 client().post("/master/signup", data={"name": "Acct Two", "username": "acct2",
                                       "password": "acct1234", "password2": "acct1234"})
@@ -343,6 +349,22 @@ m.post("/master/payroll-users/add", data={"name": "Acct Three", "username": "acc
                                          "companies": ["coa-carpenter"]})
 check("direct accounting add works",
       master_auth.verify_payroll_login("acct3", "acct1234")["companies"] == ["coa-carpenter"])
+# legacy approved accounting (can_billing False, no explicit marker)
+# gets Billing; explicit Master uncheck sticks
+d = master_auth.load()
+for u in d["payroll_users"]:
+    if u["username"] == "acct3":
+        u["can_billing"] = False
+        u.pop("billing_explicit", None)
+master_auth.save(d)
+check("existing accounting gets Billing by default",
+      master_auth.verify_payroll_login("acct3", "acct1234")["can_billing"] is True)
+uid3 = [u for u in master_auth.list_payroll_users()
+        if u["username"] == "acct3"][0]["id"]
+m.post(f"/master/payroll-users/{uid3}/companies",
+       data={"companies": ["coa-carpenter"]})
+check("explicit billing uncheck respected",
+      master_auth.verify_payroll_login("acct3", "acct1234")["can_billing"] is False)
 
 print("FAILURES:", fails or "none")
 sys.exit(1 if fails else 0)
