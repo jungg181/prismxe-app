@@ -11,14 +11,14 @@
 <tr>
  <td><a href="{{ a.url }}">{{ a.name }}</a><br><span class="muted">{{ a.url }}</span></td>
  <td>{{ a.auth }}{% if a.pw_key %}<br>
-   {% if a.pw_set %}<span class="badge on">Set in Master</span>{% else %}<span class="badge">Env / default</span>{% endif %}{% endif %}</td>
+   {% if a.pw_set %}<span class="badge on">Set in Master</span>{% elif a.key == 'payroll' %}<span class="badge off">No password yet — Payroll is open. Set one →</span>{% else %}<span class="badge">Env / default</span>{% endif %}{% endif %}</td>
  <td>{% if a.pw_key and can_manage %}
    <form class="inline" method="post" action="{{ url_for('master.set_password', key=a.pw_key) }}">
      <input name="password" type="password" placeholder="New password" required>
      <button type="submit">Set</button></form>
    {% if a.pw_set %}<form class="inline" method="post" action="{{ url_for('master.reset_password', key=a.pw_key) }}"
-     onsubmit="return confirm('Reset to the previous env/default password?')">
-     <button class="secondary" type="submit">Reset to default</button></form>{% endif %}
+     onsubmit="return confirm('{% if a.key == 'payroll' %}Remove the Payroll password? Payroll will be open to anyone with the link.{% else %}Reset to the previous env/default password?{% endif %}')">
+     <button class="secondary" type="submit">{% if a.key == 'payroll' %}Remove password (open){% else %}Reset to default{% endif %}</button></form>{% endif %}
  {% elif a.pw_key %}<span class="muted">Read-only</span>
  {% else %}<span class="muted">—</span>{% endif %}</td>
  <td>{% if a.users %}<a href="{{ url_for('master.users', kind=a.users) }}">Users{% if a.user_count is not none %} ({{ a.user_count }}){% endif %}</a>
