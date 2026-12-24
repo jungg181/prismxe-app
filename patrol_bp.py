@@ -11,6 +11,7 @@ import uuid
 import csv
 import hashlib
 import hmac
+import master_auth
 import threading
 import time
 import urllib.request
@@ -183,7 +184,7 @@ def create_patrol_blueprint(company_id, url_prefix, db_filename,
     UNLOCK_ALL_KEY = '__all__'
 
     def _visit_authed(page):
-        if not PAGE_PASSWORD:
+        if not master_auth.patrol_page_gate_active():
             return bool(session.get(ADMIN_SESSION_KEY))
         auth = session.get(VISIT_AUTH_KEY) or {}
         if company_id == 'hanseong':
@@ -217,16 +218,14 @@ def create_patrol_blueprint(company_id, url_prefix, db_filename,
         def deco(fn):
             @wraps(fn)
             def wrapper(*a, **k):
-                if not PAGE_PASSWORD:
+                if not master_auth.patrol_page_gate_active():
                     return login_required(fn)(*a, **k)
                 if not session.get(ADMIN_SESSION_KEY):
                     return redirect(url_for(BP + '.login',
                                             next=request.path))
                 if (request.method == 'POST' and
                         request.form.get('page_password') is not None):
-                    if hmac.compare_digest(
-                            request.form.get('page_password') or '',
-                            PAGE_PASSWORD):
+                    if master_auth.check_patrol_page(request.form.get('page_password') or ''):
                         _mark_visit_authed(page)
                         return fn(*a, **k)
                     flash('Wrong password.')
@@ -529,7 +528,7 @@ def create_patrol_blueprint(company_id, url_prefix, db_filename,
     def login():
         if request.method == 'POST':
             pw = request.form.get('password') or ''
-            if hashlib.sha256(pw.encode()).hexdigest() == ADMIN_PASSWORD_HASH:
+            if master_auth.check_patrol_admin(pw):
                 session[ADMIN_SESSION_KEY] = True
                 nxt = request.form.get('next') or request.args.get('next') or url_for(BP + '.dashboard')
                 if not nxt.startswith('/'):
