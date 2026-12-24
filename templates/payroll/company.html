@@ -409,7 +409,8 @@
     <a class="btn secondary" href="{{ url_for('.pay_stubs_pdf', company=company.slug, **{'from': start, 'to': end}) }}">Pay Stubs (All)</a>
   </div>
   <div class="table-scroll">
-    <table>
+    <table class="hours-table">
+      <colgroup><col style="width:280px">{% if combine_cos %}<col style="width:150px">{% endif %}{% for d in result.days %}<col style="width:76px">{% endfor %}<col style="width:124px"><col style="width:116px"></colgroup>
       <thead><tr><th>Employee</th>{% if combine_cos %}<th>Company</th>{% endif %}{% for d in result.days %}<th class="num"><span class="day-wd">{{ result.weekdays[d] }}</span><span class="day-dt">{{ d[5:] }}</span></th>{% endfor %}<th class="num">Total</th><th class="num">Gross Pay</th></tr></thead>
       <tbody>
         {% for r in result.rows %}
