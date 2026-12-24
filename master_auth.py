@@ -1,0 +1,228 @@
+"""Shared password overrides + master admins for the /master/ console.
+
+One place (data_master.json) holds:
+- passwords: {key: sha256 hex} overrides set from /master/. A module
+  checks the override first; with no override it falls back to its
+  existing env var / built-in default, so nothing changes until the
+  owner sets a new password in Master.
+- admins: [{id, name, pw_hash, active}] people who can sign in to
+  /master/ with their own name + password.
+
+Passwords are only ever stored as SHA-256 hashes, never in plain text.
+"""
+import hashlib
+import hmac
+import json
+import os
+import threading
+import uuid
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DATA_PATH = os.environ.get(
+    'MASTER_DATA_PATH', os.path.join(BASE_DIR, 'data_master.json'))
+_lock = threading.Lock()
+
+# Built-in default admin hash shared by Patrol + EyePatrol (same value
+# those modules already ship with; env ADMIN_PASSWORD_HASH overrides).
+DEFAULT_ADMIN_HASH = ('3a5d9797c6b9313b4e79eed8c8d369e94eabe3700cf864c'
+                      '625e510ebba02f5b7')
+
+
+def _hash(pw):
+    return hashlib.sha256((pw or '').encode('utf-8')).hexdigest()
+
+
+def load():
+    try:
+        with open(DATA_PATH) as f:
+            d = json.load(f)
+        if isinstance(d, dict):
+            d.setdefault('passwords', {})
+            d.setdefault('admins', [])
+            return d
+    except Exception:  # noqa: BLE001
+        pass
+    return {'passwords': {}, 'admins': []}
+
+
+def save(d):
+    with _lock:
+        tmp = DATA_PATH + '.tmp'
+        with open(tmp, 'w') as f:
+            json.dump(d, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, DATA_PATH)
+
+
+def override_hash(key):
+    return (load().get('passwords') or {}).get(key) or ''
+
+
+def is_set(key):
+    return bool(override_hash(key))
+
+
+def set_password(key, pw):
+    d = load()
+    d['passwords'][key] = _hash(pw)
+    save(d)
+
+
+def clear_password(key):
+    d = load()
+    d['passwords'].pop(key, None)
+    save(d)
+
+
+def check(key, pw, fallback_plain=None, fallback_hash=None):
+    """True if pw matches the Master override for key, else the
+    module's existing fallback (plain env value or stored hash)."""
+    oh = override_hash(key)
+    if oh:
+        return hmac.compare_digest(_hash(pw), oh)
+    if fallback_hash:
+        return hmac.compare_digest(_hash(pw), fallback_hash)
+    if fallback_plain:
+        return hmac.compare_digest(pw or '', fallback_plain)
+    return False
+
+
+def gate_active(key, fallback_plain=None, fallback_hash=None):
+    return bool(override_hash(key) or fallback_plain or fallback_hash)
+
+
+# ---- specific gates -------------------------------------------------
+
+def portal_gate_active():
+    return gate_active('portal', fallback_plain=os.environ.get(
+        'PORTAL_PASSWORD', ''))
+
+
+def check_portal(pw):
+    return check('portal', pw,
+                 fallback_plain=os.environ.get('PORTAL_PASSWORD', ''))
+
+
+def check_patrol_admin(pw):
+    return check('patrol_admin', pw, fallback_hash=os.environ.get(
+        'ADMIN_PASSWORD_HASH', DEFAULT_ADMIN_HASH))
+
+
+def patrol_page_gate_active():
+    return gate_active('patrol_page', fallback_plain=os.environ.get(
+        'PATROL_ADMIN_PASSWORD', ''))
+
+
+def check_patrol_page(pw):
+    return check('patrol_page', pw, fallback_plain=os.environ.get(
+        'PATROL_ADMIN_PASSWORD', ''))
+
+
+def check_gauge(pw, fallback_plain=''):
+    return check('gauge_admin', pw, fallback_plain=fallback_plain)
+
+
+def check_master(pw):
+    """Master sign-in password: Master override, else MASTER_PASSWORD
+    env, else the portal password."""
+    if is_set('master'):
+        return check('master', pw)
+    env = os.environ.get('MASTER_PASSWORD', '')
+    if env:
+        return hmac.compare_digest(pw or '', env)
+    return check_portal(pw)
+
+
+def master_gate_active():
+    return bool(is_set('master') or os.environ.get('MASTER_PASSWORD')
+                or portal_gate_active())
+
+
+# ---- master admins --------------------------------------------------
+
+def list_admins():
+    return load().get('admins') or []
+
+
+PERM_APPS = ['portal', 'payroll', 'coa', 'cm', 'patrol', 'patrol_coa',
+             'eyepatrol', 'gauge', 'ai_office', 'bible', 'checklist',
+             'burner']
+
+
+def _clean_perms(perms):
+    return [p for p in (perms or []) if p in PERM_APPS]
+
+
+def add_admin(name, pw, role='admin', perms=None, can_billing=False):
+    name = (name or '').strip()
+    if not name or len(pw or '') < 4:
+        return None, 'Enter a name and a password of 4+ characters.'
+    d = load()
+    if any((a.get('name') or '').lower() == name.lower()
+           for a in d['admins']):
+        return None, 'An admin with that name already exists.'
+    if role not in ('master', 'admin', 'viewer'):
+        role = 'admin'
+    a = {'id': uuid.uuid4().hex[:8], 'name': name,
+         'pw_hash': _hash(pw), 'active': True, 'role': role,
+         'perms': _clean_perms(perms), 'can_billing': bool(can_billing)}
+    d['admins'].append(a)
+    save(d)
+    return a, None
+
+
+def _find_admin(d, aid):
+    return next((a for a in d['admins'] if a.get('id') == aid), None)
+
+
+def remove_admin(aid):
+    d = load()
+    d['admins'] = [a for a in d['admins'] if a.get('id') != aid]
+    save(d)
+
+
+def reset_admin_password(aid, pw):
+    if len(pw or '') < 4:
+        return False
+    d = load()
+    a = _find_admin(d, aid)
+    if not a:
+        return False
+    a['pw_hash'] = _hash(pw)
+    save(d)
+    return True
+
+
+def toggle_admin(aid):
+    d = load()
+    a = _find_admin(d, aid)
+    if a:
+        a['active'] = not a.get('active', True)
+        save(d)
+    return a
+
+
+def verify_admin(name, pw):
+    """The account dict on success (role/perms included), else None."""
+    name = (name or '').strip().lower()
+    for a in list_admins():
+        if (a.get('name') or '').lower() == name and a.get('active', True):
+            if hmac.compare_digest(_hash(pw), a.get('pw_hash') or ''):
+                a.setdefault('role', 'admin')
+                a.setdefault('perms', [])
+                a.setdefault('can_billing', False)
+                return a
+            return None
+    return None
+
+
+def set_admin_perms(aid, role, perms, can_billing):
+    d = load()
+    a = _find_admin(d, aid)
+    if not a:
+        return None
+    if role in ('master', 'admin', 'viewer'):
+        a['role'] = role
+    a['perms'] = _clean_perms(perms)
+    a['can_billing'] = bool(can_billing)
+    save(d)
+    return a
