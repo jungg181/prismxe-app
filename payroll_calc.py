@@ -109,17 +109,24 @@ def _entry_is_night(entry, rate):
     return _is_night_shift((rate or {}).get("shift"))
 
 
-def _night_billing(rate, billing):
+def _night_billing(rate, billing, company=None):
     """Night billing rate, or None when no night premium applies.
     billing_night when set; otherwise base + $4 for workers on a
-    7AM-7PM / 7PM-7AM rotation (shift text says so). Flat-rate
-    companies (COA, FireWatcher: no billing_night, no rotation
-    shift) keep the day rate at night, as before."""
+    7AM-7PM / 7PM-7AM rotation (shift text says so). Hanseong is
+    the exception (user rule 2026-12-24): EVERY Hanseong night day
+    — Night Shift toggle or default night clock-in — bills at
+    Night Billing, so a blank billing_night still gets base + $4
+    for all Hanseong workers, rotation or not. Flat-rate companies
+    (COA, FireWatcher: no billing_night, no rotation shift) keep
+    the day rate at night, as before."""
     if billing is None:
         return None
     bn = (rate or {}).get("billing_night")
     if bn is not None:
         return float(bn)
+    comp = (company or (rate or {}).get("company") or "").strip()
+    if comp == "Hanseong":
+        return float(billing) + NIGHT_PREMIUM
     shift = ((rate or {}).get("shift") or "").strip().lower()
     if "night" in shift or "7pm" in shift.replace(" ", "") \
             or "7am" in shift.replace(" ", ""):
@@ -290,7 +297,8 @@ def compute_payroll(entries, rates, company, start, end,
         staffing/billing may be None (blank in the source sheet).
         Night billing is per DAY worked: an entry whose clock-in is
         7PM-7AM (>=19:00 or <07:00) bills at billing_night when set,
-        else base billing + $4 for 7AM-7PM/7PM-7AM rotation workers.
+        else base billing + $4 for 7AM-7PM/7PM-7AM rotation workers
+        — and for every Hanseong night day, rotation or not.
         Entries without a clock-in fall back to the rate row's shift
         text. Staffing pay never changes with shift. Rows carry
         billing (day rate), billing_night (effective night rate or
@@ -452,7 +460,7 @@ def compute_payroll(entries, rates, company, start, end,
             bi = rate.get("billing") if rate else None
             st = float(st) if st is not None else None
             bi = float(bi) if bi is not None else None
-            bn = _night_billing(rate, bi)
+            bn = _night_billing(rate, bi, company)
             seg_out = {
                 "effective_from": seg["effective_from"],
                 "staffing": st, "billing": bi, "billing_night": bn,
@@ -514,7 +522,7 @@ def compute_payroll(entries, rates, company, start, end,
             bi = float(bi) if bi is not None else None
             detail["staffing_rate"] = st
             detail["billing_rate"] = bi
-            bn = _night_billing(rate, bi)
+            bn = _night_billing(rate, bi, company)
             detail["billing_night_rate"] = bn
             detail["position"] = ((rate.get("position") or "").strip()
                                   if rate else "")
@@ -654,7 +662,9 @@ def compute_jobsite_pnl(entries, rates, jobsite_id,
             staffing = float(staffing) if staffing is not None else None
             billing = float(billing) if billing is not None else None
             if billing is not None and _entry_is_night(e, rate):
-                bn = _night_billing(rate, billing)
+                bn = _night_billing(
+                    rate, billing,
+                    (e.get("company") or comp or "").strip())
                 if bn is not None:
                     billing = bn
             if staffing is None or billing is None:
