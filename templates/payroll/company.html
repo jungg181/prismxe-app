@@ -140,6 +140,13 @@
     /* Days list: a day that already has a value shows it in red, so
        entered days stand out from empty rows at a glance. */
     tr[id^="days-"] input.filled{color:#ff5c5c;font-weight:600}
+    /* Hanseong Day/Night toggle: same width every row, sun-yellow
+       for Day, indigo for Night so the shift reads at a glance. */
+    .shift-toggle{width:104px;white-space:nowrap;font-weight:700}
+    .shift-toggle.is-day{background:#f59e0b;border-color:#f59e0b;color:#1a1205}
+    .shift-toggle.is-night{background:#312e81;border-color:#4338ca;color:#e0e7ff}
+    .shift-toggle:disabled{opacity:.55;cursor:default}
+    .shift-mark{font-size:.8rem;line-height:1}
     /* Position sits under the company name inside the Employee
        cell (compact input, same width in every row); the
        placeholder stays very faint so it never looks like a value. */
@@ -295,7 +302,7 @@
           <td colspan="8" style="background:var(--card);padding:10px 14px">
             <div class="small muted" style="margin-bottom:6px">Day-by-day hours for {{ r.employee }}{% if combine_cos %} ({{ r.company_name }}){% endif %} — fix a wrong day here; hours and clock times save together (or press Save on the row), totals and overtime recalculate automatically.</div>
             <table style="width:auto;margin:0">
-              <thead><tr><th>Clock-In Date</th><th>Day</th><th>Clock-In</th><th>Clock-Out</th><th>Clock-Out Date</th><th>Meal</th><th class="num">Hours</th><th>Paid</th><th>Payroll-Link</th></tr></thead>
+              <thead><tr><th>Clock-In Date</th><th>Day</th><th>Clock-In</th><th>Clock-Out</th><th>Clock-Out Date</th><th>Meal</th><th class="num">Hours</th>{% if r.company_slug == 'hanseong' %}<th>Shift</th>{% endif %}<th>Paid</th><th>Payroll-Link</th></tr></thead>
               <tbody>
                 {% for d in r.day_list %}
                 <tr data-in-date="{{ d.date }}">
@@ -342,6 +349,7 @@
                     </form>
                     {% endif %}
                   </td>
+                  {% if r.company_slug == 'hanseong' %}<td style="white-space:nowrap">{% if d.id %}<button type="button" class="btn small shift-toggle is-{{ d.shift }}" data-shift="{{ d.shift }}" data-url="{{ url_for('.toggle_entry_shift', company=r.company_slug, entry_id=d.id) }}" title="Billing shift for this day — click to switch Day/Night. The invoice follows this.">{{ '🌙 Night Shift' if d.shift == 'night' else '☀ Day Shift' }}</button>{% else %}<button type="button" class="btn small shift-toggle" disabled title="Enter hours first — the shift follows the clock-in time, then you can switch it here">— Shift</button>{% endif %}</td>{% endif %}
                   <td style="white-space:nowrap">{% if d.payroll_hours and d.payroll_hours > 0 %}{% set pd = r.paid_map.get(d.date) %}{% if pd %}<span class="small muted">{{ pd }}</span> <form class="paid-form" method="post" action="{{ url_for('.toggle_paid', company=r.company_slug, combine=combine_slugs, page_company=company.slug, **{'from': start, 'to': end}) }}" data-emp="{{ emp_idx }}" style="display:inline"><input type="hidden" name="employee" value="{{ r.employee }}"><input type="hidden" name="date" value="{{ d.date }}"><input type="hidden" name="paid" value="0"><input type="hidden" name="paid_date" class="paid-date-field" value="{{ paid_today }}"><button class="btn small paid-day-btn is-paid" type="submit" title="Paid — click to undo">● Paid</button></form>{% else %}<form class="paid-form" method="post" action="{{ url_for('.toggle_paid', company=r.company_slug, combine=combine_slugs, page_company=company.slug, **{'from': start, 'to': end}) }}" data-emp="{{ emp_idx }}" style="display:inline"><input type="hidden" name="employee" value="{{ r.employee }}"><input type="hidden" name="date" value="{{ d.date }}"><input type="hidden" name="paid" value="1"><input type="hidden" name="paid_date" class="paid-date-field" value="{{ paid_today }}"><button class="btn small paid-day-btn is-unpaid" type="submit" title="Unpaid — click to mark paid">○ Unpaid</button></form>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
                   <td style="white-space:nowrap">
                     {% if d.id %}
@@ -416,7 +424,7 @@
       <thead><tr><th>Employee</th>{% if combine_cos %}<th>Company</th>{% endif %}{% for d in result.days %}<th class="num"><span class="day-wd">{{ result.weekdays[d] }}</span><span class="day-dt">{{ d[5:] }}</span></th>{% endfor %}<th class="num">Total</th><th class="num">Gross Pay</th></tr></thead>
       <tbody>
         {% for r in result.rows %}
-        <tr><td>{{ r.employee }}</td>{% if combine_cos %}<td style="white-space:nowrap">{{ r.company_name }}</td>{% endif %}{% for d in result.days %}{% set tot = r.days[d] %}{% set ot = r.days_ot[d] %}{% set reg = tot - ot %}<td class="num"><span class="day-split"><span class="day-reg">{{ fmt_hours(reg) if tot else '·' }}</span><span class="day-ot">{{ fmt_hours(ot) if ot else '&nbsp;'|safe }}</span>{% if r.weird_map.get(d) %}<span class="weird-badge" title="Weird hours — over 14h on {{ d }}. Missed clock-out?">⚠ {{ fmt_hours(r.weird_map[d]) }}h</span>{% endif %}</span></td>{% endfor %}<td class="num" id="hours-total-{{ loop.index }}">{% if r.u_ot %}<span class="total-cell"><span class="day-split"><span class="day-reg">{{ fmt_hours(r.u_reg) }}</span><span class="day-ot">{{ fmt_hours(r.u_ot) }}</span></span><span class="total-sum">{{ fmt_hours(r.u_hours) }}</span></span>{% else %}{{ fmt_hours(r.u_hours) }}{% endif %}</td><td class="num" id="hours-gross-{{ loop.index }}">{{ '—' if r.u_gross is none else money(r.u_gross) }}</td></tr>
+        <tr><td>{{ r.employee }}</td>{% if combine_cos %}<td style="white-space:nowrap">{{ r.company_name }}</td>{% endif %}{% for d in result.days %}{% set tot = r.days[d] %}{% set ot = r.days_ot[d] %}{% set reg = tot - ot %}<td class="num"><span class="day-split"><span class="day-reg">{{ fmt_hours(reg) if tot else '·' }}</span><span class="day-ot">{{ fmt_hours(ot) if ot else '&nbsp;'|safe }}</span>{% if r.company_slug == 'hanseong' and r.shift_map.get(d) %}<span class="shift-mark" title="{{ 'Night Shift' if r.shift_map[d] == 'night' else 'Day Shift' }} — billing follows this">{{ '🌙' if r.shift_map[d] == 'night' else '☀' }}</span>{% endif %}{% if r.weird_map.get(d) %}<span class="weird-badge" title="Weird hours — over 14h on {{ d }}. Missed clock-out?">⚠ {{ fmt_hours(r.weird_map[d]) }}h</span>{% endif %}</span></td>{% endfor %}<td class="num" id="hours-total-{{ loop.index }}">{% if r.u_ot %}<span class="total-cell"><span class="day-split"><span class="day-reg">{{ fmt_hours(r.u_reg) }}</span><span class="day-ot">{{ fmt_hours(r.u_ot) }}</span></span><span class="total-sum">{{ fmt_hours(r.u_hours) }}</span></span>{% else %}{{ fmt_hours(r.u_hours) }}{% endif %}</td><td class="num" id="hours-gross-{{ loop.index }}">{{ '—' if r.u_gross is none else money(r.u_gross) }}</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -598,6 +606,36 @@ function mealAdjust(hours, meal) {
     form.addEventListener('submit', function(ev){ ev.preventDefault(); saveForm(form); });
   });
 })();
+
+// Hanseong Day/Night toggle in the Days list: click switches the
+// day's billing shift and saves it (shift_override) by fetch, in
+// place. Billing/invoice follow the saved shift on next load.
+document.addEventListener('click', function(ev){
+  var btn = ev.target.closest ? ev.target.closest('.shift-toggle') : null;
+  if(!btn || btn.disabled) return;
+  var next = btn.getAttribute('data-shift') === 'night' ? 'day' : 'night';
+  btn.disabled = true;
+  var body = new FormData(); body.append('shift', next);
+  fetch(btn.getAttribute('data-url'), {method: 'POST', body: body,
+    headers: {'X-Requested-With': 'fetch'}})
+  .then(function(r){ if(!r.ok) throw new Error('save failed'); return r.json(); })
+  .then(function(d){
+    if(!d.ok) throw new Error('not saved');
+    btn.setAttribute('data-shift', d.shift);
+    btn.classList.toggle('is-night', d.shift === 'night');
+    btn.classList.toggle('is-day', d.shift === 'day');
+    btn.textContent = d.shift === 'night' ? '🌙 Night Shift' : '☀ Day Shift';
+    btn.disabled = false;
+    var row = btn.closest('tr');
+    var status = row ? row.querySelector('.day-status') : null;
+    if(status){ status.textContent = 'Saved'; status.style.color = '#22c55e'; }
+  }).catch(function(){
+    btn.disabled = false;
+    var row = btn.closest('tr');
+    var status = row ? row.querySelector('.day-status') : null;
+    if(status){ status.textContent = 'Not saved — try again'; status.style.color = '#ef4444'; }
+  });
+});
 
 // Paid toggle in the Days list: mark/unmark one day without a page
 // reload. The form posts by fetch; the reply carries the new state
