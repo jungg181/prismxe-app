@@ -27,9 +27,10 @@
     </table>
   </div>
   {% if summary and summary.rows %}
-  <h3 style="margin:16px 0 6px">Summary</h3>
+  <h3 style="margin:16px 0 6px;font-size:1.3rem">Summary</h3>
+  <style>.invoice-summary{font-size:1.1rem}.invoice-summary th{font-size:1rem}.invoice-summary tr.total td{font-weight:700}</style>
   <div class="table-scroll">
-    <table style="table-layout:fixed">
+    <table class="invoice-summary" style="table-layout:fixed">
       <colgroup><col style="width:34%"><col style="width:16.5%"><col style="width:16.5%"><col style="width:16.5%"><col style="width:16.5%"></colgroup>
       <thead><tr><th>Company</th><th class="num">Regular Hours</th><th class="num">Overtime Hours</th><th class="num">Total Hours</th><th class="num">Billing Gross</th></tr></thead>
       <tbody>
