@@ -29,9 +29,37 @@
 
 
 {% if can_payroll %}
-<h2>Payroll users</h2>
+{% if pending_users %}
+<h2>Pending approvals — Accounting sign-ups ({{ pending_users|length }})</h2>
+<p class="muted">These people picked their own ID and password. They <b>cannot sign in yet</b>.
+Check the companies they may see, then Confirm. Reject removes the sign-up.</p>
+<table><colgroup><col style="width:220px"><col><col style="width:200px"></colgroup>
+<tr><th>Name / ID</th><th>Companies they can see</th><th>Decision</th></tr>
+{% for u in pending_users %}
+<tr>
+ <td>{{ u.name }}<br><span class="muted">{{ u.username }}</span> <span class="badge off">Pending</span></td>
+ <td>
+  <form id="approve-{{ u.id }}" method="post" action="{{ url_for('master.payroll_user_approve', uid=u.id) }}">
+   {% for c in payroll_companies %}
+   <label style="white-space:nowrap;font-size:13px"><input type="checkbox" name="companies" value="{{ c.slug }}" style="width:auto"> {{ c.name }}</label>
+   {% endfor %}
+   <label style="white-space:nowrap;font-size:13px"><input type="checkbox" name="can_billing" style="width:auto"> Payroll Billing</label>
+  </form>
+ </td>
+ <td>{% if can_manage_payroll %}
+  <button type="submit" form="approve-{{ u.id }}">Confirm</button>
+  <form class="inline" method="post" action="{{ url_for('master.payroll_user_reject', uid=u.id) }}"
+    onsubmit="return confirm('Reject sign-up {{ u.username }}?')">
+    <button class="danger" type="submit">Reject</button></form>
+ {% else %}<span class="muted">Read-only</span>{% endif %}</td>
+</tr>
+{% endfor %}
+</table>
+{% endif %}
+
+<h2>Accounting / Payroll users</h2>
 <p class="muted">Payroll sign-in is ID + password. <b>Admin</b> (password in the Payroll row above) sees every company.
-Each user below sees <b>only</b> the companies checked for them — other companies are hidden and blocked.</p>
+Each <b>Accounting</b> user below sees <b>only</b> the companies checked for them — other companies are hidden and blocked. They sign up themselves at <a href="{{ url_for('master.signup') }}">/master/signup</a> and wait for your Confirm above, or you can add them directly below.</p>
 <table><colgroup><col style="width:170px"><col><col style="width:330px"></colgroup>
 <tr><th>ID</th><th>Companies they can see</th><th>Actions</th></tr>
 <tr><td>Admin <span class="badge on">All companies</span></td>
@@ -39,7 +67,7 @@ Each user below sees <b>only</b> the companies checked for them — other compan
  <td class="muted">Set/reset its password in the Payroll row above</td></tr>
 {% for u in payroll_users %}
 <tr>
- <td>{{ u.username }}</td>
+ <td>{{ u.username }}{% if u.name %}<br><span class="muted">{{ u.name }}</span>{% endif %} <span class="badge">accounting</span></td>
  <td>
   <form method="post" action="{{ url_for('master.payroll_user_companies', uid=u.id) }}">
    {% for c in payroll_companies %}
@@ -61,14 +89,16 @@ Each user below sees <b>only</b> the companies checked for them — other compan
 {% endfor %}
 </table>
 {% if can_manage_payroll %}
-<h2>Add payroll user</h2>
+<h2>Add accounting account directly</h2>
 <form method="post" action="{{ url_for('master.payroll_user_add') }}">
+ <input class="wide" name="name" placeholder="Name">
  <input class="wide" name="username" placeholder="ID" required>
  <input name="password" type="password" placeholder="Password" required>
+ <label style="white-space:nowrap;font-size:13px"><input type="checkbox" name="can_billing" style="width:auto"> Payroll Billing</label>
  {% for c in payroll_companies %}
  <label style="white-space:nowrap;font-size:13px"><input type="checkbox" name="companies" value="{{ c.slug }}" style="width:auto"> {{ c.name }}</label>
  {% endfor %}
- <button type="submit">Add payroll user</button>
+ <button type="submit">Add accounting account</button>
 </form>
 {% endif %}
 {% endif %}
