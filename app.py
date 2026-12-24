@@ -170,6 +170,8 @@ from checklist_bp import bp as checklist_bp
 from coa_bp import bp as coa_bp
 from eyepatrol_bp import bp as eyepatrol_bp
 from ai_office_bp import bp as ai_office_bp
+from master_bp import bp as master_bp
+import master_auth
 
 app.register_blueprint(gauge_bp)
 app.register_blueprint(cm_bp)
@@ -182,7 +184,54 @@ app.register_blueprint(checklist_bp)
 app.register_blueprint(coa_bp)
 app.register_blueprint(eyepatrol_bp)
 app.register_blueprint(ai_office_bp)
+app.register_blueprint(master_bp)
 register_cm_jinja(app)
+
+# --- Master account permissions -------------------------------------
+# When signed in with a Master account (not the master password),
+# only the checked apps open; unchecked apps return 403 even by
+# direct URL. Checked apps pass their own password gate. With no
+# Master session, every app keeps its existing password behavior.
+_MASTER_PATH_APPS = [
+    ('/payroll', 'payroll'), ('/coa', 'coa'),
+    ('/staffing', 'cm'), ('/cm', 'cm'),
+    ('/Hanseong/patrol', 'patrol'), ('/patrol', 'patrol'),
+    ('/patrol-coa', 'patrol_coa'), ('/eyepatrol', 'eyepatrol'),
+    ('/Hanseong/gauge', 'gauge'), ('/gauge', 'gauge'),
+    ('/ai-office', 'ai_office'), ('/bible', 'bible'),
+    ('/checklist', 'checklist'), ('/burner', 'burner'),
+]
+
+
+@app.before_request
+def _master_permission_gate():
+    if session.get('master_authed') is not True:
+        return None
+    role = session.get('master_role') or 'master'
+    if role == 'master':
+        session['portal_authed'] = True
+        return None
+    path = request.path
+    if path.startswith('/master') or path.startswith('/static'):
+        return None
+    app_key = 'portal'
+    for prefix, key in _MASTER_PATH_APPS:
+        if path == prefix or path.startswith(prefix + '/'):
+            app_key = key
+            break
+    if app_key not in (session.get('master_perms') or []):
+        return ('This account does not have access to this app. '
+                'Ask the master admin.', 403)
+    # Checked app: pass its own password gate.
+    session['portal_authed'] = True
+    session['patrol_hanseong_admin'] = True
+    session['patrol_coa_admin'] = True
+    session['eyepatrol_admin'] = True
+    session['gauge_admin'] = True
+    if app_key == 'payroll':
+        session['master_no_billing'] = not session.get('master_billing')
+    return None
+
 
 
 # --- Legacy company-URL redirects (2026-10-28) ---
@@ -221,9 +270,9 @@ def legacy_cm_redirect(path):
 
 @app.route("/", methods=["GET", "POST"])
 def portal():
-    if PORTAL_PASSWORD and not _portal_authed():
-        if request.method == "POST" and hmac.compare_digest(
-                request.form.get("password") or "", PORTAL_PASSWORD):
+    if master_auth.portal_gate_active() and not _portal_authed():
+        if request.method == "POST" and master_auth.check_portal(
+                request.form.get("password") or ""):
             session["portal_authed"] = True
             return redirect(url_for("portal"))
         return render_template("portal_login.html",
@@ -314,7 +363,7 @@ def portal_manage():
 @app.get("/api/apps")
 def api_apps():
     """The auto-built app catalog as JSON (same list the portal shows)."""
-    if PORTAL_PASSWORD and not _portal_authed():
+    if master_auth.portal_gate_active() and not _portal_authed():
         return jsonify({"error": "Password required."}), 401
     return jsonify({"companies": build_catalog()})
 
