@@ -1,0 +1,85 @@
+{% extends 'master/base.html' %}{% block body %}
+<div class="top"><h1>Master Admin</h1>
+ <div class="muted">Signed in as {{ who }} ({{ role }}) · <a href="/">Portal</a> · <a href="{{ url_for('master.logout') }}">Sign out</a></div></div>
+<p class="muted">Every app, its password, and its users — managed here. A password set here works right away. Current passwords are never shown.</p>
+{% for m in get_flashed_messages() %}<div class="flash">{{ m }}</div>{% endfor %}
+
+<h2>Apps</h2>
+<table><colgroup><col style="width:210px"><col style="width:300px"><col style="width:330px"><col style="width:150px"></colgroup>
+<tr><th>App</th><th>Login / password</th><th>Set new password</th><th>Users</th></tr>
+{% for a in apps %}
+<tr>
+ <td><a href="{{ a.url }}">{{ a.name }}</a><br><span class="muted">{{ a.url }}</span></td>
+ <td>{{ a.auth }}{% if a.pw_key %}<br>
+   {% if a.pw_set %}<span class="badge on">Set in Master</span>{% else %}<span class="badge">Env / default</span>{% endif %}{% endif %}</td>
+ <td>{% if a.pw_key and can_manage %}
+   <form class="inline" method="post" action="{{ url_for('master.set_password', key=a.pw_key) }}">
+     <input name="password" type="password" placeholder="New password" required>
+     <button type="submit">Set</button></form>
+   {% if a.pw_set %}<form class="inline" method="post" action="{{ url_for('master.reset_password', key=a.pw_key) }}"
+     onsubmit="return confirm('Reset to the previous env/default password?')">
+     <button class="secondary" type="submit">Reset to default</button></form>{% endif %}
+ {% elif a.pw_key %}<span class="muted">Read-only</span>
+ {% else %}<span class="muted">—</span>{% endif %}</td>
+ <td>{% if a.users %}<a href="{{ url_for('master.users', kind=a.users) }}">Users{% if a.user_count is not none %} ({{ a.user_count }}){% endif %}</a>
+     {% else %}<span class="muted">—</span>{% endif %}</td>
+</tr>
+{% endfor %}
+</table>
+
+{% if role == 'master' %}
+<h2>Master accounts</h2>
+<p class="muted">Each account signs in with its own name/ID + password. Role <b>Master</b> = everything.
+<b>Admin</b> = only the checked apps, can manage them here. <b>Viewer</b> = only the checked apps, read-only here.
+Checked apps also open directly without the app password; unchecked apps are blocked for that account.</p>
+<table><colgroup><col style="width:170px"><col style="width:90px"><col><col style="width:330px"></colgroup>
+<tr><th>Name / ID</th><th>Role</th><th>App access</th><th>Actions</th></tr>
+{% for a in admins %}
+<tr>
+ <td>{{ a.name }} {% if a.active %}<span class="badge on">Active</span>{% else %}<span class="badge off">Off</span>{% endif %}</td>
+ <td>{{ a.role }}</td>
+ <td>
+  <form method="post" action="{{ url_for('master.admin_perms', aid=a.id) }}">
+   <select name="role" style="width:100px">
+     {% for r in ['master','admin','viewer'] %}<option value="{{ r }}" {% if a.role == r %}selected{% endif %}>{{ r }}</option>{% endfor %}
+   </select>
+   {% for key, label in perm_apps %}
+   <label style="white-space:nowrap;font-size:13px"><input type="checkbox" name="perms" value="{{ key }}" style="width:auto"
+     {% if key in (a.perms or []) %}checked{% endif %}> {{ label }}</label>
+   {% endfor %}
+   <label style="white-space:nowrap;font-size:13px"><input type="checkbox" name="can_billing" style="width:auto"
+     {% if a.can_billing %}checked{% endif %}> Payroll Billing</label>
+   <button class="secondary" type="submit">Save</button>
+  </form>
+ </td>
+ <td>
+  <form class="inline" method="post" action="{{ url_for('master.admin_reset', aid=a.id) }}">
+    <input name="password" type="password" placeholder="New password" required>
+    <button class="secondary" type="submit">Reset PW</button></form>
+  <form class="inline" method="post" action="{{ url_for('master.admin_toggle', aid=a.id) }}">
+    <button class="secondary" type="submit">{{ 'Turn off' if a.active else 'Turn on' }}</button></form>
+  <form class="inline" method="post" action="{{ url_for('master.admin_delete', aid=a.id) }}"
+    onsubmit="return confirm('Remove admin {{ a.name }}?')">
+    <button class="danger" type="submit">Remove</button></form>
+ </td>
+</tr>
+{% else %}
+<tr><td colspan="4" class="muted">No accounts yet. Add one below.</td></tr>
+{% endfor %}
+</table>
+
+<h2>Add account</h2>
+<form method="post" action="{{ url_for('master.admin_add') }}">
+ <input class="wide" name="name" placeholder="Name / ID" required>
+ <input name="password" type="password" placeholder="Password" required>
+ <select name="role" style="width:110px">
+   <option value="admin">admin</option><option value="viewer">viewer</option><option value="master">master</option>
+ </select>
+ {% for key, label in perm_apps %}
+ <label style="white-space:nowrap;font-size:13px"><input type="checkbox" name="perms" value="{{ key }}" style="width:auto"> {{ label }}</label>
+ {% endfor %}
+ <label style="white-space:nowrap;font-size:13px"><input type="checkbox" name="can_billing" style="width:auto"> Payroll Billing</label>
+ <button type="submit">Add account</button>
+</form>
+{% endif %}
+{% endblock %}
