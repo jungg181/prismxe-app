@@ -1,0 +1,45 @@
+{% extends 'master/base.html' %}{% block body %}
+<div class="top"><h1>{{ title }}</h1>
+ <div class="muted"><a href="{{ url_for('master.dashboard') }}">← Master</a> · <a href="{{ url_for('master.logout') }}">Sign out</a></div></div>
+{% for m in get_flashed_messages() %}<div class="flash">{{ m }}</div>{% endfor %}
+<p class="muted">Removing a worker deactivates them — their timecards and work records stay.</p>
+
+{% if can_manage %}
+<h2>Add user</h2>
+<form method="post" action="{{ url_for('master.user_add', kind=kind) }}">
+ <input class="wide" name="name" placeholder="Name" required>
+ <input class="wide" name="email" placeholder="Email">
+ <input class="wide" name="extra" placeholder="{{ extra_label }}">
+ <button type="submit">Add user</button>
+</form>
+{% endif %}
+
+<h2>Users ({{ rows|length }})</h2>
+<table><colgroup><col style="width:240px"><col><col style="width:110px"><col style="width:360px"></colgroup>
+<tr><th>Name</th><th>Detail</th><th>Status</th><th>Actions</th></tr>
+{% for r in rows %}
+<tr>
+ <td>{{ r.name }}</td><td class="muted">{{ r.detail }}</td>
+ <td>{% if r.active %}<span class="badge on">Active</span>{% else %}<span class="badge off">Inactive</span>{% endif %}</td>
+ <td>{% if can_manage %}
+  {% if can_deactivate %}
+  <form class="inline" method="post" action="{{ url_for('master.user_toggle', kind=kind, uid=r.id) }}">
+    <button class="secondary" type="submit">{{ 'Deactivate' if r.active else 'Activate' }}</button></form>
+  {% endif %}
+  {% if can_reset %}
+  <form class="inline" method="post" action="{{ url_for('master.user_reset', kind=kind, uid=r.id) }}">
+    <input name="password" type="password" placeholder="New password" required>
+    <button class="secondary" type="submit">Reset PW</button></form>
+  {% endif %}
+  {% if can_delete %}
+  <form class="inline" method="post" action="{{ url_for('master.user_delete', kind=kind, uid=r.id) }}"
+    onsubmit="return confirm('Delete {{ r.name }}?')">
+    <button class="danger" type="submit">Delete</button></form>
+  {% endif %}
+ {% else %}<span class="muted">Read-only</span>{% endif %}</td>
+</tr>
+{% else %}
+<tr><td colspan="4" class="muted">No users yet.</td></tr>
+{% endfor %}
+</table>
+{% endblock %}
