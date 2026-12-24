@@ -332,7 +332,8 @@ def payroll_user_add():
 def payroll_user_companies(uid):
     _require_manage('payroll')
     master_auth.set_payroll_user_companies(
-        uid, request.form.getlist('companies'))
+        uid, request.form.getlist('companies'),
+        can_billing=bool(request.form.get('can_billing')))
     flash('Payroll user companies saved. They apply at next sign-in.')
     return redirect(url_for('master.dashboard'))
 
