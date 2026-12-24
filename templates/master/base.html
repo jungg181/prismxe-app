@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Master Admin — PrismXE</title>
+<style>
+ body{background:#0f1623;color:#e6edf3;font-family:Inter,system-ui,sans-serif;margin:0}
+ .wrap{max-width:1180px;margin:0 auto;padding:24px 18px 60px}
+ h1{font-size:22px;margin:0} h2{font-size:16px;margin:28px 0 10px}
+ a{color:#1ABB9C;text-decoration:none} a:hover{text-decoration:underline}
+ .muted{color:#8b98a9;font-size:13px}
+ table{width:100%;border-collapse:collapse;table-layout:fixed;background:#16202f;border-radius:6px;overflow:hidden}
+ th,td{padding:9px 10px;border-bottom:1px solid rgba(255,255,255,.07);text-align:left;vertical-align:middle;font-size:14px;word-wrap:break-word}
+ th{color:#8b98a9;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+ input{background:#0f1623;color:#e6edf3;border:1px solid #2a3a4f;border-radius:6px;padding:7px 9px;width:150px;box-sizing:border-box}
+ input.wide{width:220px}
+ button{background:#1ABB9C;color:#06281f;border:0;border-radius:6px;padding:7px 13px;font-weight:600;cursor:pointer}
+ button.secondary{background:#243447;color:#e6edf3}
+ button.danger{background:#5a2430;color:#ffb4c0}
+ form.inline{display:inline-flex;gap:6px;align-items:center;margin:2px 0}
+ .flash{background:#12352b;border:1px solid #1ABB9C;border-radius:6px;padding:10px 14px;margin:14px 0}
+ .badge{font-size:11px;padding:2px 8px;border-radius:20px;background:#243447;color:#aebdd0}
+ .badge.on{background:#12352b;color:#4ade80} .badge.off{background:#5a2430;color:#ffb4c0}
+ .top{display:flex;justify-content:space-between;align-items:center}
+ .card{background:#16202f;border-radius:6px;padding:18px;max-width:380px;margin:10vh auto}
+ .card label{display:block;margin:12px 0 5px;font-size:13px;color:#8b98a9}
+ .card input{width:100%} .card button{width:100%;margin-top:16px;padding:10px}
+ .err{color:#ffb4c0;margin-top:10px}
+</style></head><body><div class="wrap">
+{% block body %}{% endblock %}
+</div></body></html>
