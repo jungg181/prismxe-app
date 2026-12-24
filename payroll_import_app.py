@@ -13,8 +13,9 @@ Hours rules (stated in the UI next to the preview):
   compute_hours rule — 1h meal break auto-deducted for shifts of 5h
   or more (mirrored exactly from cm_bp.compute_hours / coa_bp).
 - Patrol punches: consecutive in/out pairs per worker; hours =
-  elapsed, rounded to the nearest 0.5, capped at 12 per day (the
-  sheet's Payroll Hours behavior). Date attribution is the clock-in
+  elapsed, rounded to the nearest 0.5, with NO daily cap (the
+  12h/day cap was removed 2026-12-24 — it was never a user rule;
+  weird long days are flagged blinking in payroll instead). Date attribution is the clock-in
   date. An in-punch with no matching out-punch is an open shift:
   skipped and listed as "still clocked in".
 
@@ -60,7 +61,8 @@ SOURCES = {
 HOURS_RULE_TEXT = (
     "Hours: CM / COA — clock-in to clock-out, minus 1h meal break for "
     "shifts of 5h or more. Patrol — consecutive clock-in/out pairs, "
-    "rounded to the nearest 0.5h, capped at 12h per day. Dates use the "
+    "rounded to the nearest 0.5h, no daily cap (long days are "
+    "flagged in payroll). Dates use the "
     "clock-in date. Open shifts (still clocked in) are skipped."
 )
 
@@ -185,9 +187,11 @@ def timecard_rows(data, start, end):
 def patrol_rows(data, start, end):
     """Derive preview rows from patrol-style in/out punches.
 
-    Pairs consecutive in/out punches per worker (by email), rounds
-    each pair to the nearest 0.5h, and caps each (worker, clock-in
-    date) at 12h. One row per (employee, date). Unpaired in-punches
+    Pairs consecutive in/out punches per worker (by email) and rounds
+    each pair to the nearest 0.5h. No daily cap: a missed clock-out
+    imports its full span (e.g. 47h) and payroll flags it blinking
+    for the user to fix (cap removed 2026-12-24, never a user rule).
+    One row per (employee, date). Unpaired in-punches
     are skipped as open shifts; out-punches with no clock-in are
     skipped as stray; days whose pairs total 0.0h (accidental taps
     only) are skipped and never imported (user decision 2026-11-25)
@@ -268,7 +272,7 @@ def patrol_rows(data, start, end):
                     "reason": "still clocked in"})
     rows = []
     for (email, day), hours_list in sorted(pairs.items()):
-        hours = round(min(12.0, sum(hours_list)), 2)
+        hours = round(sum(hours_list), 2)
         if hours == 0:
             # Accidental taps only (a seconds-long in/out pair) — a
             # 0.0h row carries no payable hours, so it is never
