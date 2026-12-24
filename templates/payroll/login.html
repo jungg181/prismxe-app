@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Payroll — PrismXE</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+       background:#0f1623;color:#e6edf3;font-family:Inter,system-ui,sans-serif;padding:16px}
+  .card{background:#1a2332;border:1px solid rgba(255,255,255,.08);border-radius:6px;
+        padding:28px;width:100%;max-width:360px}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:1.05rem;margin-bottom:4px}
+  .mark{width:32px;height:32px;border-radius:6px;background:#1ABB9C;color:#06231d;
+        display:flex;align-items:center;justify-content:center;font-weight:700}
+  .muted{color:#7b8fa3;font-size:.88rem;margin:0 0 18px}
+  label{display:block;font-size:.85rem;color:#c5d0dc;margin-bottom:6px}
+  input{width:100%;padding:10px 12px;border-radius:6px;border:1px solid rgba(255,255,255,.14);
+        background:#0f1623;color:#e6edf3;font-size:1rem;margin-bottom:14px}
+  input:focus{outline:2px solid #1ABB9C;outline-offset:1px}
+  button{width:100%;padding:10px;border:0;border-radius:6px;background:#1ABB9C;
+         color:#06231d;font-weight:600;font-size:1rem;cursor:pointer}
+  .err{color:#ffb4c0;font-size:.88rem;margin-top:12px}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="brand"><span class="mark">P</span><span>Payroll</span></div>
+  <p class="muted">Enter the Payroll password to continue.</p>
+  <form method="post" action="{{ url_for('payroll.payroll_login') }}">
+    <input type="hidden" name="next" value="{{ next }}">
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password"
+           autocomplete="current-password" required autofocus>
+    <button type="submit">Unlock</button>
+    {% if error %}<div class="err">{{ error }}</div>{% endif %}
+  </form>
+</div>
+</body>
+</html>
