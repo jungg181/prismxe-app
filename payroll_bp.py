@@ -99,6 +99,10 @@ def _payroll_unlocked():
         # must not keep Payroll open.
         who = session.get('payroll_user') or ''
         if master_auth.payroll_user_state(who) == 'active':
+            # Refresh Billing permission each request so a session
+            # opened before it was granted picks it up.
+            session['master_no_billing'] = not (
+                master_auth.payroll_user_can_billing(who))
             return True
         for k in ('payroll_authed', 'payroll_user',
                   'payroll_companies', 'master_no_billing'):
