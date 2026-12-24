@@ -95,9 +95,14 @@ def _clock_minutes(value):
 
 
 def _entry_is_night(entry, rate):
-    """Night (7PM-7AM) determination for ONE entry/day: from the
-    actual clock-in time when present (>=19:00 or <07:00 = night),
-    else fall back to the rate row's shift text."""
+    """Night (7PM-7AM) determination for ONE entry/day: an explicit
+    shift_override ('day'/'night', set by the Hanseong Day/Night
+    toggle in the Days list) wins; else the actual clock-in time
+    when present (>=19:00 or <07:00 = night); else fall back to
+    the rate row's shift text."""
+    override = str((entry or {}).get("shift_override") or "").strip().lower()
+    if override in ("day", "night"):
+        return override == "night"
     mins = _clock_minutes((entry or {}).get("clock_in"))
     if mins is not None:
         return mins >= 19 * 60 or mins < 7 * 60
