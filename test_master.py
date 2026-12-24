@@ -269,5 +269,50 @@ m.post("/master/password/payroll/reset")
 check("payroll open again after remove",
       client().get("/payroll/").status_code == 200)
 
+# ---- accounting signup + approval ----
+su = client()
+r = su.get("/master/signup")
+check("signup page public", r.status_code == 200 and b"Accounting sign up" in r.data)
+r = su.post("/master/signup", data={"name": "Acct One", "username": "acct1",
+                                    "password": "acct1234", "password2": "acct1234"})
+check("signup received", b"wait for admin confirmation" in r.data)
+check("pending cannot login",
+      master_auth.verify_payroll_login("acct1", "acct1234") is None
+      and len(master_auth.list_pending_users()) == 1)
+r = client().post("/master/signup", data={"name": "Dup", "username": "ACCT1",
+                                          "password": "dup12345", "password2": "dup12345"})
+check("duplicate ID rejected", b"already taken" in r.data)
+r = m.get("/master/")
+check("pending shown in Master with Confirm",
+      b"Pending approvals" in r.data and b"acct1" in r.data and b"Confirm" in r.data)
+pid = master_auth.list_pending_users()[0]["id"]
+m.post(f"/master/payroll-users/{pid}/approve", data={"companies": ["hanseong"]})
+check("approved active accounting, hanseong only",
+      master_auth.verify_payroll_login("acct1", "acct1234")["companies"] == ["hanseong"]
+      and master_auth.verify_payroll_login("acct1", "acct1234")["role"] == "accounting"
+      and not master_auth.list_pending_users())
+ac = client()
+r = ac.post("/payroll/login", data={"username": "acct1", "password": "acct1234"})
+check("approved accounting login, scoped",
+      r.status_code == 302 and b"Hanseong" in ac.get("/payroll/").data
+      and b"COA - Carpenter" not in ac.get("/payroll/").data
+      and ac.get("/payroll/coa-carpenter").status_code == 403)
+check("accounting has no Master console",
+      ac.get("/master/").status_code == 302)
+# reject path
+client().post("/master/signup", data={"name": "Acct Two", "username": "acct2",
+                                      "password": "acct1234", "password2": "acct1234"})
+pid2 = master_auth.list_pending_users()[0]["id"]
+m.post(f"/master/payroll-users/{pid2}/reject")
+check("rejected signup removed",
+      not master_auth.list_pending_users()
+      and master_auth.verify_payroll_login("acct2", "acct1234") is None)
+# direct add by Master
+m.post("/master/payroll-users/add", data={"name": "Acct Three", "username": "acct3",
+                                         "password": "acct1234",
+                                         "companies": ["coa-carpenter"]})
+check("direct accounting add works",
+      master_auth.verify_payroll_login("acct3", "acct1234")["companies"] == ["coa-carpenter"])
+
 print("FAILURES:", fails or "none")
 sys.exit(1 if fails else 0)
