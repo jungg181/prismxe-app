@@ -121,6 +121,16 @@ def check_gauge(pw, fallback_plain=''):
     return check('gauge_admin', pw, fallback_plain=fallback_plain)
 
 
+def payroll_gate_active():
+    """Payroll has no fallback password: it stays open until the
+    owner sets one in Master, then the gate turns on."""
+    return is_set('payroll')
+
+
+def check_payroll(pw):
+    return check('payroll', pw)
+
+
 def check_master(pw):
     """Master sign-in password: Master override, else MASTER_PASSWORD
     env, else the portal password."""
