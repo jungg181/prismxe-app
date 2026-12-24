@@ -94,7 +94,16 @@ _PAYROLL_ADMIN_ONLY = {
 
 def _payroll_unlocked():
     if session.get('payroll_authed') is True:
-        return True
+        # Re-check the account on every request: a session created
+        # before deactivation (or for a now-pending/removed ID)
+        # must not keep Payroll open.
+        who = session.get('payroll_user') or ''
+        if master_auth.payroll_user_state(who) == 'active':
+            return True
+        for k in ('payroll_authed', 'payroll_user',
+                  'payroll_companies', 'master_no_billing'):
+            session.pop(k, None)
+        return False
     if session.get('master_authed') is True:
         role = session.get('master_role') or 'master'
         return role == 'master' or 'payroll' in (
@@ -211,13 +220,28 @@ def _safe_payroll_next(nxt):
 
 @bp.route('/login', methods=['GET', 'POST'])
 def payroll_login():
-    if not master_auth.payroll_gate_active() or _payroll_unlocked():
+    if _payroll_unlocked():
+        # Already signed in (often a Master/Admin session in this
+        # browser): say WHO, with Continue / sign-out choices,
+        # instead of silently opening Payroll — that looked like a
+        # pending signup had been let in without Confirm.
+        who = session.get('payroll_user') or (
+            session.get('master_who') or 'Master')
+        return render_template(
+            'payroll/login.html', error='', already=who,
+            next=request.args.get('next') or '')
+    if not master_auth.payroll_gate_active():
         return redirect(_safe_payroll_next(request.args.get('next')))
     error = ''
     if request.method == 'POST':
         acct = master_auth.verify_payroll_login(
             request.form.get('username') or '',
             request.form.get('password') or '')
+        if acct and acct.get('pending'):
+            error = ('Your account is waiting for admin confirmation. '
+                     'You cannot sign in until the admin confirms '
+                     'your account.')
+            acct = None
         if acct:
             session['payroll_authed'] = True
             session['payroll_user'] = acct['username']
@@ -227,7 +251,8 @@ def payroll_login():
             session['master_no_billing'] = not acct.get('can_billing')
             return redirect(_safe_payroll_next(
                 request.form.get('next') or request.args.get('next')))
-        error = 'Wrong ID or password.'
+        elif not error:
+            error = 'Wrong ID or password.'
     return render_template('payroll/login.html', error=error,
                            next=request.args.get('next') or '')
 
@@ -237,6 +262,12 @@ def payroll_logout():
     for k in ('payroll_authed', 'payroll_user', 'payroll_companies',
               'master_no_billing'):
         session.pop(k, None)
+    if request.args.get('full'):
+        # "Sign out and sign in as someone else": drop the Master
+        # session too, or Payroll would reopen immediately.
+        for k in ('master_authed', 'master_who', 'master_role',
+                  'master_perms', 'master_billing'):
+            session.pop(k, None)
     if master_auth.payroll_gate_active() and not _payroll_unlocked():
         return redirect(url_for('.payroll_login'))
     return redirect(url_for('.index'))
