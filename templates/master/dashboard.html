@@ -43,7 +43,7 @@ Check the companies they may see, then Confirm. Reject removes the sign-up.</p>
    {% for c in payroll_companies %}
    <label style="white-space:nowrap;font-size:13px"><input type="checkbox" name="companies" value="{{ c.slug }}" style="width:auto"> {{ c.name }}</label>
    {% endfor %}
-   <label style="white-space:nowrap;font-size:13px"><input type="checkbox" name="can_billing" style="width:auto"> Payroll Billing</label>
+   <label style="white-space:nowrap;font-size:13px"><input type="checkbox" name="can_billing" style="width:auto" checked> Payroll Billing</label>
   </form>
  </td>
  <td>{% if can_manage_payroll %}
@@ -74,6 +74,8 @@ Each <b>Accounting</b> user below sees <b>only</b> the companies checked for the
    <label style="white-space:nowrap;font-size:13px"><input type="checkbox" name="companies" value="{{ c.slug }}" style="width:auto"
      {% if c.slug in (u.companies or []) %}checked{% endif %}> {{ c.name }}</label>
    {% endfor %}
+   <label style="white-space:nowrap;font-size:13px"><input type="checkbox" name="can_billing" style="width:auto"
+     {% if u.can_billing %}checked{% endif %}> Payroll Billing</label>
    {% if can_manage_payroll %}<button class="secondary" type="submit">Save</button>{% endif %}
   </form>
  </td>
@@ -94,7 +96,7 @@ Each <b>Accounting</b> user below sees <b>only</b> the companies checked for the
  <input class="wide" name="name" placeholder="Name">
  <input class="wide" name="username" placeholder="ID" required>
  <input name="password" type="password" placeholder="Password" required>
- <label style="white-space:nowrap;font-size:13px"><input type="checkbox" name="can_billing" style="width:auto"> Payroll Billing</label>
+ <label style="white-space:nowrap;font-size:13px"><input type="checkbox" name="can_billing" style="width:auto" checked> Payroll Billing</label>
  {% for c in payroll_companies %}
  <label style="white-space:nowrap;font-size:13px"><input type="checkbox" name="companies" value="{{ c.slug }}" style="width:auto"> {{ c.name }}</label>
  {% endfor %}
