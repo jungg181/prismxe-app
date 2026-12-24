@@ -48,6 +48,7 @@ ADMIN_PASSWORD_HASH = os.environ.get(
     'ADMIN_PASSWORD_HASH',
     '3a5d9797c6b9313b4e79eed8c8d369e94eabe3700cf864c625e510ebba02f5b7')
 ADMIN_SESSION_KEY = 'eyepatrol_admin'
+import master_auth
 
 SHEETS_URL = os.environ.get('EYEPATROL_SHEETS_URL', '')
 
@@ -543,7 +544,7 @@ def login():
     err = ''
     if request.method == 'POST':
         pw = request.form.get('password', '')
-        if hashlib.sha256(pw.encode()).hexdigest() == ADMIN_PASSWORD_HASH:
+        if master_auth.check_patrol_admin(pw):
             session[ADMIN_SESSION_KEY] = True
             nxt = request.form.get('next') or url_for('eyepatrol.admin')
             if not nxt.startswith('/eyepatrol'):
