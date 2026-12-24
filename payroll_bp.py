@@ -51,6 +51,7 @@ from flask import (Blueprint, Response, flash, jsonify, redirect,
 import master_auth
 
 from payroll_calc import (DEFAULT_OT_MULTIPLIER, DEFAULT_OT_THRESHOLD,
+                          _entry_is_night,
                           compute_jobsite_pnl, compute_payroll,
                           find_unmatched, invoice_lines, invoice_number,
                           resolve_aliases, variance_report)
@@ -2479,6 +2480,7 @@ def _company_page_data(co, start, end):
     unpaid = _unpaid_summary(result, paid_dates)
     _attach_advances(co, result, start, end)
     positions = {}
+    rate_shifts = {}
     for r in DB.get("rates", []):
         if r.get("company") == co["name"]:
             name_ = r.get("name") or ""
@@ -2486,6 +2488,7 @@ def _company_page_data(co, start, end):
             if cur is None or (r.get("effective_from") or "") >= cur[0]:
                 positions[name_] = ((r.get("effective_from") or ""),
                                     (r.get("position") or ""))
+                rate_shifts[name_] = r.get("shift") or ""
     positions = {k: v[1] for k, v in positions.items()}
     for r in result["rows"]:
         emp = r["employee"]
@@ -2501,7 +2504,7 @@ def _company_page_data(co, start, end):
                                  "payroll_hours": 0, "meal_break": False,
                                  "clock_in": "", "clock_out": "",
                                  "clock_out_date": "",
-                                 "payroll_link": ""})
+                                 "payroll_link": "", "shift": ""})
             else:
                 for e in es:
                     day_list.append({
@@ -2516,6 +2519,11 @@ def _company_page_data(co, start, end):
                             e.get("clock_out") or "",
                             e.get("clock_out_date")),
                         "payroll_link": (e.get("payroll_link") or ""),
+                        # Day/Night for the Hanseong toggle: the
+                        # saved override, else the clock-in rule.
+                        "shift": ("night" if _entry_is_night(
+                            e, {"shift": rate_shifts.get(emp, "")})
+                            else "day"),
                         "weird_hours": _weird_day_hours(e),
                     })
         r["company_name"] = co["name"]
@@ -2530,6 +2538,9 @@ def _company_page_data(co, start, end):
         r["weird_map"] = _weird_map
         r["weird_days"] = [{"date": _d, "hours": _weird_map[_d]}
                            for _d in sorted(_weird_map)]
+        r["shift_map"] = {d["date"]: d["shift"] for d in day_list
+                          if d.get("id") and d.get("shift")
+                          and (d.get("payroll_hours") or 0) > 0}
         r["paid_map"] = paid_dates.get(emp, {})
         worked_dates = {d["date"] for d in day_list
                         if (d.get("payroll_hours") or 0) > 0}
@@ -3000,6 +3011,27 @@ def update_entry_hours(company, entry_id):
     return redirect(url_for(".company_payroll", company=co["slug"],
                             **{"from": start.isoformat(),
                                "to": end.isoformat()}))
+
+
+@bp.post("/<company>/entries/<entry_id>/shift")
+def toggle_entry_shift(company, entry_id):
+    """Hanseong only: set one day's Day/Night shift explicitly.
+    Saved as entry shift_override ('day'/'night'); billing and the
+    invoice follow it (night = billing_night / +$4 rotation rule,
+    day = base billing). Staffing pay never changes. Other
+    companies have no toggle (404, as if it did not exist)."""
+    co = find_company(company)
+    if co is None or co["slug"] != "hanseong":
+        return "Not found", 404
+    shift = (request.form.get("shift") or "").strip().lower()
+    if shift not in ("day", "night"):
+        return jsonify({"ok": False, "error": "bad shift"}), 400
+    for e in DB["entries"]:
+        if e.get("id") == entry_id and e.get("company") == co["name"]:
+            e["shift_override"] = shift
+            save_db()
+            return jsonify({"ok": True, "shift": shift})
+    return jsonify({"ok": False, "error": "not found"}), 404
 
 
 @bp.post("/<company>/entries/add-day-hours")
