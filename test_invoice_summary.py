@@ -89,6 +89,19 @@ html = r.get_data(as_text=True)
 check("page summary", r.status_code == 200 and "Summary" in html
       and "Grand Total" in html and "80.00" in html
       and "$4,345.00" in html)
+# Summary reads bigger than body (user request): PDF body+2pt with
+# taller rows, preview enlarged with bold Grand Total.
+_src = open(os.path.join(HERE, "payroll_bp.py")).read()
+check("PDF summary font body+2", "SUM_BODY = BODY + 2" in _src
+      and "SUM_ROW = max(ROW, _invoice_row_floor(SUM_BODY))" in _src
+      and "summary_h = 3 + SUM_TITLE_H + SUM_ROW" in _src)
+check("preview summary enlarged", "invoice-summary" in html
+      and "font-size:1.1rem" in html
+      and ".invoice-summary tr.total td{font-weight:700}" in html)
+_pages = subprocess.run(["pdfinfo", path], capture_output=True,
+                        text=True).stdout
+check("combined fit still one page", "Pages:           1" in _pages
+      or "Pages: 1" in _pages)
 
 # Single company: summary for that company, no Grand Total row
 inv1, _ = payroll_bp._invoice_data(dry, start, end)
