@@ -131,7 +131,7 @@ def payroll_gate_active():
     exists; then the ID + password gate turns on. A pending signup
     alone does not lock payroll."""
     return is_set('payroll') or any(
-        u.get('active', True) for u in list_payroll_users())
+        _payroll_user_active(u) for u in list_payroll_users())
 
 
 def check_payroll(pw):
@@ -150,6 +150,28 @@ def check_payroll(pw):
 
 def list_payroll_users():
     return load().get('payroll_users') or []
+
+
+def _payroll_user_active(u):
+    """Only an explicitly confirmed account may sign in. A pending
+    signup (status='pending', active=False) never can, and neither
+    can a legacy record missing both fields (no implicit active)."""
+    if u.get('status') == 'pending':
+        return False
+    return u.get('active') is True
+
+
+def payroll_user_state(username):
+    """'active' | 'pending' | 'inactive' | None for a payroll ID."""
+    username = (username or '').strip().lower()
+    if username == PAYROLL_ADMIN_ID.lower():
+        return 'active' if is_set('payroll') else None
+    for u in list_payroll_users():
+        if (u.get('username') or '').lower() == username:
+            if u.get('status') == 'pending':
+                return 'pending'
+            return 'active' if _payroll_user_active(u) else 'inactive'
+    return None
 
 
 def _clean_companies(companies):
@@ -270,8 +292,17 @@ def verify_payroll_login(username, pw):
                     'companies': None}
         return None
     for u in list_payroll_users():
-        if (u.get('username') or '').lower() == username.lower() \
-                and u.get('active', True):
+        if (u.get('username') or '').lower() == username.lower():
+            if not _payroll_user_active(u):
+                # Pending / inactive: never sign in, even with the
+                # right password. Tell the caller so the login page
+                # can say "waiting for approval" instead of letting
+                # them in or claiming a wrong password.
+                if u.get('status') == 'pending' and hmac.compare_digest(
+                        _hash(pw), u.get('pw_hash') or ''):
+                    return {'pending': True,
+                            'username': u.get('username')}
+                return None
             if hmac.compare_digest(_hash(pw), u.get('pw_hash') or ''):
                 return {'username': u.get('username'),
                         'admin': False, 'role': u.get('role', 'accounting'),
