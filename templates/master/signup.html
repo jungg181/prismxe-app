@@ -1,0 +1,23 @@
+{% extends 'master/base.html' %}{% block body %}
+<div class="card">
+ <h1>Accounting sign up</h1>
+ <p class="muted">Pick your own ID and password. Your account starts working only after the admin confirms it and chooses which companies you can see.</p>
+ {% if done %}
+ <div class="flash">Sign-up received. Please wait for admin confirmation, then sign in to Payroll with your ID and password.</div>
+ <p class="muted"><a href="/payroll/login">Go to Payroll sign-in</a></p>
+ {% else %}
+ <form method="post">
+  <label>Your name</label>
+  <input name="name" autocomplete="name" required autofocus>
+  <label>ID (you will sign in with this)</label>
+  <input name="username" autocomplete="username" required>
+  <label>Password</label>
+  <input name="password" type="password" autocomplete="new-password" required>
+  <label>Password again</label>
+  <input name="password2" type="password" autocomplete="new-password" required>
+  <button type="submit">Sign up</button>
+  {% if error %}<div class="err">{{ error }}</div>{% endif %}
+ </form>
+ {% endif %}
+</div>
+{% endblock %}
