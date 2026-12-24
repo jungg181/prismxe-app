@@ -1,6 +1,11 @@
 {% extends 'master/base.html' %}{% block body %}
 <div class="card">
  <h1>Master Admin</h1>
+ {% if already %}
+ <p class="muted">This browser is already signed in as <b>{{ already }}</b>.</p>
+ <p><a href="{{ url_for('master.dashboard') }}">Continue to Master as {{ already }}</a></p>
+ <p class="muted"><a href="{{ url_for('master.logout') }}">Sign out</a> and sign in as someone else.</p>
+ {% else %}
  <p class="muted">Sign in with your account, or leave the name empty and use the master password.</p>
  <form method="post">
   <label>Name / ID (leave empty for master password)</label>
@@ -10,6 +15,7 @@
   <button type="submit">Sign in</button>
   {% if error %}<div class="err">{{ error }}</div>{% endif %}
  </form>
+ {% endif %}
  <p class="muted" style="margin-top:14px">Accounting? <a href="{{ url_for('master.signup') }}">Sign up</a> — admin confirmation required.</p>
 </div>
 {% endblock %}
