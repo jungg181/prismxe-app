@@ -3631,6 +3631,11 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
     # default): rows shorter than this make the text overlap.
     ROW_FLOOR = _invoice_row_floor(BODY)
     ROW = max(4.5, ROW_FLOOR)
+    # Summary table reads bigger than the item rows (user request):
+    # body + 2pt, with its own taller row so the text never overlaps.
+    SUM_BODY = BODY + 2
+    SUM_ROW = max(ROW, _invoice_row_floor(SUM_BODY))
+    SUM_TITLE_H = 5.5
     DATA_ROW = _clamp_float(row_height, ROW_FLOOR, ROW_FLOOR, 8.0)
     LETTER_SPACING = _clamp_float(letter_spacing, 0, 0, 1.0)
     SECTION_GAP = 3.0  # blank gap before each extra company section
@@ -3657,7 +3662,7 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
         _n_summ = (len(_summ["rows"])
                    + (1 if _summ["combined"] else 0)
                    + (1 if _summ["grand"]["expense_total"] else 0))
-        summary_h = 3 + 4.5 + ROW * (1 + _n_summ)
+        summary_h = 3 + SUM_TITLE_H + SUM_ROW * (1 + _n_summ)
         if n_rows > 0:
             fit_row = (available - ROW - excluded_h - gap_h
                        - summary_h) / n_rows
@@ -3989,45 +3994,47 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
             extra.append(("Grand Total", g["regular_hours"],
                           g["overtime_hours"], g["total_hours"],
                           g["total"]))
-        sum_h = 3 + 4.5 + ROW * (1 + len(srows) + len(extra))
+        sum_h = 3 + SUM_TITLE_H + SUM_ROW * (1 + len(srows) + len(extra))
         yb2_est = (PAGE_H - BOTTOM_MARGIN - 7 - 6
                    - ((4 + 3.4 * 7) + 1))
         if pdf.get_y() + sum_h > yb2_est:
             pdf.add_page()
         pdf.set_x(LEFT)
         pdf.cell(W, 3, "", new_x="LMARGIN", new_y="NEXT")
-        pdf.set_font("helvetica", "B", BODY)
+        pdf.set_font("helvetica", "B", SUM_BODY + 1)
         pdf.set_x(LEFT)
-        pdf.cell(W, 4.5, "Summary", new_x="LMARGIN", new_y="NEXT")
-        sum_cols = [("Company", 60, "L"), ("Regular Hours", 30, "R"),
-                    ("Overtime Hours", 30, "R"),
-                    ("Total Hours", 30, "R"), ("Billing Gross", 30, "R")]
+        pdf.cell(W, SUM_TITLE_H, "Summary", new_x="LMARGIN", new_y="NEXT")
+        sum_cols = [("Company", 52, "L"), ("Regular Hours", 32, "R"),
+                    ("Overtime Hours", 32, "R"),
+                    ("Total Hours", 32, "R"), ("Billing Gross", 32, "R")]
         pdf.set_fill_color(*NAVY)
         pdf.set_text_color(255, 255, 255)
-        pdf.set_font("helvetica", "B", BODY)
         pdf.set_x(LEFT)
         for i, (label, cw, al) in enumerate(sum_cols):
             last = i == len(sum_cols) - 1
-            pdf.cell(cw, ROW, label, border=1, align="C", fill=True,
+            _lab, _lab_sz = fit_text(label, cw - 2, size=SUM_BODY,
+                                     bold=True, min_size=8)
+            pdf.set_font("helvetica", "B", _lab_sz)
+            pdf.cell(cw, SUM_ROW, _lab, border=1, align="C", fill=True,
                      new_x="LMARGIN" if last else "RIGHT",
                      new_y="NEXT" if last else "TOP")
         pdf.set_text_color(0, 0, 0)
 
         def _sum_row(name, reg, ot, tot, amt, bold=False, fill=False):
-            pdf.set_font("helvetica", "B" if bold else "", BODY)
             if fill:
                 pdf.set_fill_color(226, 232, 240)
-            _nm, _nm_sz = fit_text(f" {name}", 58, bold=bold)
+            _nm, _nm_sz = fit_text(f" {name}", 50, size=SUM_BODY,
+                                   bold=bold, min_size=8)
             pdf.set_font("helvetica", "B" if bold else "", _nm_sz)
             pdf.set_x(LEFT)
-            pdf.cell(60, ROW, _nm, border=1, fill=fill, align="L",
+            pdf.cell(52, SUM_ROW, _nm, border=1, fill=fill, align="L",
                      new_x="RIGHT", new_y="TOP")
-            pdf.set_font("helvetica", "B" if bold else "", BODY)
+            pdf.set_font("helvetica", "B" if bold else "", SUM_BODY)
             for val in (reg, ot, tot):
-                pdf.cell(30, ROW, "" if val is None else qty(val),
+                pdf.cell(32, SUM_ROW, "" if val is None else qty(val),
                          border=1, fill=fill, align="R",
                          new_x="RIGHT", new_y="TOP")
-            pdf.cell(30, ROW, money(amt), border=1, fill=fill,
+            pdf.cell(32, SUM_ROW, money(amt), border=1, fill=fill,
                      align="R", new_x="LMARGIN", new_y="NEXT")
 
         for r in srows:
