@@ -59,10 +59,14 @@
   --brand:var(--primary); --brand-strong:#169f85; --brand-soft:var(--primary-lt);
   --green-bg:var(--green-lt); --red-bg:var(--red-lt); --amber-bg:var(--yellow-lt); --blue-bg:var(--blue-lt);
 }
-[data-theme="light"] .topbar{background:rgba(255,255,255,0.85);}
+[data-theme="light"] .topbar{background:#ffffff;}
 [data-theme="light"] .theme-toggle .icon-sun{display:none}
 [data-theme="light"] .theme-toggle .icon-moon{display:block}
 *{box-sizing:border-box}
+/* Sticky topbar is ~61px tall: keep scrolled-to content below it,
+   never hidden underneath (anchor jumps, scroll restore, Days panel). */
+html{scroll-padding-top:72px}
+.card,tr[id^="days-"],tr[id^="adv-"],tr[id^="comm-"]{scroll-margin-top:72px}
 body{margin:0;font-family:var(--font);-webkit-font-smoothing:antialiased;background:var(--body-bg);color:var(--text);font-size:0.875rem;line-height:1.4286}
 a{color:var(--primary);text-decoration:none}
 a:hover{text-decoration:underline}
@@ -82,7 +86,9 @@ a:hover{text-decoration:underline}
 .sidebar-nav .nav-ico svg{width:18px;height:18px}
 .sidebar-foot{padding:12px 16px;border-top:1px solid var(--sidebar-border);font-size:.78rem;color:var(--sidebar-text)}
 .shell{margin-left:var(--sidebar-w);min-height:100vh;display:flex;flex-direction:column}
-.topbar{background:rgba(20,29,43,0.85);border-bottom:1px solid var(--border-color);padding:12px 20px;position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:12px}
+/* Opaque on purpose: a translucent sticky bar lets rows ghost through
+   and looks like content is trapped under it while scrolling. */
+.topbar{background:#141d2b;border-bottom:1px solid var(--border-color);padding:12px 20px;position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:12px}
 .topbar .crumb{font-weight:600;font-size:1rem;color:var(--text)}
 .topbar .crumb small{color:var(--text-muted);font-weight:500;margin-left:6px}
 .topbar .spacer{flex:1}
