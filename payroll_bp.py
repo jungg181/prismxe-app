@@ -2070,17 +2070,42 @@ def edit_company(slug):
 
 # ---------------------------------------------------------------- payroll
 
+def _advance_period(a):
+    """(period_from, period_to) dates an advance pays for, or None
+    for legacy records recorded before periods existed (or with a
+    broken/reversed period, which fall back to the paid date)."""
+    pf = _parse_date(a.get("period_from"), None)
+    pt = _parse_date(a.get("period_to"), None)
+    if pf is None or pt is None or pf > pt:
+        return None
+    return pf, pt
+
+
 def _advances_for(company_name, employee, start, end):
     """Advance (prepaid) records for one employee in a period,
-    oldest first. An advance is deducted from the pay stub of the
-    period its date falls in."""
+    oldest first. An advance with a pay period (period_from /
+    period_to) counts ONLY in a viewed period overlapping that
+    pay period — viewing any other period excludes it completely
+    from the panel, Paid/Remaining and the pay stub (user
+    2026-12-23: "그래야 다른 날짜가 이면 안나오게"). Legacy
+    records without a period keep the old rule: deducted in the
+    period their paid date falls in."""
     out = []
     for a in DB.get("advances", []):
-        if (a.get("company") == company_name
-                and (a.get("employee") or "") == employee
-                and start.isoformat() <= (a.get("date") or "")
-                <= end.isoformat()):
-            out.append(a)
+        if (a.get("company") != company_name
+                or (a.get("employee") or "") != employee):
+            continue
+        period = _advance_period(a)
+        if period is not None:
+            if period[0] > end or period[1] < start:
+                continue
+        elif not (start.isoformat() <= (a.get("date") or "")
+                  <= end.isoformat()):
+            continue
+        rec = dict(a)
+        rec["period_label"] = (_fmt_period(*period) if period
+                               else "")
+        out.append(rec)
     out.sort(key=lambda a: (a.get("date") or "", a.get("id") or ""))
     return out
 
@@ -4857,12 +4882,30 @@ def _pay_stub_pdf_bytes(co, start, end, rows):
             y += 4
             for a in advs:
                 d = _parse_date(a.get("date"), None)
-                label = ("Less: Prepaid (advance paid "
-                         f"{mdy(d) if d else a.get('date')})")
+                period = _advance_period(a)
+                if period is not None:
+                    pf, pt = period
+                    if pf.year == pt.year and pf.month == pt.month:
+                        per = f"{pf.strftime('%b')} {pf.day}-{pt.day}"
+                    elif pf.year == pt.year:
+                        per = (f"{pf.strftime('%b')} {pf.day}-"
+                               f"{pt.strftime('%b')} {pt.day}")
+                    else:
+                        per = (f"{pf.strftime('%b')} {pf.day}, "
+                               f"{pf.year}-{pt.strftime('%b')} "
+                               f"{pt.day}, {pt.year}")
+                    paid = (f"{d.strftime('%b')} {d.day}" if d
+                            else a.get("date"))
+                    label = (f"Less: Prepaid (advance paid {paid}, "
+                             f"for period {per})")
+                else:
+                    label = ("Less: Prepaid (advance paid "
+                             f"{mdy(d) if d else a.get('date')})")
                 if (a.get("note") or "").strip():
                     label += f" - {a['note'].strip()}"
                 y = row(y, [label, "", "",
-                            "-" + money(float(a.get("amount") or 0))])
+                            "-" + money(float(a.get("amount") or 0))],
+                        size=7.5 if len(label) > 48 else 8.5)
             y = row(y, ["Total Prepaid", "", "",
                         "-" + money(adv_total)], bold=True)
         y += 6
@@ -5107,27 +5150,38 @@ def _advance_payload(co, employee, start, end):
 @bp.post("/<company>/advances")
 def add_advance(company):
     """Record money already paid to a worker ahead of payday.
-    It is deducted on the pay stub of the period its date
-    falls in (NET PAY = Gross Pay - advances)."""
+    With a pay period (period_from / period_to, defaulting in the
+    form to the viewed period) it is deducted only when that
+    period is viewed; without one it is deducted on the pay stub
+    of the period its paid date falls in (NET PAY = Gross Pay -
+    advances)."""
     co = find_company(company)
     if co is None:
         return "Unknown company", 404
     start, end = _period_args()
     employee = (request.form.get("employee") or "").strip()
     day = _parse_date(request.form.get("date"), None)
+    pf_raw = (request.form.get("period_from") or "").strip()
+    pt_raw = (request.form.get("period_to") or "").strip()
+    period_from = _parse_date(pf_raw, None)
+    period_to = _parse_date(pt_raw, None)
+    period_bad = bool(pf_raw or pt_raw) and (
+        period_from is None or period_to is None
+        or period_from > period_to)
     try:
         amount = round(float(request.form.get("amount") or 0), 2)
     except (TypeError, ValueError):
         amount = 0.0
-    if not employee or day is None or amount <= 0:
+    if not employee or day is None or amount <= 0 or period_bad:
+        msg = ("Prepaid period needs a valid From and To date, "
+               "From on or before To." if period_bad else
+               "Prepaid needs an employee, a date and an "
+               "amount over $0.")
         if _is_fetch():
-            return jsonify({"ok": False, "message":
-                            "Prepaid needs an employee, a date and an "
-                            "amount over $0."}), 400
-        flash("Prepaid needs an employee, a date and an amount "
-              "over $0.")
+            return jsonify({"ok": False, "message": msg}), 400
+        flash(msg)
     else:
-        DB.setdefault("advances", []).append({
+        rec = {
             "id": "adv-" + uuid.uuid4().hex[:8],
             "company": co["name"],
             "employee": employee,
@@ -5136,14 +5190,22 @@ def add_advance(company):
             "note": (request.form.get("note") or "").strip(),
             "created_at": datetime.now(PHOENIX).isoformat(
                 timespec="seconds"),
-        })
+        }
+        if period_from is not None and period_to is not None:
+            rec["period_from"] = period_from.isoformat()
+            rec["period_to"] = period_to.isoformat()
+        DB.setdefault("advances", []).append(rec)
         save_db()
+        for_period = (f" for period "
+                      f"{_fmt_period(period_from, period_to)}"
+                      if period_from is not None else "")
         if _is_fetch():
             return _fetch_ok(
-                f"Prepaid {_money(amount)} recorded for {employee}.",
+                f"Prepaid {_money(amount)} recorded for {employee}"
+                f"{for_period}.",
                 **_advance_payload(co, employee, start, end))
         flash(f"Prepaid {_money(amount)} recorded for {employee} "
-              f"on {day.isoformat()}.")
+              f"on {day.isoformat()}{for_period}.")
     return redirect(url_for(".company_payroll", company=co["slug"],
                             combine=[c["slug"] for c in
                                      _combine_companies(co)],
