@@ -634,7 +634,11 @@ def _unpaid_summary(result, paid_dates):
         detail = r.get("days_detail") or {}
         if detail and all(detail.get(d, {}).get("gross_pay") is not None
                           for d in r["days"] if r["days"].get(d)):
-            ug = round(sum(detail[d]["gross_pay"] for d in r["days"]
+            # A 0h day before the rate took effect has gross_pay
+            # None in detail; it adds no money (2026-12-24 500 on
+            # PrismXE Nov 1-Dec 15: int + None in this sum).
+            ug = round(sum((detail[d].get("gross_pay") or 0)
+                           for d in r["days"]
                            if d not in paid_dates.get(emp, {})
                            and d in detail), 2)
         elif r["staffing"] is None:
@@ -4207,7 +4211,8 @@ def _hours_pdf_bytes(co, start, end, result):
                               for x in wk)
                 day_h = sum(x["reg_day"] + x["ot_day"] for x in wk)
                 if wk and all("billing" in x for x in wk):
-                    inv_tot = round(sum(x["billing"] for x in wk), 2)
+                    inv_tot = round(sum((x.get("billing") or 0)
+                                        for x in wk), 2)
                 else:
                     inv_tot = round(w_reg * br + w_ot * br * 1.5, 2)
                 # Distinct rates actually billed this week (rate
