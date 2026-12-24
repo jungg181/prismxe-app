@@ -420,6 +420,49 @@ def _invoice_sections(inv):
             sections[-1]["subtotal"] + (line.get("total") or 0), 2)
     return sections
 
+
+def _invoice_summary(inv, default_company=""):
+    """Per-company Regular/Overtime/Total hours + labour amount for
+    the summary table at the bottom of an invoice (combined or
+    single). Regular (Night) counts as Regular, Overtime (Night) as
+    Overtime. Order follows the invoice sections. Expenses are not
+    hours, so they are reported separately for reconciliation."""
+    rows = []
+    by_name = {}
+    for line in inv.get("lines") or []:
+        name = line.get("company") or default_company or ""
+        row = by_name.get(name)
+        if row is None:
+            row = {"company": name, "regular_hours": 0.0,
+                   "overtime_hours": 0.0, "total_hours": 0.0,
+                   "amount": 0.0}
+            by_name[name] = row
+            rows.append(row)
+        qty = float(line.get("qty") or 0)
+        if (line.get("type") or "").startswith("Overtime"):
+            row["overtime_hours"] += qty
+        else:
+            row["regular_hours"] += qty
+        row["total_hours"] += qty
+        row["amount"] += float(line.get("total") or 0)
+    for row in rows:
+        for k in ("regular_hours", "overtime_hours", "total_hours",
+                  "amount"):
+            row[k] = round(row[k], 2)
+    grand = {
+        "regular_hours": round(sum(r["regular_hours"] for r in rows), 2),
+        "overtime_hours": round(sum(r["overtime_hours"] for r in rows), 2),
+        "total_hours": round(sum(r["total_hours"] for r in rows), 2),
+        "amount": round(sum(r["amount"] for r in rows), 2),
+        "expense_total": round(float(inv.get("expense_total") or 0), 2),
+        "total": round(float(inv.get("total")
+                             if inv.get("total") is not None
+                             else sum(r["amount"] for r in rows)), 2),
+    }
+    return {"rows": rows, "grand": grand,
+            "combined": len(rows) > 1}
+
+
 PHOENIX = ZoneInfo("America/Phoenix")
 
 
@@ -3429,7 +3472,7 @@ def invoice(company):
             number="", inv=None, bank=_company_bank(co),
             approved_by=APPROVED_BY, money=_money,
             saved=_company_invoices(co)[:10], period_required=True,
-            combine_cos=[], included=None, sections=[],
+            combine_cos=[], included=None, sections=[], summary=None,
             companies=_visible_companies(DB.get("companies", [])))
     start, end = period
     # Optional extra companies to combine into one invoice
@@ -3446,6 +3489,7 @@ def invoice(company):
         saved=_company_invoices(co)[:10], period_required=False,
         combine_cos=combine_cos, included=included,
         sections=_invoice_sections(inv),
+        summary=_invoice_summary(inv, co["name"]),
         companies=_visible_companies(DB.get("companies", [])))
 
 
@@ -3471,8 +3515,10 @@ def invoice_saved(company, inv_id):
                 and r.get("company") == co["name"]), None)
     if rec is None:
         return "Unknown invoice", 404
-    return render_template("payroll/invoice_saved.html", company=co,
-                           rec=rec, money=_money)
+    return render_template(
+        "payroll/invoice_saved.html", company=co, rec=rec,
+        money=_money,
+        summary=_invoice_summary(rec, co["name"]))
 
 
 @bp.get("/<company>/invoices/<inv_id>/pdf")
@@ -3607,8 +3653,14 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
         n_rows = (len(inv["lines"]) + len(inv["expenses"]) + n_section)
         excluded_h = 4 if inv.get("excluded") else 0
         gap_h = SECTION_GAP * max(0, n_section - 1)
+        _summ = _invoice_summary(inv, co.get("name") or "")
+        _n_summ = (len(_summ["rows"])
+                   + (1 if _summ["combined"] else 0)
+                   + (1 if _summ["grand"]["expense_total"] else 0))
+        summary_h = 3 + 4.5 + ROW * (1 + _n_summ)
         if n_rows > 0:
-            fit_row = (available - ROW - excluded_h - gap_h) / n_rows
+            fit_row = (available - ROW - excluded_h - gap_h
+                       - summary_h) / n_rows
             DATA_ROW = max(ROW_FLOOR, min(DATA_ROW, fit_row))
 
     def money(v):
@@ -3919,6 +3971,73 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
         pdf.set_font("helvetica", "", _exc_sz)
         pdf.set_x(LEFT)
         pdf.cell(W, 4, _exc, new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font("helvetica", "", BODY)
+
+    # --- Summary table: per-company Regular / Overtime / Total
+    # hours + amount, then the grand total (combined invoices).
+    # Sits under the items; if it would run into the pinned bottom
+    # section it moves to a fresh page with the bottom section. ---
+    summary = _invoice_summary(inv, co.get("name") or "")
+    if summary["rows"]:
+        srows = list(summary["rows"])
+        extra = []
+        if summary["grand"]["expense_total"]:
+            extra.append(("Expenses", None, None, None,
+                          summary["grand"]["expense_total"]))
+        if summary["combined"] or extra:
+            g = summary["grand"]
+            extra.append(("Grand Total", g["regular_hours"],
+                          g["overtime_hours"], g["total_hours"],
+                          g["total"]))
+        sum_h = 3 + 4.5 + ROW * (1 + len(srows) + len(extra))
+        yb2_est = (PAGE_H - BOTTOM_MARGIN - 7 - 6
+                   - ((4 + 3.4 * 7) + 1))
+        if pdf.get_y() + sum_h > yb2_est:
+            pdf.add_page()
+        pdf.set_x(LEFT)
+        pdf.cell(W, 3, "", new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font("helvetica", "B", BODY)
+        pdf.set_x(LEFT)
+        pdf.cell(W, 4.5, "Summary", new_x="LMARGIN", new_y="NEXT")
+        sum_cols = [("Company", 60, "L"), ("Regular Hours", 30, "R"),
+                    ("Overtime Hours", 30, "R"),
+                    ("Total Hours", 30, "R"), ("Billing Gross", 30, "R")]
+        pdf.set_fill_color(*NAVY)
+        pdf.set_text_color(255, 255, 255)
+        pdf.set_font("helvetica", "B", BODY)
+        pdf.set_x(LEFT)
+        for i, (label, cw, al) in enumerate(sum_cols):
+            last = i == len(sum_cols) - 1
+            pdf.cell(cw, ROW, label, border=1, align="C", fill=True,
+                     new_x="LMARGIN" if last else "RIGHT",
+                     new_y="NEXT" if last else "TOP")
+        pdf.set_text_color(0, 0, 0)
+
+        def _sum_row(name, reg, ot, tot, amt, bold=False, fill=False):
+            pdf.set_font("helvetica", "B" if bold else "", BODY)
+            if fill:
+                pdf.set_fill_color(226, 232, 240)
+            _nm, _nm_sz = fit_text(f" {name}", 58, bold=bold)
+            pdf.set_font("helvetica", "B" if bold else "", _nm_sz)
+            pdf.set_x(LEFT)
+            pdf.cell(60, ROW, _nm, border=1, fill=fill, align="L",
+                     new_x="RIGHT", new_y="TOP")
+            pdf.set_font("helvetica", "B" if bold else "", BODY)
+            for val in (reg, ot, tot):
+                pdf.cell(30, ROW, "" if val is None else qty(val),
+                         border=1, fill=fill, align="R",
+                         new_x="RIGHT", new_y="TOP")
+            pdf.cell(30, ROW, money(amt), border=1, fill=fill,
+                     align="R", new_x="LMARGIN", new_y="NEXT")
+
+        for r in srows:
+            _sum_row(r["company"], r["regular_hours"],
+                     r["overtime_hours"], r["total_hours"],
+                     r["amount"])
+        for name, reg, ot, tot, amt in extra:
+            _sum_row(name, reg, ot, tot, amt,
+                     bold=(name == "Grand Total"),
+                     fill=(name == "Grand Total"))
         pdf.set_font("helvetica", "", BODY)
 
     # --- Bottom section: ALWAYS pinned to the page bottom. ---
