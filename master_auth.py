@@ -40,6 +40,15 @@ def load():
             d.setdefault('passwords', {})
             d.setdefault('admins', [])
             d.setdefault('payroll_users', [])
+            for u in d['payroll_users']:
+                # Accounting sees Billing by default. Accounts
+                # approved before that rule (can_billing False from
+                # the old unchecked default, no explicit marker)
+                # get it too; an explicit Master uncheck sticks.
+                if (u.get('active') is True
+                        and u.get('status') != 'pending'
+                        and not u.get('billing_explicit')):
+                    u['can_billing'] = True
             return d
     except Exception:  # noqa: BLE001
         pass
@@ -192,7 +201,7 @@ def _id_taken(d, username):
 
 
 def add_payroll_user(username, pw, companies, name='',
-                     can_billing=False):
+                     can_billing=True):
     """Direct add by Master: active Accounting account."""
     username = (username or '').strip()
     if not username or len(pw or '') < 4:
@@ -204,7 +213,8 @@ def add_payroll_user(username, pw, companies, name='',
          'name': (name or '').strip(), 'role': 'accounting',
          'status': 'active', 'pw_hash': _hash(pw),
          'companies': _clean_companies(companies),
-         'can_billing': bool(can_billing), 'active': True}
+         'can_billing': bool(can_billing),
+         'billing_explicit': True, 'active': True}
     d['payroll_users'].append(u)
     save(d)
     return u, None
@@ -223,7 +233,7 @@ def signup_accounting(username, name, pw):
     u = {'id': uuid.uuid4().hex[:8], 'username': username,
          'name': name, 'role': 'accounting', 'status': 'pending',
          'pw_hash': _hash(pw), 'companies': [],
-         'can_billing': False, 'active': False}
+         'can_billing': True, 'active': False}
     d['payroll_users'].append(u)
     save(d)
     return u, None
@@ -234,7 +244,7 @@ def list_pending_users():
             if u.get('status') == 'pending']
 
 
-def approve_payroll_user(uid, companies, can_billing=False):
+def approve_payroll_user(uid, companies, can_billing=True):
     d = load()
     u = _find_payroll_user(d, uid)
     if not u or u.get('status') != 'pending':
@@ -243,6 +253,7 @@ def approve_payroll_user(uid, companies, can_billing=False):
     u['active'] = True
     u['companies'] = _clean_companies(companies)
     u['can_billing'] = bool(can_billing)
+    u['billing_explicit'] = True
     save(d)
     return u
 
@@ -271,14 +282,27 @@ def reset_payroll_user_password(uid, pw):
     return True
 
 
-def set_payroll_user_companies(uid, companies):
+def set_payroll_user_companies(uid, companies, can_billing=None):
     d = load()
     u = _find_payroll_user(d, uid)
     if not u:
         return None
     u['companies'] = _clean_companies(companies)
+    if can_billing is not None:
+        u['can_billing'] = bool(can_billing)
+        u['billing_explicit'] = True
     save(d)
     return u
+
+
+def payroll_user_can_billing(username):
+    username = (username or '').strip().lower()
+    if username == PAYROLL_ADMIN_ID.lower():
+        return True
+    for u in list_payroll_users():
+        if (u.get('username') or '').lower() == username:
+            return bool(u.get('can_billing'))
+    return False
 
 
 def verify_payroll_login(username, pw):
