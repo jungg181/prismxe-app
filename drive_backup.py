@@ -44,6 +44,7 @@ ALL_BACKUPS = [
     ('data/bible_users.json', 'BibleUsers.json'),
     ('portal_config.json', 'PortalConfig.json'),
     ('data_payroll.json', 'Payroll_Data.json'),
+    ('data_master.json', 'Master_Data.json'),
 ]
 
 # action -> human label, used by the /coa/backup status page
