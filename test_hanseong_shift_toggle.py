@@ -62,6 +62,31 @@ rate_u = dict(rate, billing_night=None)
 row, _ = run([ent("2026-12-14", 12, "07:00", "night")], rate_u)
 check("override night +4 rule", row["billing_gross"] == 12 * 39)
 
+# Hanseong night ALWAYS Night Billing (user 2026-12-24): blank
+# billing_night + NON-rotation shift still gets base + $4, whether
+# the Night Shift button was pressed or night is the default.
+rate_nr = dict(rate, billing_night=None, shift="Day")
+row, inv = run([ent("2026-12-14", 12, "07:00", "night")], rate_nr)
+check("non-rotation night toggle +4", row["billing_gross"] == 12 * 39,
+      str(row["billing_gross"]))
+check("non-rotation night invoice +4", inv["total"] == 12 * 39)
+check("non-rotation night invoice line",
+      any("Night" in l["type"] and l["unit"] == 39
+          for l in inv["lines"]), str(inv["lines"]))
+check("non-rotation night staffing unchanged",
+      row["gross_pay"] == 12 * 25)
+row, inv = run([ent("2026-12-14", 12, "19:00")], rate_nr)
+check("non-rotation default night +4", row["billing_gross"] == 12 * 39)
+row, inv = run([ent("2026-12-14", 12, "19:00", "day")], rate_nr)
+check("non-rotation day stays base", row["billing_gross"] == 12 * 35)
+# Other companies unchanged: COA blank billing_night, no rotation,
+# night clock-in keeps day billing (no +$4).
+rate_coa = dict(rate_nr, company="COA - Carpenter")
+row, _ = run([ent("2026-12-14", 12, "19:00", co="COA - Carpenter")],
+             rate_coa, co="COA - Carpenter")
+check("COA night no premium", row["billing_gross"] == 12 * 35,
+      str(row["billing_gross"]))
+
 # Invalid override ignored -> clock-in rule
 row, _ = run([ent("2026-12-14", 12, "19:00", "evening")])
 check("invalid override ignored", row["billing_gross"] == 12 * 39)
