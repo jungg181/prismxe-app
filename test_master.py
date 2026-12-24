@@ -283,10 +283,32 @@ r = su.get("/master/signup")
 check("signup page public", r.status_code == 200 and b"Accounting sign up" in r.data)
 r = su.post("/master/signup", data={"name": "Acct One", "username": "acct1",
                                     "password": "acct1234", "password2": "acct1234"})
-check("signup received", b"wait for admin confirmation" in r.data)
+check("signup received", b"waiting for admin confirmation" in r.data)
 check("pending cannot login",
-      master_auth.verify_payroll_login("acct1", "acct1234") is None
+      master_auth.verify_payroll_login("acct1", "acct1234") == {"pending": True, "username": "acct1"}
       and len(master_auth.list_pending_users()) == 1)
+m.post("/master/password/payroll", data={"password": "adminpw123"})
+pc = client()
+r = pc.post("/payroll/login", data={"username": "acct1", "password": "acct1234"})
+check("pending payroll login blocked with waiting msg",
+      r.status_code == 200 and b"waiting for admin confirmation" in r.data
+      and pc.get("/payroll/").status_code == 302)
+r = client().post("/master/login", data={"name": "acct1", "password": "acct1234"})
+check("pending master login blocked with waiting msg",
+      b"waiting for admin" in r.data)
+# signup in a Master-signed-in browser must sign that browser out
+ms = client()
+ms.post("/master/login", data={"name": "", "password": "portal-new"})
+check("master session opens payroll login as already",
+      b"already signed in as" in ms.get("/payroll/login").data)
+ms.post("/master/signup", data={"name": "Acct Nine", "username": "acct9",
+                                "password": "acct1234", "password2": "acct1234"})
+check("signup clears master+payroll session",
+      ms.get("/payroll/").status_code == 302
+      and ms.get("/master/").status_code == 302)
+pid9 = [u for u in master_auth.list_pending_users()
+        if u["username"] == "acct9"][0]["id"]
+m.post(f"/master/payroll-users/{pid9}/reject")
 r = client().post("/master/signup", data={"name": "Dup", "username": "ACCT1",
                                           "password": "dup12345", "password2": "dup12345"})
 check("duplicate ID rejected", b"already taken" in r.data)
