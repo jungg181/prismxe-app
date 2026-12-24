@@ -62,11 +62,14 @@ bp = Blueprint("payroll", __name__, url_prefix="/payroll",
 
 
 # ------------------------------------------------------- password gate
-# Payroll's own password is set in the Master console (/master/) and
-# stored hashed in data_master.json. Until one is set, payroll stays
-# open exactly as before — nobody gets locked out by this deploy.
-# Once set, /payroll/* needs the password (session unlock) or a
-# Master account session with the Payroll permission.
+# Payroll login is ID + password, managed in the Master console
+# (/master/): the Admin account (ID "Admin", password set in Master,
+# stored hashed in data_master.json passwords.payroll) sees every
+# company; payroll users added in Master see ONLY their assigned
+# companies. Until an Admin password or a payroll user exists,
+# payroll stays open exactly as before — nobody gets locked out by
+# this deploy. A Master account session with the Payroll permission
+# also passes (all companies).
 # Exempt, always: the login/logout pages, the token-based job-names
 # sync API, the worker review token links, and the backup downloads
 # when called directly on the server (no X-Forwarded-For = the local
@@ -75,6 +78,18 @@ _PAYROLL_GATE_EXEMPT = ('/payroll/login', '/payroll/logout',
                         '/payroll/api/job-names')
 _PAYROLL_BACKUP_PATHS = ('/payroll/backup.json', '/payroll/backup.csv',
                          '/payroll/backup.zip')
+# Endpoints a company-scoped payroll user may never use (whole-
+# payroll data or company management): Admin / Master only.
+_PAYROLL_ADMIN_ONLY = {
+    'payroll.backup_json', 'payroll.backup_csv', 'payroll.backup_zip',
+    'payroll.restore_preview', 'payroll.restore_confirm',
+    'payroll.add_company', 'payroll.delete_company',
+    'payroll.edit_company', 'payroll.toggle_company_active',
+    'payroll.jobsites', 'payroll.delete_jobsite',
+    'payroll.edit_jobsite', 'payroll.jobsite_detail',
+    'payroll.add_jobsite_cost', 'payroll.delete_jobsite_cost',
+    'payroll.payroll_corrections', 'payroll.payroll_correction_apply',
+}
 
 
 def _payroll_unlocked():
@@ -87,6 +102,49 @@ def _payroll_unlocked():
     return False
 
 
+def _payroll_scope():
+    """None = every company (Admin, Master session, or gate open).
+    Otherwise the set of company slugs this payroll user may see."""
+    if not master_auth.payroll_gate_active():
+        return None
+    if session.get('payroll_authed') is True:
+        companies = session.get('payroll_companies')
+        if companies == 'all' or companies is None:
+            return None
+        return {(c or '').lower() for c in companies}
+    return None  # Master session (permission checked by the gate)
+
+
+def _payroll_is_admin():
+    return _payroll_scope() is None
+
+
+def _visible_companies(companies):
+    scope = _payroll_scope()
+    if scope is None:
+        return list(companies)
+    return [c for c in companies
+            if (c.get('slug') or '').lower() in scope]
+
+
+def _company_name_allowed(name):
+    scope = _payroll_scope()
+    if scope is None:
+        return True
+    return any((c.get('slug') or '').lower() in scope
+               and c.get('name') == name
+               for c in DB.get('companies', []))
+
+
+def _forbidden():
+    if request.headers.get('X-Requested-With') in ('XMLHttpRequest',
+                                                   'fetch'):
+        return jsonify({'ok': False,
+                        'error': 'No access to that company.'}), 403
+    return ('You do not have access to that company. '
+            'Ask the payroll admin.', 403)
+
+
 @bp.before_request
 def _payroll_password_gate():
     if not master_auth.payroll_gate_active():
@@ -97,23 +155,51 @@ def _payroll_password_gate():
     if path in _PAYROLL_BACKUP_PATHS and not request.headers.get(
             'X-Forwarded-For'):
         return None
-    if _payroll_unlocked():
+    if not _payroll_unlocked():
+        if session.get('master_authed') is True:
+            # Signed in to Master but without the Payroll permission.
+            return ('This account does not have access to Payroll. '
+                    'Ask the master admin.', 403)
+        if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or (
+                'application/json' in (request.headers.get('Accept') or '')
+                and 'text/html' not in (request.headers.get('Accept') or '')):
+            return jsonify({'ok': False, 'error': 'Payroll is locked.'}), 401
+        nxt = request.full_path if request.method == 'GET' else path
+        return redirect(url_for('.payroll_login', next=nxt))
+    scope = _payroll_scope()
+    if scope is None:
         return None
-    if session.get('master_authed') is True:
-        # Signed in to Master but without the Payroll permission.
-        return ('This account does not have access to Payroll. '
-                'Ask the master admin.', 403)
-    if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or (
-            'application/json' in (request.headers.get('Accept') or '')
-            and 'text/html' not in (request.headers.get('Accept') or '')):
-        return jsonify({'ok': False, 'error': 'Payroll is locked.'}), 401
-    nxt = request.full_path if request.method == 'GET' else path
-    return redirect(url_for('.payroll_login', next=nxt))
+    # Company-scoped payroll user: only their companies, anywhere.
+    if (request.endpoint or '') in _PAYROLL_ADMIN_ONLY:
+        return _forbidden()
+    args = request.view_args or {}
+    slug = args.get('company') or args.get('slug')
+    if slug and slug.lower() not in scope:
+        return _forbidden()
+    if request.method == 'POST':
+        for field in ('to_company', 'row_company', 'page_company'):
+            v = (request.form.get(field) or '').strip().lower()
+            if v and v not in scope:
+                return _forbidden()
+        v = (request.args.get('page_company') or '').strip().lower()
+        if v and v not in scope:
+            return _forbidden()
+        # Rates "add" posts a company NAME; commissions post
+        # referred as "<slug>||<name>".
+        comp = (request.form.get('company') or '').strip()
+        if comp and not _company_name_allowed(comp):
+            return _forbidden()
+        ref = (request.form.get('referred') or '').strip()
+        if ref and ref.partition('||')[0].strip().lower() not in scope:
+            return _forbidden()
+    return None
 
 
 @bp.context_processor
 def _payroll_gate_flag():
-    return {'payroll_gate_active': master_auth.payroll_gate_active()}
+    return {'payroll_gate_active': master_auth.payroll_gate_active(),
+            'payroll_is_admin': _payroll_is_admin(),
+            'payroll_user': session.get('payroll_user') or ''}
 
 
 def _safe_payroll_next(nxt):
@@ -129,18 +215,26 @@ def payroll_login():
         return redirect(_safe_payroll_next(request.args.get('next')))
     error = ''
     if request.method == 'POST':
-        if master_auth.check_payroll(request.form.get('password') or ''):
+        acct = master_auth.verify_payroll_login(
+            request.form.get('username') or '',
+            request.form.get('password') or '')
+        if acct:
             session['payroll_authed'] = True
+            session['payroll_user'] = acct['username']
+            session['payroll_companies'] = (
+                'all' if acct['companies'] is None
+                else acct['companies'])
             return redirect(_safe_payroll_next(
                 request.form.get('next') or request.args.get('next')))
-        error = 'Wrong password.'
+        error = 'Wrong ID or password.'
     return render_template('payroll/login.html', error=error,
                            next=request.args.get('next') or '')
 
 
 @bp.route('/logout')
 def payroll_logout():
-    session.pop('payroll_authed', None)
+    for k in ('payroll_authed', 'payroll_user', 'payroll_companies'):
+        session.pop(k, None)
     if master_auth.payroll_gate_active() and not _payroll_unlocked():
         return redirect(url_for('.payroll_login'))
     return redirect(url_for('.index'))
@@ -1638,7 +1732,7 @@ def index():
     status = (request.args.get("status") or "active").strip().lower()
     if status not in ("active", "inactive", "all"):
         status = "active"
-    _all = DB.get("companies", [])
+    _all = _visible_companies(DB.get("companies", []))
     if status == "active":
         companies = [c for c in _all if c.get("active", True)]
     elif status == "inactive":
@@ -2437,7 +2531,7 @@ def company_payroll(company):
         unpaid_total_hours=unpaid_total_hours,
         paid_summary=_paid_unpaid_summary(rows),
         issues=_issues_for(included, rows, start, end),
-        companies=DB.get("companies", []),
+        companies=_visible_companies(DB.get("companies", [])),
         position_options=position_options,
         paid_today=datetime.now(PHOENIX).date().isoformat(),
         money=_money, fmt_hours=_fmt_hours)
@@ -2448,7 +2542,7 @@ def _commission_options():
     rate-row names plus entry names, per company, with the
     company labelled (a referred worker can be in any company)."""
     seen = {}
-    for c in DB.get("companies", []):
+    for c in _visible_companies(DB.get("companies", [])):
         names = set()
         for r in DB.get("rates", []):
             if r.get("company") == c["name"] and r.get("name"):
@@ -3177,7 +3271,8 @@ def _combine_companies(co):
                 continue
             seen.add(slug)
             c = find_company(slug)
-            if c is not None and c["name"] != co["name"]:
+            if c is not None and c["name"] != co["name"] \
+                    and _company_name_allowed(c["name"]):
                 out.append(c)
     return out
 
@@ -5631,6 +5726,25 @@ def _annotated_rates(rows):
 
 @bp.route("/rates", methods=["GET", "POST"])
 def rates():
+    if request.method == "POST" and _payroll_scope() is not None:
+        # A scoped user may only touch rates of their companies:
+        # the add form's company name is gate-checked; row actions
+        # carry a rate id, so check that row's company here.
+        _rid = request.form.get("id") or ""
+        _row = next((r for r in DB.get("rates", [])
+                     if r.get("id") == _rid), None)
+        if _row is not None and not _company_name_allowed(
+                _row.get("company")):
+            return _forbidden()
+        if (request.form.get("action") or "") == "update_all":
+            for r in DB.get("rates", []):
+                if not _company_name_allowed(r.get("company")) and any(
+                        request.form.get(k + str(r.get("id"))) is not None
+                        for k in ("staffing_", "billing_",
+                                  "billing_night_", "shift_",
+                                  "position_", "payroll_company_",
+                                  "effective_from_", "start_date_")):
+                    return _forbidden()
     if request.method == "POST":
         action = request.form.get("action") or ""
         if action == "update":
@@ -5781,7 +5895,8 @@ def rates():
                         else url_for(".rates"))
     grouped = {}
     for r in _annotated_rates(sorted(
-            DB["rates"],
+            [r for r in DB["rates"]
+             if _company_name_allowed(r.get("company"))],
             key=lambda x: ((x.get("company") or ""),
                            (x.get("name") or "").lower(),
                            (x.get("effective_from") or "")))):
@@ -5790,7 +5905,8 @@ def rates():
                          for r in rows_ if not r["active"])
     return render_template("payroll/rates.html", grouped=grouped,
                            inactive_count=inactive_count,
-                           companies=DB.get("companies", []),
+                           companies=_visible_companies(
+                               DB.get("companies", [])),
                            prefill_name=request.args.get("name") or "",
                            prefill_company=request.args.get("company") or "")
 
@@ -7497,7 +7613,7 @@ def employees():
     workers (name, ID, rates, entries, hours in that company). One
     worker can appear under several companies."""
     persons = _group_employees()
-    companies = sorted(DB.get("companies", []),
+    companies = sorted(_visible_companies(DB.get("companies", [])),
                        key=lambda c: (c.get("name") or "").lower())
     # Per company: the persons who have a rate row or entries there.
     by_company = {c["name"]: [] for c in companies}
@@ -7520,11 +7636,15 @@ def employees():
         by_company[cname].sort(key=lambda r: (r["person"]["name"] or "").lower())
     commissions_by = {}
     for link in DB.get("commissions", []):
+        if not _company_name_allowed(link.get("company")):
+            continue
         commissions_by.setdefault(
             (link.get("company"), link.get("employee")), []).append(link)
     return render_template(
         "payroll/employees.html", companies=companies,
-        by_company=by_company, total=len(persons),
+        by_company=by_company,
+        total=len({r["person"]["key"] for rows_ in by_company.values()
+                   for r in rows_}),
         commission_options=_commission_options(),
         commissions_by=commissions_by,
         money=_money, fmt_hours=_fmt_hours)
@@ -7588,7 +7708,16 @@ def employee_detail(person):
     if p is None:
         return "Unknown employee", 404
     rates, entries, aliases = _person_db_rows(p)
-    companies = sorted(DB.get("companies", []),
+    if _payroll_scope() is not None:
+        rates = [r for r in rates
+                 if _company_name_allowed(r.get("company"))]
+        entries = [e for e in entries
+                   if _company_name_allowed(e.get("company"))]
+        aliases = [a for a in aliases
+                   if _company_name_allowed(a.get("company"))]
+        if not rates and not entries:
+            return _forbidden()
+    companies = sorted(_visible_companies(DB.get("companies", [])),
                        key=lambda c: (c.get("name") or "").lower())
     in_companies = {r.get("company") for r in rates}
     other_companies = [c for c in companies
@@ -7627,7 +7756,8 @@ def _history_data(person, start, end):
             names.add((a.get("canonical") or "").strip())
     names.discard("")
     rows = [e for e in DB.get("entries", [])
-            if (e.get("employee") or "") in names
+            if _company_name_allowed(e.get("company"))
+            and (e.get("employee") or "") in names
             and start.isoformat() <= (e.get("date") or "")
             <= end.isoformat()]
     rows.sort(key=lambda e: (e.get("date") or ""), reverse=True)
@@ -7663,7 +7793,7 @@ def employee_history(person):
         return "Unknown employee", 404
     start, end = _history_period_args()
     rows, total, by_company = _history_data(p, start, end)
-    companies = sorted(DB.get("companies", []),
+    companies = sorted(_visible_companies(DB.get("companies", [])),
                        key=lambda c: (c.get("name") or "").lower())
     return render_template(
         "payroll/employee_history.html", person=p, rows=rows,
@@ -7679,12 +7809,18 @@ def work_history():
     the per-employee history page, with the picker on top so it is
     one click from the top nav."""
     persons = _group_employees()
+    if _payroll_scope() is not None:
+        persons = [p for p in persons
+                   if any(_company_name_allowed(c)
+                          for c in p["companies"])
+                   or any(_company_name_allowed(e.get("company"))
+                          for e in p["entries"])]
     key = (request.args.get("employee") or "").strip()
     p = _find_person(key) if key else None
     start, end = _history_period_args()
     rows, total, by_company = _history_data(p, start, end) if p \
         else ([], 0.0, [])
-    companies = sorted(DB.get("companies", []),
+    companies = sorted(_visible_companies(DB.get("companies", [])),
                        key=lambda c: (c.get("name") or "").lower())
     return render_template(
         "payroll/work_history.html", persons=persons, person=p,
@@ -7702,6 +7838,14 @@ def employee_detail_post(person):
         return "Unknown employee", 404
     action = request.form.get("action") or ""
     rates, entries, aliases = _person_db_rows(p)
+    if _payroll_scope() is not None:
+        if action in ("save_person", "set_status"):
+            return _forbidden()
+        if not any(_company_name_allowed(r.get("company"))
+                   for r in rates) and not any(
+                _company_name_allowed(e.get("company"))
+                for e in entries):
+            return _forbidden()
     old_name = p["name"]
     old_id = p.get("employee_id")
 
@@ -7891,6 +8035,8 @@ def employee_status(person):
     p = _find_person(person)
     if p is None:
         return "Unknown employee", 404
+    if _payroll_scope() is not None:
+        return _forbidden()
     active = (request.form.get("active") == "1")
     _set_person_active(p, active)
     save_db()
