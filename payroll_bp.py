@@ -46,7 +46,9 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from flask import (Blueprint, Response, flash, jsonify, redirect,
-                   render_template, request, send_file, url_for)
+                   render_template, request, send_file, session, url_for)
+
+import master_auth
 
 from payroll_calc import (DEFAULT_OT_MULTIPLIER, DEFAULT_OT_THRESHOLD,
                           compute_jobsite_pnl, compute_payroll,
@@ -57,6 +59,91 @@ from payroll_import_app import (HOURS_RULE_TEXT, SOURCES, build_preview,
 
 bp = Blueprint("payroll", __name__, url_prefix="/payroll",
                template_folder="templates/payroll")
+
+
+# ------------------------------------------------------- password gate
+# Payroll's own password is set in the Master console (/master/) and
+# stored hashed in data_master.json. Until one is set, payroll stays
+# open exactly as before — nobody gets locked out by this deploy.
+# Once set, /payroll/* needs the password (session unlock) or a
+# Master account session with the Payroll permission.
+# Exempt, always: the login/logout pages, the token-based job-names
+# sync API, the worker review token links, and the backup downloads
+# when called directly on the server (no X-Forwarded-For = the local
+# backup cron curling 127.0.0.1; proxied browser traffic has XFF).
+_PAYROLL_GATE_EXEMPT = ('/payroll/login', '/payroll/logout',
+                        '/payroll/api/job-names')
+_PAYROLL_BACKUP_PATHS = ('/payroll/backup.json', '/payroll/backup.csv',
+                         '/payroll/backup.zip')
+
+
+def _payroll_unlocked():
+    if session.get('payroll_authed') is True:
+        return True
+    if session.get('master_authed') is True:
+        role = session.get('master_role') or 'master'
+        return role == 'master' or 'payroll' in (
+            session.get('master_perms') or [])
+    return False
+
+
+@bp.before_request
+def _payroll_password_gate():
+    if not master_auth.payroll_gate_active():
+        return None
+    path = request.path
+    if path in _PAYROLL_GATE_EXEMPT or path.startswith('/payroll/review/'):
+        return None
+    if path in _PAYROLL_BACKUP_PATHS and not request.headers.get(
+            'X-Forwarded-For'):
+        return None
+    if _payroll_unlocked():
+        return None
+    if session.get('master_authed') is True:
+        # Signed in to Master but without the Payroll permission.
+        return ('This account does not have access to Payroll. '
+                'Ask the master admin.', 403)
+    if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or (
+            'application/json' in (request.headers.get('Accept') or '')
+            and 'text/html' not in (request.headers.get('Accept') or '')):
+        return jsonify({'ok': False, 'error': 'Payroll is locked.'}), 401
+    nxt = request.full_path if request.method == 'GET' else path
+    return redirect(url_for('.payroll_login', next=nxt))
+
+
+@bp.context_processor
+def _payroll_gate_flag():
+    return {'payroll_gate_active': master_auth.payroll_gate_active()}
+
+
+def _safe_payroll_next(nxt):
+    nxt = (nxt or '').strip()
+    if nxt.startswith('/payroll/') and not nxt.startswith('//'):
+        return nxt
+    return url_for('.index')
+
+
+@bp.route('/login', methods=['GET', 'POST'])
+def payroll_login():
+    if not master_auth.payroll_gate_active() or _payroll_unlocked():
+        return redirect(_safe_payroll_next(request.args.get('next')))
+    error = ''
+    if request.method == 'POST':
+        if master_auth.check_payroll(request.form.get('password') or ''):
+            session['payroll_authed'] = True
+            return redirect(_safe_payroll_next(
+                request.form.get('next') or request.args.get('next')))
+        error = 'Wrong password.'
+    return render_template('payroll/login.html', error=error,
+                           next=request.args.get('next') or '')
+
+
+@bp.route('/logout')
+def payroll_logout():
+    session.pop('payroll_authed', None)
+    if master_auth.payroll_gate_active() and not _payroll_unlocked():
+        return redirect(url_for('.payroll_login'))
+    return redirect(url_for('.index'))
 
 
 @bp.after_request
