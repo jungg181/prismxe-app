@@ -1395,6 +1395,33 @@ def _span_hours(day, clock_in, clock_out, out_date, meal_break):
     return max(0.0, round(_h, 2))
 
 
+WEIRD_DAY_HOURS = 14.0
+
+
+def _weird_day_hours(entry):
+    """Weird-hours flag for one entry: the larger of its payroll
+    hours and its clock-in→clock-out span, when that exceeds 14h
+    (missed clock-out / unsplit days), else None. Span counts even
+    when payroll_hours is smaller (old capped rows), so the flag
+    shows before any re-sync. User 2026-12-24: flag weird hours
+    blinking instead of capping them at 12h."""
+    try:
+        hours = float(entry.get("payroll_hours") or 0)
+    except (TypeError, ValueError):
+        hours = 0.0
+    span = _span_hours(entry.get("date") or "",
+                       entry.get("clock_in") or "",
+                       entry.get("clock_out") or "",
+                       _effective_out_date(
+                           entry.get("date") or "",
+                           entry.get("clock_in") or "",
+                           entry.get("clock_out") or "",
+                           entry.get("clock_out_date")),
+                       False)
+    worst = max(hours, span or 0.0)
+    return round(worst, 2) if worst > WEIRD_DAY_HOURS else None
+
+
 def _prep_entry_edit(existing, day, clock_in, clock_out, hours,
                      submitted_out_date=None):
     """Prepare an edit of an existing entry's times/hours.
@@ -1548,7 +1575,7 @@ def _apply_patrol_forward_sync(source, email, day_iso):
     the matching /payroll/ entry immediately, so the two never drift
     apart. The entry is found by (source, date, canonical employee);
     its times/hours are re-derived from the punches with patrol_rows
-    — the same 0.5h rounding + 12h/day cap the import uses — and its
+    — the same 0.5h rounding the import uses, no daily cap — and its
     source_punches link is refreshed. No-op when the day has no
     closed pairs (open shift, or a 0.0h accidental-taps day — those
     never import) or no payroll entry exists yet (it imports at the
@@ -2361,9 +2388,11 @@ def _issues_for(included, rows, start, end):
         for (emp, d), es in by_day.items():
             day_hours = sum(float(e.get("payroll_hours") or 0)
                             for e in es)
-            if day_hours > 16:
-                add(emp, co["name"], d, "Day over 16h",
-                    f"{_fmt_hours(day_hours)}h on one day"
+            weird = max([day_hours]
+                        + [(_weird_day_hours(e) or 0) for e in es])
+            if weird > WEIRD_DAY_HOURS:
+                add(emp, co["name"], d, "Day over 14h",
+                    f"{_fmt_hours(weird)}h on one day"
                     + (f" across {len(es)} entries" if len(es) > 1
                        else " in one entry")
                     + " — missed clock-out or unsplit days?")
@@ -2446,10 +2475,20 @@ def _company_page_data(co, start, end):
                             e.get("clock_out") or "",
                             e.get("clock_out_date")),
                         "payroll_link": (e.get("payroll_link") or ""),
+                        "weird_hours": _weird_day_hours(e),
                     })
         r["company_name"] = co["name"]
         r["company_slug"] = co["slug"]
         r["day_list"] = day_list[::-1]
+        _weird_map = {}
+        for _dl in day_list:
+            _wh = _dl.get("weird_hours")
+            if _wh:
+                _weird_map[_dl["date"]] = max(
+                    _wh, _weird_map.get(_dl["date"], 0))
+        r["weird_map"] = _weird_map
+        r["weird_days"] = [{"date": _d, "hours": _weird_map[_d]}
+                           for _d in sorted(_weird_map)]
         r["paid_map"] = paid_dates.get(emp, {})
         worked_dates = {d["date"] for d in day_list
                         if (d.get("payroll_hours") or 0) > 0}
