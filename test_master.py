@@ -208,22 +208,30 @@ check("scoped user sees only Hanseong card",
 check("scoped user opens Hanseong",
       u.get("/payroll/hanseong").status_code == 200)
 check("scoped user blocked from COA company",
-      u.get("/payroll/coa-carpenter").status_code == 403)
+      u.get("/payroll/coa-carpenter").status_code == 404)
 check("scoped user blocked from COA invoice/hours/stub",
-      u.get("/payroll/coa-carpenter/invoice").status_code == 403
-      and u.get("/payroll/coa-carpenter/hours/pdf").status_code == 403
-      and u.get("/payroll/coa-carpenter/pay-stubs/pdf").status_code == 403)
+      u.get("/payroll/coa-carpenter/invoice").status_code == 404
+      and u.get("/payroll/coa-carpenter/hours/pdf").status_code == 404
+      and u.get("/payroll/coa-carpenter/pay-stubs/pdf").status_code == 404)
 r = u.get("/payroll/employees")
 check("scoped employees filtered",
       b"Han Worker" in r.data and b"Coa Worker" not in r.data)
 r = u.get("/payroll/rates")
 check("scoped rates filtered",
       b"Han Worker" in r.data and b"Coa Worker" not in r.data)
+for _path in ("/payroll/", "/payroll/hanseong", "/payroll/employees",
+              "/payroll/rates", "/payroll/work-history",
+              "/payroll/hanseong/invoice",
+              "/payroll/hanseong/employee?name=Han+Worker"):
+    _r = u.get(_path)
+    check(f"no unassigned company leak {_path}",
+          _r.status_code == 200 and b"COA - Carpenter" not in _r.data
+          and b"coa-carpenter" not in _r.data)
 check("scoped user blocked from backup/companies",
       u.get("/payroll/backup.zip",
-            headers={"X-Forwarded-For": "203.0.113.9"}).status_code == 403
+            headers={"X-Forwarded-For": "203.0.113.9"}).status_code == 404
       and u.post("/payroll/companies",
-                 data={"name": "X"}).status_code == 403)
+                 data={"name": "X"}).status_code == 404)
 r = u.get("/payroll/hanseong?combine=coa-carpenter")
 check("combine-with unassigned company filtered out",
       r.status_code == 200 and b"Coa Worker" not in r.data)
@@ -296,7 +304,7 @@ r = ac.post("/payroll/login", data={"username": "acct1", "password": "acct1234"}
 check("approved accounting login, scoped",
       r.status_code == 302 and b"Hanseong" in ac.get("/payroll/").data
       and b"COA - Carpenter" not in ac.get("/payroll/").data
-      and ac.get("/payroll/coa-carpenter").status_code == 403)
+      and ac.get("/payroll/coa-carpenter").status_code == 404)
 check("accounting has no Master console",
       ac.get("/master/").status_code == 302)
 # reject path
