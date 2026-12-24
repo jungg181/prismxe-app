@@ -57,5 +57,19 @@ if m:
           in m.group(1), widths)
     check("total/gross widths", widths[-2:] == ["124", "116"], widths)
 
+# Uniform row heights (2026-12-23): every day cell renders both lines,
+# overtime blank (&nbsp;) when none, so OT and non-OT rows match.
+check("day cell always two lines",
+      "<span class=\"day-reg\">{{ fmt_hours(reg) if tot else '·' }}</span>"
+      "<span class=\"day-ot\">{{ fmt_hours(ot) if ot else "
+      "'&nbsp;'|safe }}</span>" in company)
+check("no single-line day cell branch",
+      "{% else %}{{ fmt_hours(tot) }}{% endif %}{% else %}·{% endif %}"
+      not in company)
+check("uniform row height reserved",
+      ".hours-table tbody tr{height:3.95em}" in base)
+check("cells top aligned same baseline",
+      "vertical-align:top" in base)
+
 print("FAILURES:", fails if fails else "none")
 sys.exit(1 if fails else 0)
