@@ -119,7 +119,14 @@ def login_required(fn):
 
 @bp.route('/login', methods=['GET', 'POST'])
 def login():
-    if not master_auth.master_gate_active() or _authed():
+    if _authed():
+        # Say who this browser is signed in as instead of silently
+        # bouncing in — a stale Master session otherwise looks like
+        # a pending signup was let through.
+        return render_template(
+            'master/login.html', error='',
+            already=session.get('master_who') or 'Master')
+    if not master_auth.master_gate_active():
         return redirect(url_for('master.dashboard'))
     error = ''
     if request.method == 'POST':
@@ -138,7 +145,11 @@ def login():
             session['master_billing'] = bool(
                 acct.get('can_billing')) if acct else True
             return redirect(url_for('master.dashboard'))
-        error = 'Wrong name or password.'
+        if name and master_auth.payroll_user_state(name) == 'pending':
+            error = ('Your Accounting account is waiting for admin '
+                     'confirmation. You cannot sign in yet.')
+        else:
+            error = 'Wrong name or password.'
     return render_template('master/login.html', error=error)
 
 
@@ -159,6 +170,16 @@ def signup():
                 request.form.get('name'), pw)
             error = error or ''
             done = not error
+            if done:
+                # No session may ride along with a fresh signup: if
+                # this browser was signed in as Master/Admin, that
+                # session made Payroll open right after signup and
+                # looked like the pending account got in. Sign out.
+                for k in ('master_authed', 'master_who', 'master_role',
+                          'master_perms', 'master_billing',
+                          'payroll_authed', 'payroll_user',
+                          'payroll_companies', 'master_no_billing'):
+                    session.pop(k, None)
     return render_template('master/signup.html', error=error, done=done)
 
 
