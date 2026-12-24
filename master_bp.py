@@ -142,6 +142,26 @@ def login():
     return render_template('master/login.html', error=error)
 
 
+@bp.route('/signup', methods=['GET', 'POST'])
+def signup():
+    """Public Accounting signup: person picks own ID + password.
+    Account stays pending (cannot sign in) until Master confirms
+    in the console and chooses which companies they can see."""
+    error = ''
+    done = False
+    if request.method == 'POST':
+        pw = request.form.get('password') or ''
+        if pw != (request.form.get('password2') or ''):
+            error = 'Passwords do not match.'
+        else:
+            _, error = master_auth.signup_accounting(
+                request.form.get('username'),
+                request.form.get('name'), pw)
+            error = error or ''
+            done = not error
+    return render_template('master/signup.html', error=error, done=done)
+
+
 @bp.route('/logout')
 def logout():
     for k in ('master_authed', 'master_who', 'master_role',
@@ -179,7 +199,9 @@ def dashboard():
         pass
     return render_template('master/dashboard.html', apps=apps,
                            admins=admins, role=_role(),
-                           payroll_users=master_auth.list_payroll_users(),
+                           payroll_users=[u for u in master_auth.list_payroll_users()
+                                          if u.get('status') != 'pending'],
+                           pending_users=master_auth.list_pending_users(),
                            payroll_companies=payroll_companies,
                            can_payroll=_can_view('payroll'),
                            can_manage_payroll=_can_manage('payroll'),
@@ -277,8 +299,10 @@ def payroll_user_add():
     _require_manage('payroll')
     _, err = master_auth.add_payroll_user(
         request.form.get('username'), request.form.get('password'),
-        request.form.getlist('companies'))
-    flash(err or 'Payroll user added.')
+        request.form.getlist('companies'),
+        name=request.form.get('name'),
+        can_billing=bool(request.form.get('can_billing')))
+    flash(err or 'Accounting account added.')
     return redirect(url_for('master.dashboard'))
 
 
@@ -309,6 +333,27 @@ def payroll_user_delete(uid):
     _require_manage('payroll')
     master_auth.remove_payroll_user(uid)
     flash('Payroll user removed.')
+    return redirect(url_for('master.dashboard'))
+
+
+@bp.route('/payroll-users/<uid>/approve', methods=['POST'])
+@login_required
+def payroll_user_approve(uid):
+    _require_manage('payroll')
+    u = master_auth.approve_payroll_user(
+        uid, request.form.getlist('companies'),
+        can_billing=bool(request.form.get('can_billing')))
+    flash('Confirmed — %s can now sign in to Payroll.' % u['username']
+          if u else 'That signup is no longer pending.')
+    return redirect(url_for('master.dashboard'))
+
+
+@bp.route('/payroll-users/<uid>/reject', methods=['POST'])
+@login_required
+def payroll_user_reject(uid):
+    _require_manage('payroll')
+    master_auth.remove_payroll_user(uid)
+    flash('Signup rejected and removed.')
     return redirect(url_for('master.dashboard'))
 
 
