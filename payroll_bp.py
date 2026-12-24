@@ -137,12 +137,12 @@ def _company_name_allowed(name):
 
 
 def _forbidden():
+    """Scoped (Accounting) users must not even learn that other
+    companies exist: answer exactly like a missing page."""
     if request.headers.get('X-Requested-With') in ('XMLHttpRequest',
                                                    'fetch'):
-        return jsonify({'ok': False,
-                        'error': 'No access to that company.'}), 403
-    return ('You do not have access to that company. '
-            'Ask the payroll admin.', 403)
+        return jsonify({'ok': False, 'error': 'Not found.'}), 404
+    return ('Not found.', 404)
 
 
 @bp.before_request
@@ -3363,7 +3363,7 @@ def invoice(company):
             approved_by=APPROVED_BY, money=_money,
             saved=_company_invoices(co)[:10], period_required=True,
             combine_cos=[], included=None, sections=[],
-            companies=DB.get("companies", []))
+            companies=_visible_companies(DB.get("companies", [])))
     start, end = period
     # Optional extra companies to combine into one invoice
     # (?combine=<slug>&combine=<slug>). The number stays the
@@ -3379,7 +3379,7 @@ def invoice(company):
         saved=_company_invoices(co)[:10], period_required=False,
         combine_cos=combine_cos, included=included,
         sections=_invoice_sections(inv),
-        companies=DB.get("companies", []))
+        companies=_visible_companies(DB.get("companies", [])))
 
 
 @bp.get("/<company>/invoices")
@@ -6146,7 +6146,7 @@ def company_rates(company):
                            rates=rows, missing=missing,
                            inactive_count=inactive_count,
                            companies=sorted(
-                               DB.get("companies", []),
+                               _visible_companies(DB.get("companies", [])),
                                key=lambda c: (c.get("name") or "").lower()),
                            prefill_name=request.args.get("name") or "")
 
@@ -6277,7 +6277,7 @@ def jobsites():
         summaries.append({"job": j, "summary": s})
     return render_template(
         "payroll/jobsites.html", summaries=summaries,
-        companies=DB.get("companies", []),
+        companies=_visible_companies(DB.get("companies", [])),
         parent_jobsites=_jobsite_eligible_parents(),
         top_jobsites=top,
         total_count=len(DB.get("jobsites", [])))
@@ -6333,7 +6333,7 @@ def edit_jobsite(job_id):
     top = _jobsite_eligible_parents(exclude=job)
     if request.method == "GET":
         return render_template("payroll/edit_jobsite.html", job=job,
-                               companies=DB.get("companies", []),
+                               companies=_visible_companies(DB.get("companies", [])),
                                top_jobsites=top, back_url=back)
     code = (request.form.get("code") or "").strip()
     name = (request.form.get("name") or "").strip()
@@ -6379,7 +6379,7 @@ def edit_jobsite(job_id):
         return redirect(back or url_for(".jobsite_detail",
                                         job_id=job["id"]))
     return render_template("payroll/edit_jobsite.html", job=job,
-                           companies=DB.get("companies", []),
+                           companies=_visible_companies(DB.get("companies", [])),
                            top_jobsites=top, back_url=back)
 
 
@@ -6965,7 +6965,7 @@ def entries(company):
         daily_weekday=daily_weekday,
         daily_existing=daily_existing,
         tab=tab,
-        companies=sorted(DB.get("companies", []),
+        companies=sorted(_visible_companies(DB.get("companies", [])),
                          key=lambda c: (c.get("name") or "").lower()),
         jobsites=top_jobsites,
         subjobsites_by_parent=subjobsites_by_parent,
@@ -7066,9 +7066,9 @@ def _company_employee_names():
     case-insensitively), so the employee-page top nav can offer every
     worker in a company as a pickable option.
     """
-    by_slug = {c.get("slug"): set() for c in DB.get("companies", [])}
-    slug_by_name = {c.get("name"): c.get("slug")
-                    for c in DB.get("companies", [])}
+    _vis = _visible_companies(DB.get("companies", []))
+    by_slug = {c.get("slug"): set() for c in _vis}
+    slug_by_name = {c.get("name"): c.get("slug") for c in _vis}
     for r in DB.get("rates", []):
         slug = slug_by_name.get(r.get("company"))
         if slug in by_slug and (r.get("name") or "").strip():
@@ -7273,7 +7273,7 @@ def employee_page(company):
     return render_template(
         "payroll/employee.html", company=co, name=name, rate=rate,
         entries=entries, aliases=aliases, total_hours=total_hours,
-        companies=sorted(DB.get("companies", []),
+        companies=sorted(_visible_companies(DB.get("companies", [])),
                          key=lambda c: (c.get("name") or "").lower()),
         company_employees=company_employees,
         money=_money, fmt_hours=_fmt_hours,
