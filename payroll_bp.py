@@ -224,6 +224,7 @@ def payroll_login():
             session['payroll_companies'] = (
                 'all' if acct['companies'] is None
                 else acct['companies'])
+            session['master_no_billing'] = not acct.get('can_billing')
             return redirect(_safe_payroll_next(
                 request.form.get('next') or request.args.get('next')))
         error = 'Wrong ID or password.'
@@ -233,7 +234,8 @@ def payroll_login():
 
 @bp.route('/logout')
 def payroll_logout():
-    for k in ('payroll_authed', 'payroll_user', 'payroll_companies'):
+    for k in ('payroll_authed', 'payroll_user', 'payroll_companies',
+              'master_no_billing'):
         session.pop(k, None)
     if master_auth.payroll_gate_active() and not _payroll_unlocked():
         return redirect(url_for('.payroll_login'))
