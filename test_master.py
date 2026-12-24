@@ -148,5 +148,54 @@ r = b.post("/bible/api/login", json={"email": "bee@x.com",
                                      "password": "bee1234"})
 check("bible user added in master can log in", r.status_code == 200)
 
+# payroll password: open until set in Master, then enforced
+fresh = client()
+check("payroll open before password set",
+      fresh.get("/payroll/").status_code == 200)
+r = m.get("/master/")
+check("master prompts to set payroll password",
+      b"No password yet" in r.data)
+m.post("/master/password/payroll", data={"password": "pay1234"})
+check("payroll gate active after set", master_auth.payroll_gate_active())
+fresh = client()
+r = fresh.get("/payroll/")
+check("payroll login required after set",
+      r.status_code == 302 and "/payroll/login" in r.headers["Location"])
+r = fresh.post("/payroll/login", data={"password": "wrong"})
+check("wrong payroll pw rejected", b"Wrong" in r.data
+      and fresh.get("/payroll/").status_code == 302)
+r = fresh.post("/payroll/login", data={"password": "pay1234"})
+check("payroll login works", r.status_code == 302
+      and fresh.get("/payroll/").status_code == 200)
+fresh.get("/payroll/logout")
+check("payroll lock button re-locks",
+      fresh.get("/payroll/").status_code == 302)
+# master account with Payroll permission passes without payroll pw
+v2 = client()
+v2.post("/master/login", data={"name": "viewer1", "password": "view1234"})
+check("master account with payroll perm passes",
+      v2.get("/payroll/").status_code == 200)
+# master account without Payroll permission: 403
+a2 = client()
+a2.post("/master/login", data={"name": "admin1", "password": "adm1234"})
+check("master account without payroll perm 403",
+      a2.get("/payroll/").status_code == 403)
+# internal endpoints stay as before
+anon = client()
+r = anon.post("/payroll/api/job-names", json={"names": []})
+check("job-names token endpoint not session-blocked",
+      r.status_code == 403 and r.get_json().get("error") == "forbidden")
+r = anon.get("/payroll/review/nope")
+check("worker review token link not gated", r.status_code == 404)
+r = anon.get("/payroll/backup.zip")
+check("backup.zip localhost cron still works", r.status_code == 200)
+r = anon.get("/payroll/backup.zip",
+             headers={"X-Forwarded-For": "203.0.113.9"})
+check("backup.zip via browser gated", r.status_code == 302)
+# removing the password in Master reopens payroll
+m.post("/master/password/payroll/reset")
+check("payroll open again after remove",
+      client().get("/payroll/").status_code == 200)
+
 print("FAILURES:", fails or "none")
 sys.exit(1 if fails else 0)
