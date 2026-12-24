@@ -107,13 +107,46 @@
     {% endfor %}
     {% endfor %}
   </div></div>
+  {% if prepaid %}
+  <div style="margin-top:20px">
+    <div class="cal-head">
+      <h3>Prepaid</h3>
+      <span class="cal-total">Total Prepaid <b>{{ money(prepaid_total) }}</b></span>
+    </div>
+    <p class="small muted">Money already paid to {{ name }} in advance for this period. It is deducted from Net Pay on the pay stub.</p>
+    <div class="table-scroll">
+      <table style="table-layout:fixed">
+        <colgroup><col style="width:130px"><col style="width:120px"><col style="width:220px"><col></colgroup>
+        <thead><tr><th>Paid date</th><th class="num">Amount</th><th>For period</th><th>Note</th></tr></thead>
+        <tbody>
+          {% for a in prepaid %}
+          <tr>
+            <td style="white-space:nowrap">{{ a.date }}</td>
+            <td class="num">{{ money(a.amount) }}</td>
+            <td style="white-space:nowrap">{% if a.period_label %}for period {{ a.period_label }}{% else %}—{% endif %}</td>
+            <td>{{ a.note or '—' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot>
+          <tr class="total">
+            <td><strong>Total Prepaid</strong></td>
+            <td class="num"><strong>{{ money(prepaid_total) }}</strong></td>
+            <td></td>
+            <td>{% if prepaid_net is not none %}Net: <strong>{{ money(prepaid_net) }}</strong>{% endif %}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  </div>
+  {% endif %}
   <form class="email-form" method="post" action="{{ url_for('.calendar_email', company=company.slug) }}" style="margin-top:20px">
     <input type="hidden" name="name" value="{{ name }}">
     <input type="hidden" name="start" value="{{ cal_start }}">
     <input type="hidden" name="end" value="{{ cal_end }}">
     <div class="cal-head">
       <h3>Email this payroll</h3>
-      <span class="cal-total">Earned <b>{{ money(profit_totals.pay) if profit_totals.pay is not none else '—' }}</b></span>
+      <span class="cal-total">Earned <b>{{ money(profit_totals.pay) if profit_totals.pay is not none else '—' }}</b>{% if prepaid %} · Less Prepaid <b>-{{ money(prepaid_total) }}</b>{% if prepaid_net is not none %} · Net <b>{{ money(prepaid_net) }}</b>{% endif %}{% endif %}</span>
     </div>
     <p class="small muted">Sends this calendar summary to the worker, with a link to review or correct it. Nothing is sent until you tap Send.</p>
     <label>To <input type="email" name="to" value="" required></label>
