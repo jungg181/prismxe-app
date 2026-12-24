@@ -190,6 +190,11 @@ tr.zero td{color:var(--text-disabled)}
 .stat .v{font-size:1.25rem;font-weight:600}
 .stat.profit .v{color:var(--primary);font-weight:600;font-size:1.5rem}
 .muted{color:var(--text-muted)} .small{font-size:.85rem}
+/* Weird hours (>14h in a day / clock span): blinking warning
+   badge so missed clock-outs stand out (user 2026-12-24). */
+.weird-badge{display:inline-block;background:#dc2626;color:#fff;font-weight:800;font-size:.78rem;line-height:1.25;padding:2px 8px;border-radius:999px;white-space:nowrap;animation:weird-blink 1s steps(2,start) infinite}
+@keyframes weird-blink{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.weird-badge{animation:none}}
 .inline-form{display:inline}
 @media (max-width:860px){
   .sidebar{transform:translateX(-100%);transition:transform .2s ease}
