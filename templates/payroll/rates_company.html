@@ -18,14 +18,22 @@
 .emp-section h3{margin:0 0 10px;font-size:1.05rem}
 .rate-row{border:1px solid var(--border-color-light);border-radius:var(--radius-sm);
   padding:12px;margin-bottom:12px;background:var(--bg-surface-secondary)}
-.rate-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,200px));gap:12px}
+.rate-grid{display:grid;grid-template-columns:repeat(auto-fit,190px);gap:12px}
 .rate-grid label{margin:0 0 4px}
 .rate-grid input,.rate-grid select{width:100%;box-sizing:border-box;padding:10px 8px}
+.rate-main{display:grid;grid-template-columns:repeat(3,160px) auto auto;gap:12px;align-items:end}
+.rate-main label{margin:0 0 4px}
+.rate-main input{width:100%;box-sizing:border-box;padding:10px 8px;text-align:right}
+.rate-main .btn{height:42px}
+.rate-more{margin-top:12px;border-top:1px dashed var(--border-color);padding-top:12px}
+.rate-from{grid-column:1/-1;font-size:.85rem;color:var(--text-secondary)}
+@media (max-width:760px){.rate-main{grid-template-columns:repeat(3,minmax(90px,160px)) auto}
+  .rate-main [data-more-toggle]{grid-column:1/-1;justify-self:start}}
 .rate-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
 .rate-actions input[type=date]{width:170px}
 </style>
 <h1>Rates — {{ company.name }}</h1>
-<p class="sub">Everyone is listed below — click an employee (or Edit) to change their rates right there, then Save. Payroll Company routes the employee's auto-synced hours to that company (e.g. FireWatcher); leave it on Default routing for the normal clock-in pick. Staffing Rate = worker pay per hour. Billing Rate = client charge per hour. Night Billing = client charge for days worked 7PM–7AM (by clock-in time); blank = day Billing + $4 for 7AM–7PM/7PM–7AM rotation workers. Lookup is by name + company, exact match. Shift and Position show on the Payroll Recap PDF (night shifts are highlighted). <strong>From</strong> = rate applies from that date (blank = from the start). For a raise or position change, use <strong>Add change</strong>, pick the start date, then edit the new row — days before keep the old rate.</p>
+<p class="sub">Click an employee (or Edit), change Staffing / Billing Day / Billing Night, then Save. Staffing = worker pay per hour. Billing = client charge per hour (Night blank = Day + $4 for 7AM–7PM/7PM–7AM rotation workers). Dates, Shift, Position and Payroll Company are under <strong>More options</strong>.</p>
 
 <datalist id="shift-list">
   <option value="7AM-7PM"></option>
@@ -68,15 +76,21 @@
     <div class="emp-panel" hidden>
     {% for r in rows %}
     <div class="rate-row">
+      <div class="rate-main">
+        {% if r.effective_from %}<span class="rate-from">From {{ r.effective_from }}</span>{% endif %}
+        <div><label>Staffing Rate ($/h)</label><input name="staffing_{{ r.id }}" form="save-all" type="number" step="0.01" min="0" value="{{ r.staffing if r.staffing is not none else '' }}" aria-label="Staffing rate for {{ r.name }}"></div>
+        <div><label>Billing — Day ($/h)</label><input name="billing_{{ r.id }}" form="save-all" type="number" step="0.01" min="0" value="{{ r.billing if r.billing is not none else '' }}" aria-label="Day billing rate for {{ r.name }}"></div>
+        <div><label>Billing — Night ($/h)</label><input name="billing_night_{{ r.id }}" form="save-all" type="number" step="0.01" min="0" value="{{ r.billing_night if r.billing_night is not none else '' }}" aria-label="Night billing rate for {{ r.name }}"></div>
+        <button class="btn" type="submit" form="save-all" data-panel-save>Save</button>
+        <button class="btn secondary" type="button" data-more-toggle aria-expanded="false">More options &#9662;</button>
+      </div>
+      <div class="rate-more" hidden>
       <div class="rate-grid">
         <div><label>From</label><input name="effective_from_{{ r.id }}" form="save-all" type="date" value="{{ r.effective_from or '' }}" aria-label="Effective from for {{ r.name }}"></div>
         <div><label>Start date (import from)</label><input name="start_date_{{ r.id }}" form="save-all" type="date" value="{{ r.start_date or '' }}" aria-label="Start date for {{ r.name }}" title="Hours before this date are never imported"></div>
         <div><label>Shift</label><input name="shift_{{ r.id }}" form="save-all" type="text" list="shift-list" value="{{ r.shift or '' }}" aria-label="Shift for {{ r.name }}"></div>
         <div><label>Position</label><input name="position_{{ r.id }}" form="save-all" type="text" list="position-list" value="{{ r.position or '' }}" aria-label="Position for {{ r.name }}"></div>
         <div><label>Payroll Company</label><select name="payroll_company_{{ r.id }}" form="save-all" aria-label="Payroll Company for {{ r.name }}"><option value="">Default routing</option>{% for c in companies %}<option value="{{ c.name }}"{% if r.payroll_company == c.name %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></div>
-        <div><label>Staffing Rate ($/h)</label><input name="staffing_{{ r.id }}" form="save-all" type="number" step="0.01" min="0" value="{{ r.staffing if r.staffing is not none else '' }}" aria-label="Staffing rate for {{ r.name }}" style="text-align:right"></div>
-        <div><label>Billing — Day ($/h)</label><input name="billing_{{ r.id }}" form="save-all" type="number" step="0.01" min="0" value="{{ r.billing if r.billing is not none else '' }}" aria-label="Day billing rate for {{ r.name }}" style="text-align:right"></div>
-        <div><label>Billing — Night ($/h)</label><input name="billing_night_{{ r.id }}" form="save-all" type="number" step="0.01" min="0" value="{{ r.billing_night if r.billing_night is not none else '' }}" aria-label="Night billing rate for {{ r.name }}" style="text-align:right"></div>
       </div>
       <div class="rate-actions">
         <form class="inline-form" method="post" action="{{ url_for('.company_rates', company=company.slug) }}">
@@ -96,9 +110,9 @@
           <button class="btn danger small" type="submit">Remove</button>
         </form>
       </div>
+      </div>
     </div>
     {% endfor %}
-    <div class="btn-row"><button class="btn" type="submit" form="save-all" data-panel-save>Save</button></div>
     </div>
   </section>
   {% else %}
@@ -112,21 +126,24 @@
     <div class="emp-panel" hidden>
     <p class="sub">Has payroll entries for {{ company.name }} but no rate row, so pay shows $0. Fill in a rate to add it.</p>
     <div class="rate-row">
-      <div class="rate-grid">
-        <div><label>Shift</label><input name="shift" form="add-{{ loop.index }}" type="text" list="shift-list" aria-label="Shift for {{ name }}"></div>
-        <div><label>Position</label><input name="position" form="add-{{ loop.index }}" type="text" list="position-list" aria-label="Position for {{ name }}"></div>
-        <div><label>Payroll Company</label><select name="payroll_company" form="add-{{ loop.index }}" aria-label="Payroll Company for {{ name }}"><option value="">Default routing</option>{% for c in companies %}<option value="{{ c.name }}">{{ c.name }}</option>{% endfor %}</select></div>
-        <div><label>Staffing Rate ($/h)</label><input name="staffing" form="add-{{ loop.index }}" type="number" step="0.01" min="0" aria-label="Staffing rate for {{ name }}" style="text-align:right"></div>
-        <div><label>Billing — Day ($/h)</label><input name="billing" form="add-{{ loop.index }}" type="number" step="0.01" min="0" aria-label="Day billing rate for {{ name }}" style="text-align:right"></div>
-        <div><label>Billing — Night ($/h)</label><input name="billing_night" form="add-{{ loop.index }}" type="number" step="0.01" min="0" aria-label="Night billing rate for {{ name }}" style="text-align:right"></div>
-      </div>
-      <div class="rate-actions">
+      <div class="rate-main">
+        <div><label>Staffing Rate ($/h)</label><input name="staffing" form="add-{{ loop.index }}" type="number" step="0.01" min="0" aria-label="Staffing rate for {{ name }}"></div>
+        <div><label>Billing — Day ($/h)</label><input name="billing" form="add-{{ loop.index }}" type="number" step="0.01" min="0" aria-label="Day billing rate for {{ name }}"></div>
+        <div><label>Billing — Night ($/h)</label><input name="billing_night" form="add-{{ loop.index }}" type="number" step="0.01" min="0" aria-label="Night billing rate for {{ name }}"></div>
         <form id="add-{{ loop.index }}" class="inline-form" method="post" action="{{ url_for('.company_rates', company=company.slug) }}">
           <input type="hidden" name="action" value="add">
           <input type="hidden" name="name" value="{{ name }}">
           <input type="hidden" name="return_employee" class="return-employee" value="">
-          <button class="btn small" type="submit">Add rate</button>
+          <button class="btn" type="submit">Add rate</button>
         </form>
+        <button class="btn secondary" type="button" data-more-toggle aria-expanded="false">More options &#9662;</button>
+      </div>
+      <div class="rate-more" hidden>
+      <div class="rate-grid">
+        <div><label>Shift</label><input name="shift" form="add-{{ loop.index }}" type="text" list="shift-list" aria-label="Shift for {{ name }}"></div>
+        <div><label>Position</label><input name="position" form="add-{{ loop.index }}" type="text" list="position-list" aria-label="Position for {{ name }}"></div>
+        <div><label>Payroll Company</label><select name="payroll_company" form="add-{{ loop.index }}" aria-label="Payroll Company for {{ name }}"><option value="">Default routing</option>{% for c in companies %}<option value="{{ c.name }}">{{ c.name }}</option>{% endfor %}</select></div>
+      </div>
       </div>
     </div>
     </div>
@@ -213,6 +230,26 @@
     });
   }
   applyFilter();
+
+  // Enter in a rate box saves right away — no extra steps.
+  document.querySelectorAll('.rate-main input').forEach(function(inp){
+    inp.addEventListener('keydown', function(ev){
+      if (ev.key !== 'Enter') return;
+      ev.preventDefault();
+      var row = inp.closest('.rate-row');
+      var btn = row.querySelector('[data-panel-save]') ||
+                row.querySelector('.rate-main form button[type=submit]');
+      if (btn && !btn.disabled) btn.click();
+    });
+  });
+  document.querySelectorAll('[data-more-toggle]').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var more = btn.closest('.rate-row').querySelector('.rate-more');
+      more.hidden = !more.hidden;
+      btn.setAttribute('aria-expanded', String(!more.hidden));
+      btn.innerHTML = more.hidden ? 'More options &#9662;' : 'More options &#9652;';
+    });
+  });
 })();
 </script>
 {% endblock %}
