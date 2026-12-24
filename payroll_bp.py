@@ -7454,6 +7454,15 @@ def employee_page(company):
     # From/To period as the calendar above.
     profit_rows, profit_totals = _profit_rows(
         co["name"], name, cal_start, cal_end)
+    # Prepaid for the viewed period (same period-overlap rule as
+    # the company page / pay stub): shown on this page only when
+    # entries exist (user 2026-12-24: "여기도 Prepaid가 있으면
+    # 나오게 해줘").
+    prepaid = _advances_for(co["name"], name, cal_start, cal_end)
+    prepaid_total = round(sum(float(a.get("amount") or 0)
+                              for a in prepaid), 2)
+    prepaid_net = (None if profit_totals.get("pay") is None
+                   else round(profit_totals["pay"] - prepaid_total, 2))
     # Top nav: employees per company, so the Name picker can offer
     # every worker in the company. The current employee is always
     # in their own company's list, even if they only exist as an
@@ -7474,7 +7483,9 @@ def employee_page(company):
         cal_weeks=cal_weeks, cal_data=cal_data,
         today_iso=datetime.now(PHOENIX).date().isoformat(),
         email_subject=email_subject, email_body=email_body,
-        profit_rows=profit_rows, profit_totals=profit_totals)
+        profit_rows=profit_rows, profit_totals=profit_totals,
+        prepaid=prepaid, prepaid_total=prepaid_total,
+        prepaid_net=prepaid_net)
 
 
 # ------------------------------------------------- calendar email + review
