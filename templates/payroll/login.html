@@ -26,13 +26,16 @@
 <body>
 <div class="card">
   <div class="brand"><span class="mark">P</span><span>Payroll</span></div>
-  <p class="muted">Enter the Payroll password to continue.</p>
+  <p class="muted">Sign in to Payroll.</p>
   <form method="post" action="{{ url_for('payroll.payroll_login') }}">
     <input type="hidden" name="next" value="{{ next }}">
+    <label for="username">ID</label>
+    <input id="username" name="username" type="text" value="Admin"
+           autocomplete="username" required autofocus>
     <label for="password">Password</label>
     <input id="password" name="password" type="password"
-           autocomplete="current-password" required autofocus>
-    <button type="submit">Unlock</button>
+           autocomplete="current-password" required>
+    <button type="submit">Sign in</button>
     {% if error %}<div class="err">{{ error }}</div>{% endif %}
   </form>
 </div>
