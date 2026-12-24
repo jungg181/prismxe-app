@@ -30,6 +30,7 @@ from gauge_reader import detect_dial, needle_angle, angle_to_value  # noqa: E402
 import cv2
 import numpy as np
 
+import master_auth
 bp = Blueprint("gauge", __name__, url_prefix="/Hanseong/gauge",
                template_folder="templates/gauge")
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "ChangeMe123")
@@ -807,7 +808,7 @@ def save_single_calibration():
 @bp.post("/api/admin/login")
 def admin_login():
     body = request.get_json(force=True, silent=True) or {}
-    if body.get("password") == ADMIN_PASSWORD:
+    if master_auth.check_gauge(body.get("password") or "", ADMIN_PASSWORD):
         session["gauge_admin"] = True
         return jsonify({"ok": True})
     return jsonify({"error": "Wrong password"}), 403
