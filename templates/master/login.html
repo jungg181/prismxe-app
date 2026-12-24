@@ -1,0 +1,14 @@
+{% extends 'master/base.html' %}{% block body %}
+<div class="card">
+ <h1>Master Admin</h1>
+ <p class="muted">Sign in with your account, or leave the name empty and use the master password.</p>
+ <form method="post">
+  <label>Name / ID (leave empty for master password)</label>
+  <input name="name" autocomplete="username">
+  <label>Password</label>
+  <input name="password" type="password" autocomplete="current-password" required autofocus>
+  <button type="submit">Sign in</button>
+  {% if error %}<div class="err">{{ error }}</div>{% endif %}
+ </form>
+</div>
+{% endblock %}
