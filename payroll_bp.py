@@ -11,6 +11,7 @@
 - GET  /payroll/<company>/export.xlsx  XLSX export (Payroll + Invoice)
 - GET  /payroll/<company>/invoice      invoice view (number = prefix + today)
 - GET  /payroll/<company>/invoice/pdf  invoice PDF (Hanseong sheet format)
+- GET  /payroll/<company>/invoice/xlsx invoice Excel (editable, formulas)
 - GET  /payroll/<company>/hours/pdf    Hours per Day PDF (Letter landscape)
 - GET  /payroll/<company>/hours/xlsx   Hours per Day Excel (editable, PDF layout)
 - POST /payroll/<company>/invoice/expense            add an expense line
@@ -3591,6 +3592,41 @@ def invoice_saved_pdf(company, inv_id):
                              f'attachment; filename="{filename}"'})
 
 
+@bp.get("/<company>/invoices/<inv_id>/xlsx")
+def invoice_saved_xlsx(company, inv_id):
+    """Download the editable Excel version of a saved invoice,
+    regenerated from its frozen snapshot (same lines as its PDF,
+    with live formulas so amounts can be adjusted in Excel)."""
+    co = find_company(company)
+    if co is None:
+        return "Unknown company", 404
+    rec = next((r for r in DB.get("invoices", [])
+                if r.get("id") == inv_id
+                and r.get("company") == co["name"]), None)
+    if rec is None:
+        return "Unknown invoice", 404
+    start = _parse_date(rec.get("start"), datetime.now(PHOENIX).date())
+    end = _parse_date(rec.get("end"), start)
+    inv = {"lines": rec.get("lines") or [],
+           "expenses": rec.get("expenses") or [],
+           "excluded": rec.get("excluded") or [],
+           "labour_total": rec.get("labour_total") or 0,
+           "expense_total": rec.get("expense_total") or 0,
+           "sub_total": rec.get("sub_total") or 0,
+           "total": rec.get("total") or 0}
+    data = _invoice_xlsx_bytes(co, start, end, rec["number"], inv,
+                               _company_bank(co),
+                               due_weeks=rec.get("due_weeks"),
+                               due_date=rec.get("due_date"))
+    filename = f"{co['name']}_{rec['number']}.xlsx"
+    return Response(
+        data,
+        mimetype="application/vnd.openxmlformats-officedocument"
+                 ".spreadsheetml.sheet",
+        headers={"Content-Disposition":
+                 f'attachment; filename="{filename}"'})
+
+
 @bp.post("/<company>/invoices/<inv_id>/delete")
 def delete_invoice(company, inv_id):
     """Delete one saved invoice (the frozen snapshot only). Live payroll
@@ -4163,6 +4199,386 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
     pdf.line(cx, approval_underline_y, cx + tw, approval_underline_y)
 
     return bytes(pdf.output())
+
+def _invoice_xlsx_bytes(co, start, end, number, inv, bank,
+                        due_weeks=None, due_date=None):
+    """Build an editable Excel invoice mirroring the PDF.
+
+    Every money/hour total is a live Excel formula, never a frozen
+    value: each line TOTAL is =ROUND(UNIT PRICE*QTY,2), the Summary
+    hours/Billing Gross are SUMIFS over the line rows (hidden helper
+    columns G=Company, H=Regular/Overtime/Expense), and Labour /
+    Expenses / Grand / SUB TOTAL / TOTAL all sum those cells. Editing
+    a yellow UNIT PRICE or QTY cell (or the Due weeks / FREIGHT /
+    SHIPPING / HANDLING cells) recalculates the whole invoice.
+    """
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
+
+    NAVY = "0A3041"          # PDF header navy (10, 48, 65)
+    BLUE = "333399"
+    INPUT_FILL = PatternFill("solid", fgColor="FFF2CC")   # editable
+    FORMULA_FILL = PatternFill("solid", fgColor="EAF1F8")  # auto-calc
+    NAVY_FILL = PatternFill("solid", fgColor=NAVY)
+    SECTION_FILL = PatternFill("solid", fgColor="E2E8F0")
+    WHITE_BOLD = Font(bold=True, color="FFFFFF")
+    BOLD = Font(bold=True)
+    THIN = Side(style="thin", color="B0B7C3")
+    BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
+    MONEY_FMT = '"$"#,##0.00'
+    QTY_FMT = '#,##0.00'
+    CENTER = Alignment(horizontal="center", vertical="center",
+                       wrap_text=True)
+    LEFT = Alignment(horizontal="left", vertical="center")
+    RIGHT = Alignment(horizontal="right", vertical="center")
+
+    wb = Workbook()
+    # Recalculate on open so formulas show values immediately even
+    # though openpyxl writes no cached results.
+    wb.calculation.fullCalcOnLoad = True
+    ws = wb.active
+    ws.title = "Invoice"
+    ws.sheet_properties.tabColor = NAVY
+    widths = {"A": 10, "B": 50, "C": 16, "D": 10, "E": 14, "F": 18,
+              "G": 22, "H": 14}
+    for col, w in widths.items():
+        ws.column_dimensions[col].width = w
+    # Helper columns drive the Summary SUMIFS; hidden, not printed.
+    ws.column_dimensions["G"].hidden = True
+    ws.column_dimensions["H"].hidden = True
+    ws["G14"] = "Company"
+    ws["H14"] = "Kind"
+
+    def put(cell, value, font=None, fill=None, align=None, fmt=None,
+            border=False):
+        c = ws[cell]
+        c.value = value
+        if font:
+            c.font = font
+        if fill:
+            c.fill = fill
+        if align:
+            c.alignment = align
+        if fmt:
+            c.number_format = fmt
+        if border:
+            c.border = BORDER
+        return c
+
+    def merge_put(rng, value, **kw):
+        ws.merge_cells(rng)
+        return put(rng.split(":")[0], value, **kw)
+
+    def band(row, first, last, fill):
+        for col in range(first, last + 1):
+            c = ws.cell(row=row, column=col)
+            c.fill = fill
+            c.border = BORDER
+
+    def md(d):
+        return f"{d.month}/{d.day}"
+
+    def mdy(d):
+        return f"{d.month}/{d.day}/{d.year}"
+
+    # --- Title / contact block (left) + NUMBER/CATEGORY (right) ---
+    ws.row_dimensions[1].height = 30
+    logo_path = os.path.join(BASE_DIR, "static", "prism-logo.png")
+    if os.path.exists(logo_path):
+        try:
+            from openpyxl.drawing.image import Image as XLImage
+            img = XLImage(logo_path)
+            img.width, img.height = 170, 38
+            ws.add_image(img, "A1")
+        except Exception:  # noqa: BLE001 - logo is decoration only
+            pass
+    merge_put("D1:F1", "Invoice",
+              font=Font(bold=True, size=20, color=BLUE), align=RIGHT)
+    merge_put("A2:C2", INVOICE_COMPANY_NAME + ".", font=BOLD, align=LEFT)
+    put("D2", "NUMBER :", font=BOLD, align=RIGHT)
+    merge_put("E2:F2", number, font=BOLD, align=LEFT)
+    merge_put("A3:C3", INVOICE_SITE_ADDRESS, align=LEFT)
+    put("D3", "CATEGORY :", align=RIGHT)
+    cat = (co.get("category") or "").strip().replace(" / ", " ")
+    merge_put("E3:F3", cat, align=LEFT)
+    merge_put("A4:C4", INVOICE_CONTACT_NAME, align=LEFT)
+    put("D4", "Duration :", align=RIGHT)
+    merge_put("E4:F4", f"({md(start)}~{md(end)})", align=LEFT)
+    merge_put("A5:C5",
+              f"Mobile: {INVOICE_CONTACT_PHONE}    "
+              f"{INVOICE_CONTACT_EMAIL}", align=LEFT)
+    # Due weeks is an editable input; the DUE DATE cell below is a
+    # formula off it, so changing 2 -> 3 moves the date by a week.
+    due = _due_date(end, due_weeks, due_date)
+    weeks_value = round((due - end).days / 7, 2)
+    if weeks_value == int(weeks_value):
+        weeks_value = int(weeks_value)
+    put("D5", "Due weeks :", align=RIGHT)
+    put("E5", weeks_value, fill=INPUT_FILL, align=CENTER, border=True)
+    put("F5", "Week(s)", align=LEFT)
+    merge_put("A6:F6",
+              "Editable copy: change the yellow UNIT PRICE / QTY cells "
+              "(or Due weeks / FREIGHT / SHIPPING / HANDLING) and every "
+              "total recalculates automatically.",
+              font=Font(italic=True, size=9, color="64748B"), align=LEFT)
+
+    # --- VENDOR / SHIP TO ---
+    merge_put("A7:C7", "VENDOR", font=WHITE_BOLD, fill=NAVY_FILL,
+              align=LEFT)
+    merge_put("D7:F7", "SHIP TO", font=WHITE_BOLD, fill=NAVY_FILL,
+              align=LEFT)
+    band(7, 1, 6, NAVY_FILL)
+    merge_put("A8:C8", "TO :", font=BOLD, align=LEFT)
+    merge_put("D8:F8", (co.get("ship_to") or "").strip(), align=LEFT)
+    merge_put("A9:C9",
+              f"COMPANY : {(co.get('vendor') or '').strip()}",
+              font=BOLD, align=LEFT)
+    merge_put("A10:C10", "ADDRESS :", font=BOLD, align=LEFT)
+    tel_num = (co.get("phone") or "").strip() or INVOICE_TEL_NUM
+    merge_put("A11:C11", f"TEL NUM : {tel_num}", font=BOLD, align=LEFT)
+    merge_put("D11:F11",
+              "(RH) REGULAR HR.  (OT) OVER TIME HR  (-N) NIGHT",
+              font=Font(size=9), align=LEFT)
+
+    # --- P.O. table ---
+    ws.row_dimensions[12].height = 28
+    for rng, label in (("A12:B12", "P.O. DATE"),
+                       ("C12:D12", "REQUISITIONER"),
+                       ("E12:E12", "DUE DATE"),
+                       ("F12:F12", "F.O.B. POINT / PROJECT NAME")):
+        merge_put(rng, label, font=WHITE_BOLD, fill=NAVY_FILL,
+                  align=CENTER)
+    band(12, 1, 6, NAVY_FILL)
+    merge_put("A13:B13", f"{mdy(start)}~{mdy(end)}", align=CENTER)
+    merge_put("C13:D13", INVOICE_CONTACT_NAME, align=CENTER)
+    put("E13", f"=DATE({end.year},{end.month},{end.day})+$E$5*7",
+        fill=FORMULA_FILL, align=CENTER, fmt="mm/dd/yyyy")
+    put("F13", "", align=CENTER)
+    band(13, 1, 6, PatternFill(fill_type=None))
+
+    # --- Items table ---
+    for col, label in enumerate(
+            ("NO", "DESCRIPTION", "UNIT PRICE", "UOM", "QTY", "TOTAL"),
+            start=1):
+        c = ws.cell(row=14, column=col, value=label)
+        c.font = WHITE_BOLD
+        c.fill = NAVY_FILL
+        c.alignment = CENTER
+        c.border = BORDER
+
+    sections = _invoice_sections(inv)
+    combined = len(sections) > 1
+    row = 15
+    item_first = row
+    section_rows = []       # (row, company) subtotal formulas filled later
+    emp_no = 0
+    seen_emp = set()
+    for section in sections:
+        if combined:
+            put(f"B{row}", section["company"], font=BOLD, align=LEFT)
+            put(f"C{row}", "Subtotal", font=BOLD, align=RIGHT)
+            section_rows.append((row, section["company"]))
+            band(row, 1, 6, SECTION_FILL)
+            row += 1
+        for line in section["lines"]:
+            raw_type = line.get("type") or ""
+            if "\u00b7" in raw_type:
+                base, suffix = (p.strip()
+                                for p in raw_type.split("\u00b7", 1))
+            else:
+                base, suffix = raw_type.strip(), ""
+            is_reg = base.startswith("Regular")
+            tag = ("(RH" if is_reg else "(OT") + \
+                ("-N)" if "(Night)" in base else ")")
+            desc = line["employee"] + (f" - {suffix}" if suffix else "")
+            key = (line.get("company") or "", line["employee"])
+            if key not in seen_emp:
+                seen_emp.add(key)
+                emp_no += 1
+                no = f"A{emp_no}"
+            else:
+                no = ""
+            put(f"A{row}", no, align=CENTER, border=True)
+            put(f"B{row}", f"{desc}    {tag}", align=LEFT, border=True)
+            put(f"C{row}", float(line.get("unit") or 0),
+                fill=INPUT_FILL, align=RIGHT, fmt=MONEY_FMT, border=True)
+            put(f"D{row}", 1, align=CENTER, border=True)
+            put(f"E{row}", float(line.get("qty") or 0),
+                fill=INPUT_FILL, align=RIGHT, fmt=QTY_FMT, border=True)
+            put(f"F{row}", f"=ROUND(C{row}*E{row},2)",
+                fill=FORMULA_FILL, align=RIGHT, fmt=MONEY_FMT,
+                border=True)
+            ws[f"G{row}"] = line.get("company") or co.get("name") or ""
+            ws[f"H{row}"] = "Regular" if is_reg else "Overtime"
+            row += 1
+    for ex in inv.get("expenses") or []:
+        put(f"A{row}", "", align=CENTER, border=True)
+        put(f"B{row}", ex.get("description") or "", align=LEFT,
+            border=True)
+        put(f"C{row}", float(ex.get("amount") or 0), fill=INPUT_FILL,
+            align=RIGHT, fmt=MONEY_FMT, border=True)
+        put(f"D{row}", 1, align=CENTER, border=True)
+        put(f"E{row}", 1, fill=INPUT_FILL, align=RIGHT, fmt=QTY_FMT,
+            border=True)
+        put(f"F{row}", f"=ROUND(C{row}*E{row},2)", fill=FORMULA_FILL,
+            align=RIGHT, fmt=MONEY_FMT, border=True)
+        ws[f"G{row}"] = ""
+        ws[f"H{row}"] = "Expense"
+        row += 1
+    item_last = row - 1
+    if item_last < item_first:
+        # No lines at all: keep one blank row so the SUMIFS ranges
+        # below stay valid and simply total 0.
+        item_last = item_first
+        row = item_first + 1
+    g_rng = f"$G${item_first}:$G${item_last}"
+    h_rng = f"$H${item_first}:$H${item_last}"
+    e_rng = f"$E${item_first}:$E${item_last}"
+    f_rng = f"$F${item_first}:$F${item_last}"
+    for srow, scompany in section_rows:
+        put(f"F{srow}", f'=SUMIF({g_rng},B{srow},{f_rng})', font=BOLD,
+            fill=SECTION_FILL, align=RIGHT, fmt=MONEY_FMT, border=True)
+    if inv.get("excluded"):
+        merge_put(f"A{row}:F{row}",
+                  "Not billed: " + ", ".join(inv["excluded"])
+                  + " - no rate.",
+                  font=Font(italic=True, size=9, color="64748B"),
+                  align=LEFT)
+        row += 1
+
+    # --- Labour / Expenses totals (formulas over the line rows) ---
+    labour_row = row
+    merge_put(f"A{row}:E{row}", "Labour Total", font=BOLD, align=RIGHT)
+    put(f"F{row}",
+        f'=SUMIF({h_rng},"Regular",{f_rng})'
+        f'+SUMIF({h_rng},"Overtime",{f_rng})',
+        font=BOLD, fill=FORMULA_FILL, align=RIGHT, fmt=MONEY_FMT,
+        border=True)
+    band(row, 1, 5, PatternFill(fill_type=None))
+    row += 1
+    expense_row = row
+    merge_put(f"A{row}:E{row}", "Expenses Total", align=RIGHT)
+    put(f"F{row}", f'=SUMIF({h_rng},"Expense",{f_rng})',
+        fill=FORMULA_FILL, align=RIGHT, fmt=MONEY_FMT, border=True)
+    band(row, 1, 5, PatternFill(fill_type=None))
+    row += 2
+
+    # --- Summary: per-company hours + Billing Gross, all SUMIFS ---
+    merge_put(f"A{row}:F{row}", "Summary",
+              font=Font(bold=True, size=13), align=LEFT)
+    row += 1
+    sum_head = row
+    merge_put(f"A{row}:B{row}", "Company", font=WHITE_BOLD,
+              fill=NAVY_FILL, align=CENTER)
+    for col, label in ((3, "Regular Hours"), (4, "Overtime Hours"),
+                       (5, "Total Hours"), (6, "Billing Gross")):
+        c = ws.cell(row=row, column=col, value=label)
+        c.font = WHITE_BOLD
+        c.fill = NAVY_FILL
+        c.alignment = CENTER
+        c.border = BORDER
+    band(row, 1, 6, NAVY_FILL)
+    row += 1
+    summary = _invoice_summary(inv, co.get("name") or "")
+    sum_rows = summary["rows"] or [{"company": co.get("name") or ""}]
+    sum_first = row
+    for s in sum_rows:
+        merge_put(f"A{row}:B{row}", s["company"], align=LEFT)
+        put(f"C{row}",
+            f'=SUMIFS({e_rng},{g_rng},$A{row},{h_rng},"Regular")',
+            fill=FORMULA_FILL, align=RIGHT, fmt=QTY_FMT, border=True)
+        put(f"D{row}",
+            f'=SUMIFS({e_rng},{g_rng},$A{row},{h_rng},"Overtime")',
+            fill=FORMULA_FILL, align=RIGHT, fmt=QTY_FMT, border=True)
+        put(f"E{row}", f"=C{row}+D{row}", fill=FORMULA_FILL,
+            align=RIGHT, fmt=QTY_FMT, border=True)
+        put(f"F{row}", f'=SUMIF({g_rng},$A{row},{f_rng})',
+            fill=FORMULA_FILL, align=RIGHT, fmt=MONEY_FMT, border=True)
+        band(row, 1, 2, PatternFill(fill_type=None))
+        row += 1
+    if inv.get("expenses"):
+        merge_put(f"A{row}:B{row}", "Expenses", align=LEFT)
+        for col in "CDE":
+            put(f"{col}{row}", None, border=True)
+        put(f"F{row}", f"=F{expense_row}", fill=FORMULA_FILL,
+            align=RIGHT, fmt=MONEY_FMT, border=True)
+        band(row, 1, 2, PatternFill(fill_type=None))
+        row += 1
+    sum_last = row - 1
+    merge_put(f"A{row}:B{row}", "Grand Total", font=BOLD, align=LEFT)
+    for col in "CDE":
+        put(f"{col}{row}", f"=SUM({col}{sum_first}:{col}{sum_last})",
+            font=BOLD, fill=SECTION_FILL, align=RIGHT, fmt=QTY_FMT,
+            border=True)
+    put(f"F{row}", f"=SUM(F{sum_first}:F{sum_last})", font=BOLD,
+        fill=SECTION_FILL, align=RIGHT, fmt=MONEY_FMT, border=True)
+    band(row, 1, 2, SECTION_FILL)
+    grand_row = row
+    row += 2
+
+    # --- Bank details (left) + SUB TOTAL..TOTAL stack (right) ---
+    bank_lines = [
+        ("Bank Name: ", bank["bank"]),
+        ("Branch Name: ", bank["branch"]),
+        ("Bank Telephone No.: ", bank.get("telephone") or ""),
+        ("Account Name: ", bank["account_name"]),
+        ("Routing #: ", bank["routing"]),
+        ("Account #: ", bank["account"]),
+        ("Zelle: ", bank.get("zelle") or ""),
+    ]
+    merge_put(f"A{row}:C{row}", "Bank Account Details:",
+              font=Font(bold=True, underline="single"), align=LEFT)
+    totals_top = row
+    row += 1
+    for label, val in bank_lines:
+        merge_put(f"A{row}:C{row}", f"{label}{val}",
+                  font=Font(size=9), align=LEFT)
+        row += 1
+    # Totals stack beside the bank box; FREIGHT/SHIPPING/HANDLING are
+    # yellow inputs (blank = 0) and TOTAL sums them with SUB TOTAL.
+    stack = [("SUB TOTAL", f"=F{grand_row}", False, True),
+             ("FREIGHT", None, True, False),
+             ("SHIPPING", None, True, False),
+             ("HANDLING", None, True, False)]
+    trow = totals_top
+    sub_row = trow
+    for label, formula, is_input, bold in stack:
+        merge_put(f"D{trow}:E{trow}", label,
+                  font=BOLD if bold else None, align=RIGHT)
+        put(f"F{trow}", formula,
+            font=BOLD if bold else None,
+            fill=INPUT_FILL if is_input else FORMULA_FILL,
+            align=RIGHT, fmt=MONEY_FMT, border=True)
+        band(trow, 4, 5, PatternFill(fill_type=None))
+        trow += 1
+    merge_put(f"D{trow}:E{trow}", "TOTAL", font=BOLD, align=RIGHT)
+    put(f"F{trow}", f"=F{sub_row}+SUM(F{sub_row + 1}:F{trow - 1})",
+        font=BOLD, fill=FORMULA_FILL, align=RIGHT, fmt=MONEY_FMT,
+        border=True)
+    band(trow, 4, 5, PatternFill(fill_type=None))
+    row = max(row, trow + 1) + 1
+    merge_put(f"A{row}:F{row}",
+              f"Approved by Prism ME LLC. Chief Executive Officer "
+              f"{APPROVED_BY}", align=CENTER)
+    last_row = row
+
+    ws.freeze_panes = "A15"
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.page_setup.orientation = "landscape"
+    ws.page_setup.paperSize = ws.PAPERSIZE_LETTER
+    ws.page_setup.fitToWidth = 1
+    # Short invoices fit one page like the PDF; long ones flow.
+    ws.page_setup.fitToHeight = 1 if last_row <= 48 else 0
+    ws.page_margins.left = ws.page_margins.right = 0.35
+    ws.page_margins.top = ws.page_margins.bottom = 0.45
+    ws.print_area = f"A1:F{last_row}"
+    ws.print_title_rows = "14:14"
+
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
 
 def _hours_pdf_bytes(co, start, end, result):
     """Build the Payroll Recap PDF for one company + period from a
@@ -5867,6 +6283,41 @@ def invoice_pdf(company):
     return Response(data, mimetype="application/pdf",
                     headers={"Content-Disposition":
                              f'attachment; filename="{filename}"'})
+
+
+@bp.get("/<company>/invoice/xlsx")
+def invoice_xlsx(company):
+    """Download the invoice as an editable Excel file with live
+    formulas (line TOTAL = UNIT PRICE x QTY, Summary/Grand/TOTAL
+    sum the lines), mirroring the PDF. Same period / combine /
+    due_weeks params as the PDF download, and like the PDF it saves
+    the invoice snapshot so it appears in Saved Invoices."""
+    co = find_company(company)
+    if co is None:
+        return "Unknown company", 404
+    period = _period_supplied()
+    if period is None:
+        return redirect(url_for(".invoice", company=co["slug"]))
+    start, end = period
+    combine_cos = _combine_companies(co)
+    inv, _included = _invoice_data(co, start, end, combine_cos)
+    number = invoice_number(co["prefix"], datetime.now(PHOENIX).date(),
+                            co.get("prefix_end") or "")
+    co = dict(co)
+    phone = (request.args.get("phone") or "").strip()
+    if phone:
+        co["phone"] = phone
+    due_weeks = _due_weeks(request.args.get("due_weeks"))
+    _save_invoice(co, start, end, number, inv, due_weeks=due_weeks)
+    data = _invoice_xlsx_bytes(co, start, end, number, inv,
+                               _company_bank(co), due_weeks=due_weeks)
+    filename = f"{co['name']}_{number}.xlsx"
+    return Response(
+        data,
+        mimetype="application/vnd.openxmlformats-officedocument"
+                 ".spreadsheetml.sheet",
+        headers={"Content-Disposition":
+                 f'attachment; filename="{filename}"'})
 
 
 @bp.get("/<company>/hours/pdf")
