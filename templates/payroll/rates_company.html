@@ -25,6 +25,13 @@
 .rate-main label{margin:0 0 4px}
 .rate-main input{width:100%;box-sizing:border-box;padding:10px 8px;text-align:right}
 .rate-main .btn{height:42px}
+.rate-main.has-group{display:flex;flex-wrap:wrap;align-items:end}
+.rate-main.has-group>div{width:160px;flex:none}
+.rate-main.has-group>div.rate-group{width:130px}
+.rate-main.has-group .rate-from{flex-basis:100%}
+.rate-main.has-group .btn{flex:none}
+.rate-main select{width:100%;box-sizing:border-box;padding:10px 8px;height:42px}
+
 .rate-more{margin-top:12px;border-top:1px dashed var(--border-color);padding-top:12px}
 .rate-from{grid-column:1/-1;font-size:.85rem;color:var(--text-secondary)}
 @media (max-width:760px){.rate-main{grid-template-columns:repeat(3,minmax(90px,160px)) auto}
@@ -72,15 +79,16 @@
   {% for name, rows in rates|groupby('name') %}
   <section class="emp-section{% if not rows[0].active %} inactive-section{% endif %}" data-employee="{{ name }}" data-active="{{ 1 if rows[0].active else 0 }}">
     {% set latest = rows|last %}
-    <div class="emp-list-row" data-edit-toggle role="button" tabindex="0" aria-label="Edit {{ name }}"><span><a href="{{ url_for('.employee_page', company=company.slug, name=name) }}" onclick="event.stopPropagation()">{{ name }}</a></span><span class="hide-sm">{{ latest.get('position') or "—" }}</span><span class="hide-sm">{{ latest.get('shift') or "—" }}</span><span>{{ ("$%.2f"|format(latest.get('staffing'))) if latest.get('staffing') is not none else "—" }}</span><span class="hide-sm">{{ ("$%.2f"|format(latest.get('billing'))) if latest.get('billing') is not none else "—" }}</span><span class="hide-sm">{{ ("$%.2f"|format(latest.get('billing_night'))) if latest.get('billing_night') is not none else "—" }}</span><button class="btn secondary small" type="button" data-edit-btn>Edit</button></div>
+    <div class="emp-list-row" data-edit-toggle role="button" tabindex="0" aria-label="Edit {{ name }}"><span><a href="{{ url_for('.employee_page', company=company.slug, name=name) }}" onclick="event.stopPropagation()">{{ name }}</a></span><span class="hide-sm">{{ latest.get('position') or "—" }}{% if latest.group_value %} · Group {{ latest.group_value }}{% endif %}</span><span class="hide-sm">{{ latest.get('shift') or "—" }}</span><span>{{ ("$%.2f"|format(latest.get('staffing'))) if latest.get('staffing') is not none else "—" }}</span><span class="hide-sm">{{ ("$%.2f"|format(latest.get('billing'))) if latest.get('billing') is not none else "—" }}</span><span class="hide-sm">{{ ("$%.2f"|format(latest.get('billing_night'))) if latest.get('billing_night') is not none else "—" }}</span><button class="btn secondary small" type="button" data-edit-btn>Edit</button></div>
     <div class="emp-panel" hidden>
     {% for r in rows %}
     <div class="rate-row">
-      <div class="rate-main">
+      <div class="rate-main{% if company.slug == 'hanseong' %} has-group{% endif %}">
         {% if r.effective_from %}<span class="rate-from">From {{ r.effective_from }}</span>{% endif %}
         <div><label>Staffing Rate ($/h)</label><input name="staffing_{{ r.id }}" form="save-all" type="number" step="0.01" min="0" value="{{ r.staffing if r.staffing is not none else '' }}" aria-label="Staffing rate for {{ r.name }}"></div>
         <div><label>Billing — Day ($/h)</label><input name="billing_{{ r.id }}" form="save-all" type="number" step="0.01" min="0" value="{{ r.billing if r.billing is not none else '' }}" aria-label="Day billing rate for {{ r.name }}"></div>
         <div><label>Billing — Night ($/h)</label><input name="billing_night_{{ r.id }}" form="save-all" type="number" step="0.01" min="0" value="{{ r.billing_night if r.billing_night is not none else '' }}" aria-label="Night billing rate for {{ r.name }}"></div>
+        {% if company.slug == 'hanseong' %}<div class="rate-group"><label>Group</label><select name="group_{{ r.id }}" form="save-all" aria-label="Group for {{ r.name }}" title="Crew group — invoice and timesheet order follows it"><option value=""{% if not r.group_value %} selected{% endif %}>No Group</option>{% for g in [1,2,3,4] %}<option value="{{ g }}"{% if r.group_value == g %} selected{% endif %}>Group {{ g }}</option>{% endfor %}</select></div>{% endif %}
         <button class="btn" type="submit" form="save-all" data-panel-save>Save</button>
         <button class="btn secondary" type="button" data-more-toggle aria-expanded="false">More options &#9662;</button>
       </div>
@@ -142,6 +150,7 @@
       <div class="rate-grid">
         <div><label>Shift</label><input name="shift" form="add-{{ loop.index }}" type="text" list="shift-list" aria-label="Shift for {{ name }}"></div>
         <div><label>Position</label><input name="position" form="add-{{ loop.index }}" type="text" list="position-list" aria-label="Position for {{ name }}"></div>
+        {% if company.slug == 'hanseong' %}<div><label>Group</label><select name="group" form="add-{{ loop.index }}" aria-label="Group for {{ name }}"><option value="">No Group</option>{% for g in [1,2,3,4] %}<option value="{{ g }}">Group {{ g }}</option>{% endfor %}</select></div>{% endif %}
         <div><label>Payroll Company</label><select name="payroll_company" form="add-{{ loop.index }}" aria-label="Payroll Company for {{ name }}"><option value="">Default routing</option>{% for c in companies %}<option value="{{ c.name }}">{{ c.name }}</option>{% endfor %}</select></div>
       </div>
       </div>
@@ -161,6 +170,7 @@
       <div><label for="name">Employee name</label><input id="name" name="name" placeholder="Exact name as in time entries" value="{{ prefill_name }}" required></div>
       <div><label for="shift">Shift</label><input id="shift" name="shift" type="text" list="shift-list"></div>
       <div><label for="position">Position</label><input id="position" name="position" type="text" list="position-list"></div>
+      {% if company.slug == 'hanseong' %}<div><label for="group">Group</label><select id="group" name="group"><option value="">No Group</option>{% for g in [1,2,3,4] %}<option value="{{ g }}">Group {{ g }}</option>{% endfor %}</select></div>{% endif %}
       <div><label for="payroll_company">Payroll Company</label><select id="payroll_company" name="payroll_company"><option value="">Default routing</option>{% for c in companies %}<option value="{{ c.name }}">{{ c.name }}</option>{% endfor %}</select></div>
       <div><label for="staffing">Staffing Rate ($/h)</label><input id="staffing" name="staffing" type="number" step="0.01" min="0"></div>
       <div><label for="billing">Billing Rate — Day ($/h)</label><input id="billing" name="billing" type="number" step="0.01" min="0"></div>
