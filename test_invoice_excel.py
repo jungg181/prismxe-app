@@ -2,11 +2,11 @@
 """Tests: editable invoice Excel download with live formulas.
 Line TOTAL =ROUND(UNIT PRICE*QTY,2); Summary hours/Billing Gross are
 SUMIFS over the lines; Labour/Expenses/Grand/SUB TOTAL/TOTAL sum
-those cells; DUE DATE = period end + Due weeks*7. Values are proven
+those cells; DUE DATE = issue date + Due weeks*7. Values are proven
 by recalculating with LibreOffice, including after editing a QTY.
 Combined invoices included. Run with staging venv python."""
 import csv, io, json, os, shutil, subprocess, sys, tempfile
-from datetime import date
+from datetime import date, datetime, timedelta
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PASS = []
@@ -58,6 +58,7 @@ app = Flask(__name__, template_folder=os.path.join(app_dir, "templates"))
 app.secret_key = "test"
 app.register_blueprint(payroll_bp.bp, url_prefix="/payroll")
 client = app.test_client()
+today = datetime.now(payroll_bp.PHOENIX).date()
 hs = payroll_bp.find_company("hanseong")
 carp = payroll_bp.find_company("coa-carpenter")
 start, end = date(2026, 11, 30), date(2026, 12, 13)
@@ -102,9 +103,10 @@ check("header fields", ws["A2"].value.startswith("Prism Multiple")
       and ws["D8"].value == "Queen Creek AZ"
       and ws["A13"].value == "11/30/2026~12/13/2026"
       and ws["C13"].value == "Jungseok Kang")
-check("due weeks input + due date formula",
+check("due weeks input + due date formula from issue (today)",
       ws["E5"].value == 3
-      and ws["E13"].value == "=DATE(2026,12,13)+$E$5*7")
+      and ws["E13"].value
+      == f"=DATE({today.year},{today.month},{today.day})+$E$5*7")
 check("items header", [ws.cell(row=14, column=c).value
                        for c in range(1, 7)] ==
       ["NO", "DESCRIPTION", "UNIT PRICE", "UOM", "QTY", "TOTAL"])
@@ -153,8 +155,11 @@ check("recalc grand incl expenses $2,025",
       and num(rows, grand, 5) == 2025)
 check("recalc SUB TOTAL/TOTAL $2,025",
       num(rows, sub, 5) == 2025 and num(rows, tot, 5) == 2025)
-check("recalc due date 01/03/2027 (3 weeks)",
-      rows[12][4].strip() in ("01/03/2027", "1/3/2027", "2027-01-03"))
+due3 = today + timedelta(weeks=3)
+check("recalc due date today+3 weeks",
+      rows[12][4].strip() in (due3.strftime("%m/%d/%Y"),
+                              f"{due3.month}/{due3.day}/{due3.year}",
+                              due3.isoformat()))
 
 # Editing QTY recalculates: RH 40 -> 50 hours adds 10x$35 = $350
 ws["E15"] = 50
@@ -170,7 +175,8 @@ check("edit QTY recalculates grand/TOTAL $2,375",
 recs = payroll_bp.DB.get("invoices", [])
 check("xlsx download saved invoice + due fields",
       len(recs) == 1 and recs[0].get("due_weeks") == 3
-      and recs[0].get("due_date") == "2027-01-03")
+      and recs[0].get("issue_date") == today.isoformat()
+      and recs[0].get("due_date") == due3.isoformat())
 r = client.get(f"/payroll/hanseong/invoices/{recs[0]['id']}/xlsx")
 check("saved xlsx route 200", r.status_code == 200
       and "spreadsheetml" in r.mimetype)
