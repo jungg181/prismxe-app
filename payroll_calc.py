@@ -18,10 +18,97 @@ Rules (from the KB Link / Hanseong payroll sheets, verified 2026-11-05):
 """
 
 import re
+import unicodedata
 from datetime import date, timedelta
 
 DEFAULT_OT_THRESHOLD = 40.0
 DEFAULT_OT_MULTIPLIER = 1.5
+
+# Hanseong crew groups (user assignment 2026-12-30). Invoice and
+# timesheet order follows Group 1..4, Foreman before Helper inside
+# each group; vacant slots simply have nobody. These defaults apply
+# by name so live data needs no edit; a rate row's explicit "group"
+# (1-4, or None for no group, set from the Group selector) always
+# wins, so the assignment can be changed later.
+HANSEONG_GROUP_DEFAULTS = {
+    "juan vallejo": (1, "Foreman"),
+    "jose miguel belisario": (1, "Helper"),
+    "henyer yosnel hernandez rangel": (2, "Helper"),
+    "luis m aguasvivas": (3, "Foreman"),
+    "luis aguasvivas": (3, "Foreman"),
+    "luis aguavivas": (3, "Foreman"),
+    "luis diaz": (4, "Foreman"),
+    "oswaldo gudino": (4, "Helper"),
+}
+
+
+def _norm_name(name):
+    s = unicodedata.normalize("NFKD", str(name or ""))
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    return re.sub(r"\s+", " ", s.strip().lower())
+
+
+def parse_group(value):
+    """Group selector value -> 1..4, else None (no group)."""
+    try:
+        g = int(value)
+    except (TypeError, ValueError):
+        return None
+    return g if 1 <= g <= 4 else None
+
+
+def employee_group(name, company, rate=None):
+    """Hanseong group (1-4) for an employee, else None.
+
+    An explicit "group" key on the rate row wins (None = the user
+    took them out of every group); without one, the default crew
+    assignment above applies by name. Other companies: no groups.
+    """
+    if (company or "").strip() != "Hanseong":
+        return None
+    if rate is not None and "group" in rate:
+        return parse_group(rate.get("group"))
+    default = HANSEONG_GROUP_DEFAULTS.get(_norm_name(name))
+    return default[0] if default else None
+
+
+def group_role_rank(name, position=None):
+    """Foreman (0) before Helper (1) inside a group; anything else
+    after both (2). Position text wins, then the default role."""
+    pos = (position or "").strip().lower()
+    if pos in ("foreman", "f", "supervisor", "manager"):
+        return 0
+    if pos in ("helper", "h"):
+        return 1
+    default = HANSEONG_GROUP_DEFAULTS.get(_norm_name(name))
+    if default:
+        return 0 if default[1] == "Foreman" else 1
+    return 2
+
+
+def payroll_row_sort_key(row, company=None):
+    """Group order for Hanseong rows, alphabetical otherwise.
+
+    Grouped employees come first (Group 1..4, Foreman then Helper);
+    Hanseong employees in no group follow, alphabetical."""
+    comp = company or row.get("company") or row.get("company_name") or ""
+    name = (row.get("employee") or "").lower()
+    if comp.strip() != "Hanseong":
+        return (0, 0, 0, name)
+    group = row.get("group") if "group" in row else employee_group(
+        row.get("employee"), comp)
+    if group is None:
+        return (1, 0, 0, name)
+    rank = row.get("group_role")
+    if rank is None:
+        rank = group_role_rank(row.get("employee"),
+                               row.get("position"))
+    return (0, group, rank, name)
+
+
+def sort_payroll_rows(rows, company=None):
+    rows.sort(key=lambda r: payroll_row_sort_key(r, company))
+    return rows
 
 
 def week_monday(d):
@@ -466,6 +553,7 @@ def compute_payroll(entries, rates, company, start, end,
                 "staffing": st, "billing": bi, "billing_night": bn,
                 "position": ((rate.get("position") or "").strip()
                              if rate else ""),
+                "group": employee_group(name, company, rate),
                 "shift": ((rate.get("shift") or "").strip()
                           if rate else ""),
                 "reg_day_hours": round(seg["reg_day"], 2),
@@ -496,6 +584,7 @@ def compute_payroll(entries, rates, company, start, end,
             rate_segments = [{"effective_from": "", "staffing": None,
                               "billing": None, "billing_night": None,
                               "position": "", "shift": "",
+                              "group": employee_group(name, company),
                               "reg_day_hours": 0.0, "reg_night_hours": 0.0,
                               "ot_day_hours": 0.0, "ot_night_hours": 0.0,
                               "reg_hours": 0.0, "ot_hours": 0.0,
@@ -559,6 +648,8 @@ def compute_payroll(entries, rates, company, start, end,
             "ot_night_hours": split["ot_night"],
             "days_detail": days_detail,
             "shift": shift, "position": position,
+            "group": latest.get("group"),
+            "group_role": group_role_rank(name, position),
             "gross_pay": gross, "billing_gross": bill,
             "no_rate": no_rate,
             "days": {day: round(per_day[name].get(day, 0.0), 2)
@@ -566,6 +657,7 @@ def compute_payroll(entries, rates, company, start, end,
             "days_ot": {day: round(days_ot.get(day, 0.0), 2)
                         for day in days},
         })
+    sort_payroll_rows(rows, company)
     totals = {
         "total_reg_hours": round(sum(r["reg_hours"] for r in rows), 2),
         "total_ot_hours": round(sum(r["ot_hours"] for r in rows), 2),
@@ -800,6 +892,13 @@ def invoice_lines(rows, expenses=None, ot_multiplier=DEFAULT_OT_MULTIPLIER):
                 lines.append({
                     "employee": r["employee"],
                     "company": r.get("company") or "",
+                    # "group" key present (even None) is the
+                    # resolved assignment; only hand-built rows
+                    # without it fall back to the name defaults.
+                    "group": (r.get("group") if "group" in r
+                              else employee_group(
+                                  r["employee"],
+                                  r.get("company") or "")),
                     "type": label,
                     "qty": qty, "unit": _money(unit),
                     "total": _money(qty * unit),
