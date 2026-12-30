@@ -136,14 +136,23 @@ input::placeholder,select::placeholder,textarea::placeholder{color:rgba(230,235,
 .top-form .tf-sec:last-child{padding-right:2px}
 .top-form .tf-sec+.tf-sec{border-left:1px solid var(--border-color)}
 .tf-title{font-size:.78rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted);margin:0 0 10px}
-.tf-period{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.tf-period{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.tf-period>div{min-width:0}
+.tf-period input,.tf-period select{min-width:0}
 .tf-period label{margin:0 0 4px}
-.tf-checks{display:grid;grid-template-columns:repeat(2,minmax(145px,1fr));gap:10px 16px;align-content:start}
+.tf-period .tf-due{grid-column:1/-1}
+.tf-period select{min-height:44px}
+.tf-checks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px;align-content:start}
 .tf-checks label{display:inline-flex;align-items:center;gap:6px;font-size:14px;white-space:nowrap;margin:0;color:var(--text);font-weight:400}
-.tf-actions{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.tf-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
 .tf-actions .btn{width:100%;padding:11px 10px;white-space:nowrap}
-@media (max-width:1150px){.top-form{grid-template-areas:"period combine" "actions actions";grid-template-columns:1fr 1fr}.top-form .tf-sec{padding:12px}.top-form .tf-sec+.tf-sec{border-left:0}.top-form .tf-actions-sec{border-top:1px solid var(--border-color)}}
-@media (max-width:680px){.top-form{grid-template-areas:"period" "actions" "combine";grid-template-columns:1fr}.top-form .tf-sec+.tf-sec{border-top:1px solid var(--border-color)}.tf-actions{grid-template-columns:repeat(2,1fr)}}
+/* The 3-column top form needs 330+560+320=1210px of card width, but the
+   252px sidebar eats into the viewport: below ~1540px viewport the card is
+   narrower than that and Combine with clipped off the right edge. Wrap
+   Combine with onto its own full-width row instead of clipping. */
+@media (max-width:1540px){.top-form{grid-template-areas:"period actions" "combine combine";grid-template-columns:330px minmax(0,1fr)}.top-form .tf-combine-sec{border-top:1px solid var(--border-color);border-left:0;padding:14px 2px 2px}.tf-checks{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}}
+@media (max-width:980px){.top-form{grid-template-areas:"period combine" "actions actions";grid-template-columns:1fr 1fr}.top-form .tf-sec{padding:12px}.top-form .tf-sec+.tf-sec{border-left:0}.top-form .tf-actions-sec{border-top:1px solid var(--border-color)}.top-form .tf-combine-sec{border-top:0;padding:12px}.tf-checks{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}}
+@media (max-width:900px){.top-form{grid-template-areas:"period" "actions" "combine";grid-template-columns:1fr}.top-form .tf-sec{padding:12px}.top-form .tf-sec+.tf-sec{border-top:1px solid var(--border-color);border-left:0}}
 .form-grid label{margin:0 0 4px}
 .field-help{margin:4px 0 0}
 .table-scroll{overflow-x:auto;border:1px solid var(--border-color);border-radius:var(--radius-sm)}
