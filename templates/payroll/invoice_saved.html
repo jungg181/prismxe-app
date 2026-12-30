@@ -2,7 +2,7 @@
 {% block title %}Invoice {{ rec.number }}{% endblock %}
 {% block content %}
 <h1>Invoice {{ rec.number }}</h1>
-<p class="sub">{{ company.vendor }} · {{ rec.start }} → {{ rec.end }} · Issued {{ issue_date }} · Due Date: {{ due_date }} ({{ due_weeks }} Week{% if due_weeks > 1 %}s{% endif %}) · Saved {{ (rec.created or '')[:10] }}{% if rec.updated and (rec.updated or '')[:10] != (rec.created or '')[:10] %} · Updated {{ (rec.updated or '')[:10] }}{% endif %}</p>
+<p class="sub">{{ vendor_name }} · {{ rec.start }} → {{ rec.end }} · Issued {{ issue_date }} · Due Date: {{ due_date }} ({{ due_weeks }} Week{% if due_weeks > 1 %}s{% endif %}) · Saved {{ (rec.created or '')[:10] }}{% if rec.updated and (rec.updated or '')[:10] != (rec.created or '')[:10] %} · Updated {{ (rec.updated or '')[:10] }}{% endif %}</p>
 
 {% set show_company = rec.lines | selectattr('company') | map(attribute='company') | unique | list | length > 1 %}
 <div class="card">
