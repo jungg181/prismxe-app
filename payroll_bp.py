@@ -4466,11 +4466,7 @@ def _invoice_xlsx_bytes(co, start, end, number, inv, bank,
     put("D5", "Due weeks :", align=RIGHT)
     put("E5", weeks_value, fill=INPUT_FILL, align=CENTER, border=True)
     put("F5", "Week(s)", align=LEFT)
-    merge_put("A6:F6",
-              "Editable copy: change the yellow UNIT PRICE / QTY cells "
-              "(or Due weeks / FREIGHT / SHIPPING / HANDLING) and every "
-              "total recalculates automatically.",
-              font=Font(italic=True, size=9, color="64748B"), align=LEFT)
+    ws.row_dimensions[6].height = 6
 
     # --- VENDOR / SHIP TO ---
     merge_put("A7:C7", "VENDOR", font=WHITE_BOLD, fill=NAVY_FILL,
@@ -4725,7 +4721,6 @@ def _invoice_xlsx_bytes(co, start, end, number, inv, bank,
               f"{APPROVED_BY}", align=CENTER)
     last_row = row
 
-    ws.freeze_panes = "A15"
     ws.sheet_properties.pageSetUpPr.fitToPage = True
     ws.page_setup.orientation = "landscape"
     ws.page_setup.paperSize = ws.PAPERSIZE_LETTER
