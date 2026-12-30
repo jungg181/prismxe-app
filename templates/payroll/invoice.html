@@ -21,7 +21,7 @@
 </div>
 {% else %}
 <h1>Invoice {{ number }}</h1>
-<p class="sub">{{ company.vendor }} · {{ start }} → {{ end }} · {{ company.category }} · Ship to: {{ company.ship_to }}{% if combine_cos %} · Combined with {{ combine_cos | map(attribute='name') | join(', ') }}{% endif %}</p>
+<p class="sub">{{ company.vendor }} · {{ start }} → {{ end }} · {{ company.category }} · Ship to: {{ company.ship_to }} · Due Date: <span id="due-date-display">{{ due_date }}</span>{% if combine_cos %} · Combined with {{ combine_cos | map(attribute='name') | join(', ') }}{% endif %}</p>
 
 <div class="card">
   <form method="get" action="{{ url_for('.invoice', company=company.slug) }}" class="top-form">
@@ -30,7 +30,11 @@
       <div class="tf-period">
         <div><label for="from">From</label><input type="date" id="from" name="from" value="{{ start }}" required></div>
         <div><label for="to">To</label><input type="date" id="to" name="to" value="{{ end }}" required></div>
+        <div><label for="due-weeks">Due Date</label><select id="due-weeks" name="due_weeks" class="due-weeks-select" onchange="syncDueWeeks(this)">
+          {% for w in [1, 2, 3, 4] %}<option value="{{ w }}"{% if due_weeks == w %} selected{% endif %}>{{ w }} Week{% if w > 1 %}s{% endif %}</option>{% endfor %}
+        </select></div>
       </div>
+      <p class="small muted" style="margin:8px 0 0">Due Date is counted from the period end ({{ end }}): <span class="due-date-text">{{ due_date }}</span></p>
     </section>
     <section class="tf-sec tf-actions-sec">
       <p class="tf-title">Actions</p>
@@ -55,6 +59,14 @@
   function syncCombineAll(){var b=document.querySelectorAll('.combine-box'),a=document.getElementById('combine-all');if(!a||!b.length)return;var n=0;b.forEach(function(x){if(x.checked)n++});a.checked=(n===b.length);a.indeterminate=(n>0&&n<b.length);}
   function toggleCombineAll(a){document.querySelectorAll('.combine-box').forEach(function(x){x.checked=a.checked});a.indeterminate=false;}
   syncCombineAll();
+  function syncDueWeeks(sel){
+    document.querySelectorAll('.due-weeks-select').forEach(function(x){x.value=sel.value;});
+    var end=new Date('{{ end }}T00:00:00');
+    end.setDate(end.getDate()+parseInt(sel.value,10)*7);
+    var txt=('0'+(end.getMonth()+1)).slice(-2)+'/'+('0'+end.getDate()).slice(-2)+'/'+end.getFullYear();
+    document.querySelectorAll('.due-date-text').forEach(function(x){x.textContent=txt;});
+    var d=document.getElementById('due-date-display'); if(d)d.textContent=txt;
+  }
   </script>
 </div>
 
@@ -121,6 +133,9 @@
     <h3 style="margin:14px 0 6px">PDF options</h3>
     <p class="small muted" style="margin:0 0 8px">Adjust these before downloading. They apply to this download only; the company's saved values stay the same.</p>
     <div class="form-grid">
+      <div><label for="pdf-due-weeks">Due Date</label><select id="pdf-due-weeks" name="due_weeks" class="due-weeks-select" onchange="syncDueWeeks(this)">
+        {% for w in [1, 2, 3, 4] %}<option value="{{ w }}"{% if due_weeks == w %} selected{% endif %}>{{ w }} Week{% if w > 1 %}s{% endif %}</option>{% endfor %}
+      </select><span class="small muted">From period end {{ end }} → <span class="due-date-text">{{ due_date }}</span></span></div>
       <div><label for="pdf-phone">Vendor phone (TEL NUM)</label><input type="text" id="pdf-phone" name="phone" value="{{ company.phone or '' }}"></div>
       <div><label for="pdf-top">Top margin (mm)</label><input type="text" id="pdf-top" name="top" value="{{ company.pdf_top_margin or '' }}"></div>
       <div><label for="pdf-bottom">Bottom margin (mm)</label><input type="text" id="pdf-bottom" name="bottom" value="{{ company.pdf_bottom_margin or '' }}"></div>
