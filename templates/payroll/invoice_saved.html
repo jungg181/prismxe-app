@@ -13,7 +13,7 @@
         {% for line in rec.lines %}
         <tr{% if line.qty == 0 %} class="zero"{% endif %}>
           <td>{{ line.employee }}</td>{% if show_company %}<td>{{ line.company or '' }}</td>{% endif %}<td>{{ line.type }}</td>
-          <td class="num">{{ line.qty }}</td><td class="num">{{ money(line.unit) }}</td>
+          <td class="num">{{ "%.2f"|format(line.qty) }}</td><td class="num">{{ money(line.unit) }}</td>
           <td class="num">{{ money(line.total) }}</td>
         </tr>
         {% endfor %}
