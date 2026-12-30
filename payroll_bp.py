@@ -408,6 +408,37 @@ def _invoice_row_floor(body_pt):
     return max(4.2, body_pt * 0.58)
 
 
+# Document-facing company names. Internal company name/slug stay as
+# stored ("Hanseong" / "hanseong"); only printed documents (invoice
+# TO COMPANY, timesheet/Hours headers) use the legal name.
+DOC_COMPANY_NAMES = {"hanseong": "Hanseong Arizona LLC"}
+
+
+def _doc_company_name(co_or_name):
+    """Legal name for printed documents for a company dict or name."""
+    if isinstance(co_or_name, dict):
+        slug = (co_or_name.get("slug") or "").strip().lower()
+        name = (co_or_name.get("name") or "").strip()
+    else:
+        slug = ""
+        name = (co_or_name or "").strip()
+    return (DOC_COMPANY_NAMES.get(slug)
+            or DOC_COMPANY_NAMES.get(name.lower()) or name)
+
+
+def _doc_vendor_name(co):
+    """Bill-to name printed on invoices. Hanseong documents always
+    read "Hanseong Arizona LLC" even though the stored vendor is
+    "Hanseong USA"; other companies keep their stored vendor."""
+    legal = DOC_COMPANY_NAMES.get(
+        (co.get("slug") or "").strip().lower()) or DOC_COMPANY_NAMES.get(
+        (co.get("name") or "").strip().lower())
+    if legal:
+        return legal
+    return (co.get("vendor") or "").strip()
+
+
+
 def _invoice_sections(inv):
     """Group invoice lines into consecutive per-company sections,
     each with its labour subtotal, preserving line order. A
@@ -3621,6 +3652,7 @@ def invoice(company):
             saved=_company_invoices(co)[:10], period_required=True,
             due_weeks=DUE_WEEKS_DEFAULT, due_date="", issue_date="",
             combine_cos=[], included=None, sections=[], summary=None,
+            vendor_name=_doc_vendor_name(co),
             companies=_visible_companies(DB.get("companies", [])))
     start, end = period
     # Optional extra companies to combine into one invoice
@@ -3640,7 +3672,7 @@ def invoice(company):
         approved_by=APPROVED_BY, money=_money,
         saved=_company_invoices(co)[:10], period_required=False,
         combine_cos=combine_cos, included=included,
-        sections=_invoice_sections(inv),
+        sections=_invoice_sections(inv), vendor_name=_doc_vendor_name(co),
         summary=_invoice_summary(inv, co["name"]),
         companies=_visible_companies(DB.get("companies", [])))
 
@@ -3672,6 +3704,7 @@ def invoice_saved(company, inv_id):
                                 rec.get("due_date"))
     return render_template(
         "payroll/invoice_saved.html", company=co, rec=rec,
+        vendor_name=_doc_vendor_name(co),
         money=_money, due_weeks=due_weeks,
         issue_date=issue.isoformat(), due_date=_due_display(due),
         summary=_invoice_summary(rec, co["name"]))
@@ -3970,7 +4003,7 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
     pdf.cell(76, 4, _ship, new_x="LMARGIN", new_y="NEXT")
     pdf.set_xy(LEFT, yb + 10.5)
     _vend, _vend_sz = fit_text(
-        f"COMPANY : {(co.get('vendor') or '').strip()}", 82, bold=True)
+        f"COMPANY : {_doc_vendor_name(co)}", 82, bold=True)
     pdf.set_font("helvetica", "B", _vend_sz)
     pdf.cell(84, 4, _vend, new_x="LMARGIN", new_y="NEXT")
     pdf.set_xy(LEFT, yb + 14.5)
@@ -4477,7 +4510,7 @@ def _invoice_xlsx_bytes(co, start, end, number, inv, bank,
     merge_put("A8:C8", "TO :", font=BOLD, align=LEFT)
     merge_put("D8:F8", (co.get("ship_to") or "").strip(), align=LEFT)
     merge_put("A9:C9",
-              f"COMPANY : {(co.get('vendor') or '').strip()}",
+              f"COMPANY : {_doc_vendor_name(co)}",
               font=BOLD, align=LEFT)
     merge_put("A10:C10", "ADDRESS :", font=BOLD, align=LEFT)
     tel_num = (co.get("phone") or "").strip() or INVOICE_TEL_NUM
@@ -5253,7 +5286,8 @@ def _hours_xlsx_bytes(co, start, end, company_results):
         last = _date.fromisoformat(week_days[-1]) if week_days else end
         pay_period = (f"{first.strftime('%m/%d')}-"
                       f"{last.strftime('%m/%d/%y')}")
-        company_label = " + ".join(c["name"] for c, _ in company_results)
+        company_label = " + ".join(_doc_company_name(c)
+                                     for c, _ in company_results)
         # PDF header: logo centered at top (40mm wide), then
         # 'Payroll Recap' 14pt bold left + PAY PERIOD 11pt bold right
         # on the same row. Company label kept in sheet title area
@@ -5598,7 +5632,8 @@ def _timesheets_pdf_bytes(co, start, end, result):
         pdf.set_xy(LEFT, y)
         pdf.set_font("helvetica", "B", 14)
         pdf.set_text_color(*NAVY)
-        pdf.cell(0, 7, _pdf_text(f"{co['name']} - Employee Timesheet"),
+        pdf.cell(0, 7, _pdf_text(
+                    f"{_doc_company_name(co)} - Employee Timesheet"),
                 new_x="LMARGIN", new_y="NEXT")
         y += 8
         pdf.set_xy(LEFT, y)
