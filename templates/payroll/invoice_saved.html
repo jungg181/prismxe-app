@@ -54,6 +54,7 @@
   <div class="btn-row" style="margin-top:12px">
     <a class="btn secondary" href="{{ url_for('.invoices_list', company=company.slug) }}">Saved Invoices</a>
     <a class="btn" href="{{ url_for('.invoice_saved_pdf', company=company.slug, inv_id=rec.id) }}">Download PDF</a>
+    <a class="btn secondary" href="{{ url_for('.invoice_saved_xlsx', company=company.slug, inv_id=rec.id) }}">Download Excel</a>
     <form class="inline-form" data-ajax data-confirm="Delete invoice {{ rec.number }}?" method="post" action="{{ url_for('.delete_invoice', company=company.slug, inv_id=rec.id) }}"><button class="btn danger" type="submit">Delete</button></form>
   </div>
 </div>
