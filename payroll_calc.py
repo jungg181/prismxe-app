@@ -716,9 +716,12 @@ def invoice_lines(rows, expenses=None, ot_multiplier=DEFAULT_OT_MULTIPLIER):
     """Build invoice lines from computed payroll rows.
 
     Per employee: a Regular line then an Overtime line at the billing
-    rate (OT unit = billing rate x 1.5), qty = hours. Zero-qty OT lines
-    are included, like the sheets. Employees without a rate row cannot
-    be priced and are reported in `excluded` instead of being billed $0.
+    rate (OT unit = billing rate x 1.5), qty = hours. Every active rate
+    segment shows an Overtime line, even at 0.00 hours (plain day OT
+    rate), so each employee block lines up; a segment with real night
+    OT keeps only its Overtime (Night) line. Employees without a rate
+    row cannot be priced and are reported in `excluded` instead of
+    being billed $0.
 
     expenses: iterable of dicts with description + amount.
     Returns {lines, excluded, labour_total, expense_total,
@@ -774,15 +777,25 @@ def invoice_lines(rows, expenses=None, ot_multiplier=DEFAULT_OT_MULTIPLIER):
                  night_rate * ot_multiplier),
             ]
             has_night = (rn or 0) > 0 or (on or 0) > 0
+            seg_active = (rd or 0) + (rn or 0) + (od or 0) \
+                + (on or 0) > 0
+            seg_has_ot = (od or 0) > 0 or (on or 0) > 0
             for label, qty, unit in parts:
                 qty = qty or 0.0
+                # No overtime at all in this segment: still show the
+                # plain (OT) 0.00 line at the day OT rate, even for
+                # night-only or multi-segment employees.
+                zero_ot = label.startswith("Overtime") \
+                    and "Night" not in label and not qty \
+                    and seg_active and not seg_has_ot
                 if "Night" in label and not qty:
                     continue
                 if label.startswith(("Regular", "Overtime")) \
                         and "Night" not in label and not qty \
-                        and has_night and night_rate != billing:
+                        and has_night and night_rate != billing \
+                        and not zero_ot:
                     continue
-                if multi and not qty:
+                if multi and not qty and not zero_ot:
                     continue
                 lines.append({
                     "employee": r["employee"],
