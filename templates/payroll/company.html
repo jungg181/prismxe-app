@@ -117,7 +117,7 @@
         <div><label for="emp-billing">Billing Rate — Day ($/h)</label><input id="emp-billing" name="billing" type="number" step="0.01" min="0" required></div>
         <div><label for="emp-billing-night">Billing Rate — Night ($/h)</label><input id="emp-billing-night" name="billing_night" type="number" step="0.01" min="0"></div>
         <div><label for="emp-shift">Shift</label><input id="emp-shift" name="shift" type="text" list="shift-list"></div>
-        <div><label for="emp-position">Position</label><input id="emp-position" name="position" type="text" list="position-list"></div>
+        <div><label for="emp-position">Position</label><input id="emp-position" name="position" type="text" list="position-list"></div>{% if company.slug == 'hanseong' %}<div><label for="emp-group">Group</label><select id="emp-group" name="group"><option value="">No Group</option>{% for g in [1,2,3,4] %}<option value="{{ g }}">Group {{ g }}</option>{% endfor %}</select></div>{% endif %}
         <div><label for="emp-payroll-company">Payroll Company</label><select id="emp-payroll-company" name="payroll_company"><option value="">Default routing</option>{% for c in companies %}<option value="{{ c.name }}">{{ c.name }}</option>{% endfor %}</select></div>
         <div><label for="emp-eid">Employee ID</label><input id="emp-eid" name="employee_id" type="text"></div>
       </div>
@@ -159,7 +159,8 @@
        same three lines and no blank space sits under Position. */
     #emp-table .emp-company{font-size:.82rem;color:var(--text-muted);line-height:16px;height:16px;margin-top:4px;white-space:nowrap}
     #emp-table .emp-position{display:flex;align-items:center;gap:6px;margin-top:4px}
-    #emp-table .emp-position input.position-input{flex:0 1 240px;min-width:0}
+    #emp-table .emp-position input.position-input{flex:1 1 140px;min-width:0}
+    #emp-table select.group-select{flex:none;width:112px;height:28px;box-sizing:border-box;padding:4px 6px;font-size:.85rem}
     /* Hours cell: Regular on top, Overtime under it, Total last.
        Every line is the same fixed 20px height, matching the
        Gross money-stack rows, so the vertical rhythm is even. */
@@ -263,7 +264,7 @@
         {% for r in result.rows %}
         {% set ps = r.paid_info %}
         <tr{% if r.no_rate %} class="zero"{% endif %} data-paid="{{ ps.paid if ps else 0 }}" data-worked="{{ ps.worked if ps else 0 }}" data-name="{{ r.employee|lower }}" data-total="{{ r.u_hours }}" data-ot="{{ r.u_ot }}" data-gross="{{ r.gross_pay if r.gross_pay is not none else '' }}">
-          <td class="emp" title="{{ r.employee }}"><a href="{{ url_for('.employee_page', company=r.company_slug, name=r.employee) }}">{{ r.employee }}</a><div class="emp-company">{{ r.company_name }}</div><div class="emp-position"><input class="position-input" title="{{ r.position_value }}" type="text" list="position-options" value="{{ r.position_value }}" placeholder="Position" data-employee="{{ r.employee }}" data-url="{{ url_for('.update_employee_position', company=r.company_slug) }}" aria-label="Position for {{ r.employee }}"><span class="position-status"></span></div>{% if r.weird_days %}<div style="margin-top:4px">{% for w in r.weird_days %}<span class="weird-badge" title="Weird hours — over 14h on {{ w.date }}. Missed clock-out?">⚠ {{ fmt_hours(w.hours) }}h {{ w.date[5:] }}</span> {% endfor %}</div>{% endif %}</td>
+          <td class="emp" title="{{ r.employee }}"><a href="{{ url_for('.employee_page', company=r.company_slug, name=r.employee) }}">{{ r.employee }}</a><div class="emp-company">{{ r.company_name }}</div><div class="emp-position"><input class="position-input" title="{{ r.position_value }}" type="text" list="position-options" value="{{ r.position_value }}" placeholder="Position" data-employee="{{ r.employee }}" data-url="{{ url_for('.update_employee_position', company=r.company_slug) }}" aria-label="Position for {{ r.employee }}"><span class="position-status"></span>{% if r.company_slug == 'hanseong' %}<select class="group-select" data-employee="{{ r.employee }}" data-url="{{ url_for('.update_employee_group', company=r.company_slug) }}" aria-label="Group for {{ r.employee }}" title="Crew group — invoice and timesheet order follows it. Change it any time."><option value=""{% if not r.group %} selected{% endif %}>No Group</option>{% for g in [1,2,3,4] %}<option value="{{ g }}"{% if r.group == g %} selected{% endif %}>Group {{ g }}</option>{% endfor %}</select><span class="group-status"></span>{% endif %}</div>{% if r.weird_days %}<div style="margin-top:4px">{% for w in r.weird_days %}<span class="weird-badge" title="Weird hours — over 14h on {{ w.date }}. Missed clock-out?">⚠ {{ fmt_hours(w.hours) }}h {{ w.date[5:] }}</span> {% endfor %}</div>{% endif %}</td>
           <td class="hours-cell"><div class="hours-line"><span class="hours-label">Regular</span><span id="reg-{{ loop.index }}">{{ fmt_hours(r.u_reg) }}</span></div><div class="hours-line"><span class="hours-label">Overtime</span><span id="ot-{{ loop.index }}">{{ fmt_hours(r.u_ot) }}</span></div><div class="hours-line is-total"><span class="hours-label">Total</span><span id="total-{{ loop.index }}">{{ fmt_hours(r.u_hours) }}</span></div></td>
           <td class="num" style="white-space:nowrap">{{ '—' if r.staffing is none else (r.staffing_label or money(r.staffing)) }}</td>
           <td class="num gross-cell" id="gross-{{ loop.index }}"><div class="money-stack" id="gross-stack-{{ loop.index }}"><span class="money-label">Gross</span><span class="money-amount gross-amount" id="gross-total-{{ loop.index }}">{{ '—' if r.gross_pay is none else money(r.gross_pay) }}</span><span class="money-label commission-line" id="gross-comm-label-{{ loop.index }}"{% if not r.commission_total %} style="display:none"{% endif %} title="Referral commission included in Gross">incl. Commission</span><span class="money-amount commission-line" id="gross-comm-{{ loop.index }}"{% if not r.commission_total %} style="display:none"{% endif %}>{{ money(r.commission_total or 0) }}</span>{% if r.paid_gross is not none %}<span class="money-label paid-gross" title="Paid days + prepaid">Paid</span><span class="money-amount paid-gross" id="gross-paid-{{ loop.index }}">{{ money(r.paid_gross) }}</span><span class="money-label left-gross">Remaining</span><span class="money-amount left-gross" id="gross-left-{{ loop.index }}">{{ money(r.remaining_gross) }}</span>{% else %}<span class="money-label">&nbsp;</span><span class="money-amount">&nbsp;</span><span class="money-label">&nbsp;</span><span class="money-amount">&nbsp;</span>{% endif %}</div></td>
@@ -458,7 +459,7 @@
         <div><label for="emp-billing-empty">Billing Rate — Day ($/h)</label><input id="emp-billing-empty" name="billing" type="number" step="0.01" min="0" required></div>
         <div><label for="emp-billing-night-empty">Billing Rate — Night ($/h)</label><input id="emp-billing-night-empty" name="billing_night" type="number" step="0.01" min="0"></div>
         <div><label for="emp-shift-empty">Shift</label><input id="emp-shift-empty" name="shift" type="text" list="shift-list"></div>
-        <div><label for="emp-position-empty">Position</label><input id="emp-position-empty" name="position" type="text" list="position-list"></div>
+        <div><label for="emp-position-empty">Position</label><input id="emp-position-empty" name="position" type="text" list="position-list"></div>{% if company.slug == 'hanseong' %}<div><label for="emp-group-empty">Group</label><select id="emp-group-empty" name="group"><option value="">No Group</option>{% for g in [1,2,3,4] %}<option value="{{ g }}">Group {{ g }}</option>{% endfor %}</select></div>{% endif %}
         <div><label for="emp-payroll-company-empty">Payroll Company</label><select id="emp-payroll-company-empty" name="payroll_company"><option value="">Default routing</option>{% for c in companies %}<option value="{{ c.name }}">{{ c.name }}</option>{% endfor %}</select></div>
         <div><label for="emp-eid-empty">Employee ID</label><input id="emp-eid-empty" name="employee_id" type="text"></div>
       </div>
@@ -1174,6 +1175,32 @@ function sortEmployees(mode){
         if(status){ status.textContent = 'Saved'; status.style.color = '#22c55e'; status.style.fontWeight = ''; }
       }).catch(function(){
         if(status){ status.textContent = 'NOT SAVED — edit again'; status.style.color = '#ef4444'; status.style.fontWeight = '700'; }
+      });
+    });
+  });
+})();
+
+// Hanseong crew Group selector autosave: pick a group and it saves
+// by itself; invoice/timesheet order follows on the next load.
+(function(){
+  document.querySelectorAll('#emp-table select.group-select').forEach(function(sel){
+    sel.addEventListener('change', function(){
+      var status = sel.parentElement.querySelector('.group-status');
+      if(status){ status.textContent = 'Saving…'; status.style.color = ''; status.style.fontWeight = ''; }
+      var body = new FormData();
+      body.append('employee', sel.getAttribute('data-employee'));
+      body.append('group', sel.value);
+      fetch(sel.getAttribute('data-url'), {
+        method: 'POST', body: body,
+        headers: {'X-Requested-With': 'fetch'}
+      }).then(function(r){
+        if(!r.ok) throw new Error('save failed');
+        return r.json();
+      }).then(function(d){
+        if(!d.ok) throw new Error('not saved');
+        if(status){ status.textContent = 'Saved — reload to re-order'; status.style.color = '#22c55e'; status.style.fontWeight = ''; }
+      }).catch(function(){
+        if(status){ status.textContent = 'NOT SAVED — pick again'; status.style.color = '#ef4444'; status.style.fontWeight = '700'; }
       });
     });
   });
