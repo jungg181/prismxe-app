@@ -3466,14 +3466,45 @@ def _due_weeks(value, default=DUE_WEEKS_DEFAULT):
     return weeks if weeks in DUE_WEEKS_CHOICES else default
 
 
-def _due_date(end, weeks=None, stored=None):
-    """Invoice due date: a stored ISO date wins, else the period end
-    (the invoice last date) + N weeks. Old saved invoices without a
-    due date get the default 2 weeks from their period end."""
+def _due_date(issue, weeks=None, stored=None):
+    """Invoice due date: a stored ISO date wins, else the invoice
+    issue date + N weeks (default 2)."""
     stored_date = _parse_date(stored, None) if stored else None
     if stored_date is not None:
         return stored_date
-    return end + timedelta(weeks=_due_weeks(weeks))
+    return issue + timedelta(weeks=_due_weeks(weeks))
+
+
+def _issue_and_due(issue_date=None, weeks=None, stored_due=None):
+    """(issue date, due date) for an invoice.
+
+    The due date counts from the day the invoice is issued (today in
+    Phoenix when generated), not from the period end. A stored due
+    date always wins, so re-downloading a saved invoice keeps its
+    original due date; when only the due date was stored (invoices
+    saved before issue dates were kept), the issue date is backed
+    out as due - N weeks so the pair stays consistent.
+    """
+    weeks = _due_weeks(weeks)
+    issue = _parse_date(issue_date, None) if issue_date else None
+    due = _parse_date(stored_due, None) if stored_due else None
+    if due is not None:
+        if issue is None:
+            issue = due - timedelta(weeks=weeks)
+        return issue, due
+    if issue is None:
+        issue = datetime.now(PHOENIX).date()
+    return issue, issue + timedelta(weeks=weeks)
+
+
+def _rec_issue_date(rec):
+    """Issue date stored on a saved invoice; for snapshots saved
+    before issue dates were kept, the day it was first saved."""
+    if rec.get("issue_date"):
+        return rec["issue_date"]
+    if not rec.get("due_date"):
+        return (rec.get("created") or "")[:10] or None
+    return None
 
 
 def _due_display(d):
@@ -3481,7 +3512,7 @@ def _due_display(d):
 
 
 def _save_invoice(co, start, end, number, inv, fit_one_page=False,
-                  due_weeks=DUE_WEEKS_DEFAULT):
+                  due_weeks=DUE_WEEKS_DEFAULT, issue_date=None):
     """Save a frozen snapshot of a generated invoice so it can be viewed
     again later without recomputing from live payroll data (which may
     change). Upsert by (company name, number): re-downloading the same
@@ -3489,7 +3520,8 @@ def _save_invoice(co, start, end, number, inv, fit_one_page=False,
     The fit_one_page flag is stored too, so a saved invoice's PDF
     regenerates with the same one-page layout it was downloaded with.
     Returns the saved record."""
-    now = datetime.now(PHOENIX).isoformat(timespec="seconds")
+    now_dt = datetime.now(PHOENIX)
+    now = now_dt.isoformat(timespec="seconds")
     recs = DB.setdefault("invoices", [])
     rec = next((r for r in recs
                 if r.get("company") == co["name"]
@@ -3498,6 +3530,12 @@ def _save_invoice(co, start, end, number, inv, fit_one_page=False,
         rec = {"id": uuid.uuid4().hex[:12], "company": co["name"],
                "number": number, "created": now}
         recs.append(rec)
+    # Issue date = the day the invoice is first generated; a
+    # re-download of the same number keeps the original issue date
+    # (and the due date counted from it).
+    issue, due = _issue_and_due(
+        rec.get("issue_date") or issue_date or now_dt.date(),
+        due_weeks)
     rec.update({"start": start.isoformat(), "end": end.isoformat(),
                 "updated": now, "total": inv["total"],
                 "labour_total": inv["labour_total"],
@@ -3507,7 +3545,8 @@ def _save_invoice(co, start, end, number, inv, fit_one_page=False,
                 "excluded": inv["excluded"],
                 "fit_one_page": bool(fit_one_page),
                 "due_weeks": _due_weeks(due_weeks),
-                "due_date": _due_date(end, due_weeks).isoformat()})
+                "issue_date": issue.isoformat(),
+                "due_date": due.isoformat()})
     save_db()
     return rec
 
@@ -3580,7 +3619,7 @@ def invoice(company):
             number="", inv=None, bank=_company_bank(co),
             approved_by=APPROVED_BY, money=_money,
             saved=_company_invoices(co)[:10], period_required=True,
-            due_weeks=DUE_WEEKS_DEFAULT, due_date="",
+            due_weeks=DUE_WEEKS_DEFAULT, due_date="", issue_date="",
             combine_cos=[], included=None, sections=[], summary=None,
             companies=_visible_companies(DB.get("companies", [])))
     start, end = period
@@ -3592,11 +3631,12 @@ def invoice(company):
     number = invoice_number(co["prefix"], datetime.now(PHOENIX).date(),
                             co.get("prefix_end") or "")
     due_weeks = _due_weeks(request.args.get("due_weeks"))
+    issue, due = _issue_and_due(weeks=due_weeks)
     return render_template(
         "payroll/invoice.html", company=co, start=start.isoformat(),
         end=end.isoformat(), number=number, inv=inv, bank=_company_bank(co),
-        due_weeks=due_weeks,
-        due_date=_due_display(_due_date(end, due_weeks)),
+        due_weeks=due_weeks, issue_date=issue.isoformat(),
+        due_date=_due_display(due),
         approved_by=APPROVED_BY, money=_money,
         saved=_company_invoices(co)[:10], period_required=False,
         combine_cos=combine_cos, included=included,
@@ -3627,13 +3667,13 @@ def invoice_saved(company, inv_id):
                 and r.get("company") == co["name"]), None)
     if rec is None:
         return "Unknown invoice", 404
-    end = _parse_date(rec.get("end"), datetime.now(PHOENIX).date())
     due_weeks = _due_weeks(rec.get("due_weeks"))
+    issue, due = _issue_and_due(_rec_issue_date(rec), due_weeks,
+                                rec.get("due_date"))
     return render_template(
         "payroll/invoice_saved.html", company=co, rec=rec,
         money=_money, due_weeks=due_weeks,
-        due_date=_due_display(_due_date(end, due_weeks,
-                                        rec.get("due_date"))),
+        issue_date=issue.isoformat(), due_date=_due_display(due),
         summary=_invoice_summary(rec, co["name"]))
 
 
@@ -3662,7 +3702,8 @@ def invoice_saved_pdf(company, inv_id):
                               _company_bank(co),
                               fit_one_page=bool(rec.get("fit_one_page")),
                               due_weeks=rec.get("due_weeks"),
-                              due_date=rec.get("due_date"))
+                              due_date=rec.get("due_date"),
+                              issue_date=_rec_issue_date(rec))
     filename = f"{co['name']}_{rec['number']}.pdf"
     return Response(data, mimetype="application/pdf",
                     headers={"Content-Disposition":
@@ -3694,7 +3735,8 @@ def invoice_saved_xlsx(company, inv_id):
     data = _invoice_xlsx_bytes(co, start, end, rec["number"], inv,
                                _company_bank(co),
                                due_weeks=rec.get("due_weeks"),
-                               due_date=rec.get("due_date"))
+                               due_date=rec.get("due_date"),
+                               issue_date=_rec_issue_date(rec))
     filename = f"{co['name']}_{rec['number']}.xlsx"
     return Response(
         data,
@@ -3746,7 +3788,7 @@ def _pdf_text(txt):
 def _invoice_pdf_bytes(co, start, end, number, inv, bank,
                        fit_one_page=False, row_height=None,
                        letter_spacing=None, font_size=None,
-                       due_weeks=None, due_date=None):
+                       due_weeks=None, due_date=None, issue_date=None):
     """Build the invoice PDF matching the Hanseong sheet format (Letter
     portrait, compact so a 20-worker invoice fits on one page): PRISM
     logo + blue Invoice title, contact block (email on the same line as
@@ -3972,7 +4014,8 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
     pdf.set_font("helvetica", "", BODY)
     po_vals = [(f"{mdy(start)}~{mdy(end)}", 45, "C"),
                (INVOICE_CONTACT_NAME, 45, "C"),
-               (_due_display(_due_date(end, due_weeks, due_date)),
+               (_due_display(_issue_and_due(issue_date, due_weeks,
+                                             due_date)[1]),
                 30, "C"),
                ("", 30, "C"), ("", 30, "C")]
     pdf.set_x(LEFT)
@@ -4306,7 +4349,7 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
     return bytes(pdf.output())
 
 def _invoice_xlsx_bytes(co, start, end, number, inv, bank,
-                        due_weeks=None, due_date=None):
+                        due_weeks=None, due_date=None, issue_date=None):
     """Build an editable Excel invoice mirroring the PDF.
 
     Every money/hour total is a live Excel formula, never a frozen
@@ -4414,9 +4457,10 @@ def _invoice_xlsx_bytes(co, start, end, number, inv, bank,
               f"Mobile: {INVOICE_CONTACT_PHONE}    "
               f"{INVOICE_CONTACT_EMAIL}", align=LEFT)
     # Due weeks is an editable input; the DUE DATE cell below is a
-    # formula off it, so changing 2 -> 3 moves the date by a week.
-    due = _due_date(end, due_weeks, due_date)
-    weeks_value = round((due - end).days / 7, 2)
+    # formula off the issue date, so changing 2 -> 3 moves the date
+    # by a week.
+    issue, due = _issue_and_due(issue_date, due_weeks, due_date)
+    weeks_value = round((due - issue).days / 7, 2)
     if weeks_value == int(weeks_value):
         weeks_value = int(weeks_value)
     put("D5", "Due weeks :", align=RIGHT)
@@ -4457,7 +4501,7 @@ def _invoice_xlsx_bytes(co, start, end, number, inv, bank,
     band(12, 1, 6, NAVY_FILL)
     merge_put("A13:B13", f"{mdy(start)}~{mdy(end)}", align=CENTER)
     merge_put("C13:D13", INVOICE_CONTACT_NAME, align=CENTER)
-    put("E13", f"=DATE({end.year},{end.month},{end.day})+$E$5*7",
+    put("E13", f"=DATE({issue.year},{issue.month},{issue.day})+$E$5*7",
         fill=FORMULA_FILL, align=CENTER, fmt="mm/dd/yyyy")
     put("F13", "", align=CENTER)
     band(13, 1, 6, PatternFill(fill_type=None))
@@ -6392,15 +6436,18 @@ def invoice_pdf(company):
     letter_spacing = request.args.get("letter_spacing")
     font_size = request.args.get("font_size")
     due_weeks = _due_weeks(request.args.get("due_weeks"))
+    issue = datetime.now(PHOENIX).date()
     # Downloading also saves the invoice to the list, so it can be
     # viewed again later without recomputing from live payroll data.
-    _save_invoice(co, start, end, number, inv, fit_one_page=fit,
-                  due_weeks=due_weeks)
+    rec = _save_invoice(co, start, end, number, inv, fit_one_page=fit,
+                        due_weeks=due_weeks, issue_date=issue)
     data = _invoice_pdf_bytes(co, start, end, number, inv,
                               _company_bank(co), fit_one_page=fit,
                               row_height=row_height,
                               letter_spacing=letter_spacing,
-                              font_size=font_size, due_weeks=due_weeks)
+                              font_size=font_size, due_weeks=due_weeks,
+                              due_date=rec.get("due_date"),
+                              issue_date=rec.get("issue_date"))
     filename = f"{co['name']}_{number}.pdf"
     return Response(data, mimetype="application/pdf",
                     headers={"Content-Disposition":
@@ -6430,9 +6477,13 @@ def invoice_xlsx(company):
     if phone:
         co["phone"] = phone
     due_weeks = _due_weeks(request.args.get("due_weeks"))
-    _save_invoice(co, start, end, number, inv, due_weeks=due_weeks)
+    issue = datetime.now(PHOENIX).date()
+    rec = _save_invoice(co, start, end, number, inv,
+                        due_weeks=due_weeks, issue_date=issue)
     data = _invoice_xlsx_bytes(co, start, end, number, inv,
-                               _company_bank(co), due_weeks=due_weeks)
+                               _company_bank(co), due_weeks=due_weeks,
+                               due_date=rec.get("due_date"),
+                               issue_date=rec.get("issue_date"))
     filename = f"{co['name']}_{number}.xlsx"
     return Response(
         data,
