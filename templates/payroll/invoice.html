@@ -84,7 +84,15 @@
           <td class="num">{{ money(section.subtotal) }}</td>
         </tr>
         {% endif %}
+        {% set ns = namespace(prev_emp='', prev_group='unset') %}
         {% for line in section.lines %}
+        {% if line.employee != ns.prev_emp %}
+          {% set g = line.get('group') %}
+          {% if g != ns.prev_group and (g or ns.prev_group not in ('unset', none)) %}
+        <tr class="group-head" style="font-weight:700;background:rgba(148,163,184,.10)"><td colspan="{% if combine_cos %}6{% else %}5{% endif %}">{% if g %}Group {{ g }}{% else %}No Group{% endif %}</td></tr>
+          {% endif %}
+          {% set ns.prev_group = g %}{% set ns.prev_emp = line.employee %}
+        {% endif %}
         <tr{% if line.qty == 0 %} class="zero"{% endif %}>
           <td>{{ line.employee }}</td>{% if combine_cos %}<td>{{ line.company }}</td>{% endif %}<td>{{ line.type }}</td>
           <td class="num">{{ "%.2f"|format(line.qty) }}</td><td class="num">{{ money(line.unit) }}</td>
