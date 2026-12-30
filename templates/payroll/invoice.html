@@ -34,7 +34,7 @@
           {% for w in [1, 2, 3, 4] %}<option value="{{ w }}"{% if due_weeks == w %} selected{% endif %}>{{ w }} Week{% if w > 1 %}s{% endif %}</option>{% endfor %}
         </select></div>
       </div>
-      <p class="small muted" style="margin:8px 0 0">Due Date is counted from the period end ({{ end }}): <span class="due-date-text">{{ due_date }}</span></p>
+      <p class="small muted" style="margin:8px 0 0">Due Date is counted from the invoice issue date ({{ issue_date }}): <span class="due-date-text">{{ due_date }}</span></p>
     </section>
     <section class="tf-sec tf-actions-sec">
       <p class="tf-title">Actions</p>
@@ -61,7 +61,7 @@
   syncCombineAll();
   function syncDueWeeks(sel){
     document.querySelectorAll('.due-weeks-select').forEach(function(x){x.value=sel.value;});
-    var end=new Date('{{ end }}T00:00:00');
+    var end=new Date('{{ issue_date }}T00:00:00');
     end.setDate(end.getDate()+parseInt(sel.value,10)*7);
     var txt=('0'+(end.getMonth()+1)).slice(-2)+'/'+('0'+end.getDate()).slice(-2)+'/'+end.getFullYear();
     document.querySelectorAll('.due-date-text').forEach(function(x){x.textContent=txt;});
@@ -143,7 +143,7 @@
     <div class="form-grid">
       <div><label for="pdf-due-weeks">Due Date</label><select id="pdf-due-weeks" name="due_weeks" class="due-weeks-select" onchange="syncDueWeeks(this)">
         {% for w in [1, 2, 3, 4] %}<option value="{{ w }}"{% if due_weeks == w %} selected{% endif %}>{{ w }} Week{% if w > 1 %}s{% endif %}</option>{% endfor %}
-      </select><span class="small muted">From period end {{ end }} → <span class="due-date-text">{{ due_date }}</span></span></div>
+      </select><span class="small muted">From issue date {{ issue_date }} → <span class="due-date-text">{{ due_date }}</span></span></div>
       <div><label for="pdf-phone">Vendor phone (TEL NUM)</label><input type="text" id="pdf-phone" name="phone" value="{{ company.phone or '' }}"></div>
       <div><label for="pdf-top">Top margin (mm)</label><input type="text" id="pdf-top" name="top" value="{{ company.pdf_top_margin or '' }}"></div>
       <div><label for="pdf-bottom">Bottom margin (mm)</label><input type="text" id="pdf-bottom" name="bottom" value="{{ company.pdf_bottom_margin or '' }}"></div>
