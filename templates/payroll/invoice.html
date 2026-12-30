@@ -30,7 +30,7 @@
       <div class="tf-period">
         <div><label for="from">From</label><input type="date" id="from" name="from" value="{{ start }}" required></div>
         <div><label for="to">To</label><input type="date" id="to" name="to" value="{{ end }}" required></div>
-        <div><label for="due-weeks">Due Date</label><select id="due-weeks" name="due_weeks" class="due-weeks-select" onchange="syncDueWeeks(this)">
+        <div class="tf-due"><label for="due-weeks">Due Date</label><select id="due-weeks" name="due_weeks" class="due-weeks-select" onchange="syncDueWeeks(this)">
           {% for w in [1, 2, 3, 4] %}<option value="{{ w }}"{% if due_weeks == w %} selected{% endif %}>{{ w }} Week{% if w > 1 %}s{% endif %}</option>{% endfor %}
         </select></div>
       </div>
@@ -87,7 +87,7 @@
         {% for line in section.lines %}
         <tr{% if line.qty == 0 %} class="zero"{% endif %}>
           <td>{{ line.employee }}</td>{% if combine_cos %}<td>{{ line.company }}</td>{% endif %}<td>{{ line.type }}</td>
-          <td class="num">{{ line.qty }}</td><td class="num">{{ money(line.unit) }}</td>
+          <td class="num">{{ "%.2f"|format(line.qty) }}</td><td class="num">{{ money(line.unit) }}</td>
           <td class="num">{{ money(line.total) }}</td>
         </tr>
         {% endfor %}
