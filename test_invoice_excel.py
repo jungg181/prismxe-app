@@ -99,7 +99,7 @@ check("header fields", ws["A2"].value.startswith("Prism Multiple")
       and ws["E2"].value.startswith("HS")
       and "Hanseong Arizona" in ws["E3"].value
       and ws["E4"].value == "(11/30~12/13)"
-      and "Hanseong USA" in ws["A9"].value
+      and ws["A9"].value == "COMPANY : Hanseong Arizona LLC"
       and ws["D8"].value == "Queen Creek AZ"
       and ws["A13"].value == "11/30/2026~12/13/2026"
       and ws["C13"].value == "Jungseok Kang")
