@@ -3375,7 +3375,35 @@ def export_xlsx(company):
 
 
 # ----------------------------------------------------------------- invoice
-def _save_invoice(co, start, end, number, inv, fit_one_page=False):
+DUE_WEEKS_DEFAULT = 2
+DUE_WEEKS_CHOICES = (1, 2, 3, 4)
+
+
+def _due_weeks(value, default=DUE_WEEKS_DEFAULT):
+    """Due-date offset in whole weeks (1-4); anything else = default."""
+    try:
+        weeks = int(str(value).strip())
+    except (ValueError, TypeError, AttributeError):
+        return default
+    return weeks if weeks in DUE_WEEKS_CHOICES else default
+
+
+def _due_date(end, weeks=None, stored=None):
+    """Invoice due date: a stored ISO date wins, else the period end
+    (the invoice last date) + N weeks. Old saved invoices without a
+    due date get the default 2 weeks from their period end."""
+    stored_date = _parse_date(stored, None) if stored else None
+    if stored_date is not None:
+        return stored_date
+    return end + timedelta(weeks=_due_weeks(weeks))
+
+
+def _due_display(d):
+    return d.strftime("%m/%d/%Y")
+
+
+def _save_invoice(co, start, end, number, inv, fit_one_page=False,
+                  due_weeks=DUE_WEEKS_DEFAULT):
     """Save a frozen snapshot of a generated invoice so it can be viewed
     again later without recomputing from live payroll data (which may
     change). Upsert by (company name, number): re-downloading the same
@@ -3399,7 +3427,9 @@ def _save_invoice(co, start, end, number, inv, fit_one_page=False):
                 "sub_total": inv["sub_total"],
                 "lines": inv["lines"], "expenses": inv["expenses"],
                 "excluded": inv["excluded"],
-                "fit_one_page": bool(fit_one_page)})
+                "fit_one_page": bool(fit_one_page),
+                "due_weeks": _due_weeks(due_weeks),
+                "due_date": _due_date(end, due_weeks).isoformat()})
     save_db()
     return rec
 
@@ -3472,6 +3502,7 @@ def invoice(company):
             number="", inv=None, bank=_company_bank(co),
             approved_by=APPROVED_BY, money=_money,
             saved=_company_invoices(co)[:10], period_required=True,
+            due_weeks=DUE_WEEKS_DEFAULT, due_date="",
             combine_cos=[], included=None, sections=[], summary=None,
             companies=_visible_companies(DB.get("companies", [])))
     start, end = period
@@ -3482,9 +3513,12 @@ def invoice(company):
     inv, included = _invoice_data(co, start, end, combine_cos)
     number = invoice_number(co["prefix"], datetime.now(PHOENIX).date(),
                             co.get("prefix_end") or "")
+    due_weeks = _due_weeks(request.args.get("due_weeks"))
     return render_template(
         "payroll/invoice.html", company=co, start=start.isoformat(),
         end=end.isoformat(), number=number, inv=inv, bank=_company_bank(co),
+        due_weeks=due_weeks,
+        due_date=_due_display(_due_date(end, due_weeks)),
         approved_by=APPROVED_BY, money=_money,
         saved=_company_invoices(co)[:10], period_required=False,
         combine_cos=combine_cos, included=included,
@@ -3515,9 +3549,13 @@ def invoice_saved(company, inv_id):
                 and r.get("company") == co["name"]), None)
     if rec is None:
         return "Unknown invoice", 404
+    end = _parse_date(rec.get("end"), datetime.now(PHOENIX).date())
+    due_weeks = _due_weeks(rec.get("due_weeks"))
     return render_template(
         "payroll/invoice_saved.html", company=co, rec=rec,
-        money=_money,
+        money=_money, due_weeks=due_weeks,
+        due_date=_due_display(_due_date(end, due_weeks,
+                                        rec.get("due_date"))),
         summary=_invoice_summary(rec, co["name"]))
 
 
@@ -3544,7 +3582,9 @@ def invoice_saved_pdf(company, inv_id):
            "total": rec.get("total") or 0}
     data = _invoice_pdf_bytes(co, start, end, rec["number"], inv,
                               _company_bank(co),
-                              fit_one_page=bool(rec.get("fit_one_page")))
+                              fit_one_page=bool(rec.get("fit_one_page")),
+                              due_weeks=rec.get("due_weeks"),
+                              due_date=rec.get("due_date"))
     filename = f"{co['name']}_{rec['number']}.pdf"
     return Response(data, mimetype="application/pdf",
                     headers={"Content-Disposition":
@@ -3592,7 +3632,8 @@ def _pdf_text(txt):
 
 def _invoice_pdf_bytes(co, start, end, number, inv, bank,
                        fit_one_page=False, row_height=None,
-                       letter_spacing=None, font_size=None):
+                       letter_spacing=None, font_size=None,
+                       due_weeks=None, due_date=None):
     """Build the invoice PDF matching the Hanseong sheet format (Letter
     portrait, compact so a 20-worker invoice fits on one page): PRISM
     logo + blue Invoice title, contact block (email on the same line as
@@ -3801,7 +3842,7 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
     # --- P.O. table (tight: right after TEL NUM / legend) ---
     yp = TOP + 55
     po_cols = [("P.O. DATE", 45), ("REQUISITIONER", 45),
-               ("SHIPPED VIA", 30), ("F.O.B. POINT", 30),
+               ("DUE DATE", 30), ("F.O.B. POINT", 30),
                ("PROJECT NAME", 30)]
     pdf.set_xy(LEFT, yp)
     pdf.set_fill_color(*NAVY)
@@ -3815,7 +3856,9 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
     pdf.set_text_color(0, 0, 0)
     pdf.set_font("helvetica", "", BODY)
     po_vals = [(f"{mdy(start)}~{mdy(end)}", 45, "C"),
-               (INVOICE_CONTACT_NAME, 45, "C"), ("-", 30, "C"),
+               (INVOICE_CONTACT_NAME, 45, "C"),
+               (_due_display(_due_date(end, due_weeks, due_date)),
+                30, "C"),
                ("", 30, "C"), ("", 30, "C")]
     pdf.set_x(LEFT)
     for i, (txt, cw, al) in enumerate(po_vals):
@@ -5810,14 +5853,16 @@ def invoice_pdf(company):
     row_height = request.args.get("row_height")
     letter_spacing = request.args.get("letter_spacing")
     font_size = request.args.get("font_size")
+    due_weeks = _due_weeks(request.args.get("due_weeks"))
     # Downloading also saves the invoice to the list, so it can be
     # viewed again later without recomputing from live payroll data.
-    _save_invoice(co, start, end, number, inv, fit_one_page=fit)
+    _save_invoice(co, start, end, number, inv, fit_one_page=fit,
+                  due_weeks=due_weeks)
     data = _invoice_pdf_bytes(co, start, end, number, inv,
                               _company_bank(co), fit_one_page=fit,
                               row_height=row_height,
                               letter_spacing=letter_spacing,
-                              font_size=font_size)
+                              font_size=font_size, due_weeks=due_weeks)
     filename = f"{co['name']}_{number}.pdf"
     return Response(data, mimetype="application/pdf",
                     headers={"Content-Disposition":
