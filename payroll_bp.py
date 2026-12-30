@@ -54,8 +54,10 @@ import master_auth
 from payroll_calc import (DEFAULT_OT_MULTIPLIER, DEFAULT_OT_THRESHOLD,
                           _entry_is_night,
                           compute_jobsite_pnl, compute_payroll,
-                          find_unmatched, invoice_lines, invoice_number,
-                          resolve_aliases, variance_report)
+                          employee_group, find_unmatched, group_role_rank,
+                          invoice_lines, invoice_number, parse_group,
+                          payroll_row_sort_key, resolve_aliases,
+                          sort_payroll_rows, variance_report)
 from payroll_import_app import (HOURS_RULE_TEXT, SOURCES, build_preview,
                                 import_rows, reverse_sync_patrol_punches)
 
@@ -422,6 +424,39 @@ def _invoice_sections(inv):
     return sections
 
 
+def _line_group(line, default_company=""):
+    """Hanseong crew group (1-4) for an invoice line, else None.
+    Lines saved before groups existed carry no "group" key and
+    fall back to the default assignment by name."""
+    if "group" in line:
+        return parse_group(line.get("group"))
+    return employee_group(line.get("employee"),
+                          line.get("company") or default_company)
+
+
+def _group_heading_count(lines, default_company=""):
+    """Group heading rows the invoice PDF will draw (fit math)."""
+    count = 0
+    cur_company = None
+    cur_group = "unset"
+    seen = set()
+    for line in lines or []:
+        comp = line.get("company") or default_company
+        if comp != cur_company:
+            cur_company = comp
+            cur_group = "unset"
+        key = (comp, line.get("employee"))
+        if key in seen:
+            continue
+        seen.add(key)
+        group = _line_group(line, default_company)
+        if group != cur_group:
+            if group is not None or cur_group not in ("unset", None):
+                count += 1
+            cur_group = group
+    return count
+
+
 def _invoice_summary(inv, default_company=""):
     """Per-company Regular/Overtime/Total hours + labour amount for
     the summary table at the bottom of an invoice (combined or
@@ -642,6 +677,8 @@ def _attach_commissions(co, result, start, end):
                 "reg_day_hours": 0.0, "reg_night_hours": 0.0,
                 "ot_day_hours": 0.0, "ot_night_hours": 0.0,
                 "days_detail": {}, "shift": "", "position": "",
+                "group": employee_group(employee, co["name"]),
+                "group_role": group_role_rank(employee),
                 "gross_pay": 0.0, "billing_gross": None,
                 "no_rate": False, "commission_only": True,
                 "days": {d: 0.0 for d in days},
@@ -658,7 +695,7 @@ def _attach_commissions(co, result, start, end):
     for r in result["rows"]:
         r.setdefault("commissions", [])
         r.setdefault("commission_total", 0.0)
-    result["rows"].sort(key=lambda r: r["employee"].lower())
+    sort_payroll_rows(result["rows"], co["name"])
     return result
 
 
@@ -2630,7 +2667,10 @@ def company_payroll(company):
     rows = []
     for pg in pages:
         rows.extend(pg["result"]["rows"])
-    rows.sort(key=lambda r: (r["employee"].lower(), r["company_name"]))
+    _co_order = {c["name"]: i for i, c in enumerate(included)}
+    rows.sort(key=lambda r: (
+        _co_order.get(r["company_name"], len(included)),
+        payroll_row_sort_key(r, r["company_name"])))
     totals = {"total_reg_hours": 0.0, "total_ot_hours": 0.0,
               "total_hours": 0.0, "total_gross_pay": 0.0,
               "total_billing_gross": 0.0, "no_rate_count": 0}
@@ -2721,6 +2761,40 @@ def update_employee_position(company):
     save_db()
     return jsonify({"ok": True, "position": position or ""})
 
+
+
+@bp.post("/<company>/employee-group")
+def update_employee_group(company):
+    """Save ONE Hanseong employee's crew Group (1-4 / none) from
+    the company page selector (autosave by fetch). Stored on every
+    rate row for that employee so the assignment is one value, not
+    per rate-change; an employee with no rate row yet gets a blank
+    one (pay stays blank) so the group has somewhere to live.
+    Invoice/timesheet order follows it on the next load."""
+    co = find_company(company)
+    if co is None:
+        return jsonify({"ok": False, "error": "unknown company"}), 404
+    if co["name"] != "Hanseong":
+        return jsonify({"ok": False,
+                        "error": "groups are Hanseong only"}), 404
+    employee = (request.form.get("employee") or "").strip()
+    if not employee:
+        return jsonify({"ok": False, "error": "no employee"}), 400
+    group = parse_group(request.form.get("group"))
+    rows = [r for r in DB.get("rates", [])
+            if r.get("company") == co["name"]
+            and (r.get("name") or "") == employee]
+    if not rows:
+        rows = [{"id": "rate-" + uuid.uuid4().hex[:8],
+                 "name": employee, "company": co["name"],
+                 "staffing": None, "billing": None,
+                 "billing_night": None, "employee_id": None,
+                 "shift": None, "position": None}]
+        DB["rates"].append(rows[0])
+    for r in rows:
+        r["group"] = group
+    save_db()
+    return jsonify({"ok": True, "group": group})
 
 
 def _is_fetch():
@@ -3232,6 +3306,9 @@ def add_employee(company):
         "employee_id": employee_id or None,
         "shift": shift, "position": position,
         "payroll_company": payroll_company,
+        "group": (parse_group(request.form.get("group"))
+                  if "group" in request.form
+                  else employee_group(name, co["name"])),
     })
     save_db()
     flash(f"Added {name} to {co['name']}. See them under Rates.")
@@ -3732,7 +3809,9 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
         distinct = {(ln.get("company") or "") for ln in inv["lines"]
                     if ln.get("company")}
         n_section = len(distinct) if len(distinct) > 1 else 0
-        n_rows = (len(inv["lines"]) + len(inv["expenses"]) + n_section)
+        n_rows = (len(inv["lines"]) + len(inv["expenses"]) + n_section
+                  + _group_heading_count(inv["lines"],
+                                         co.get("name") or ""))
         excluded_h = 4 if inv.get("excluded") else 0
         gap_h = SECTION_GAP * max(0, n_section - 1)
         _summ = _invoice_summary(inv, co.get("name") or "")
@@ -3922,6 +4001,7 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
     emp_no = 0
     seen_emp = set()
     cur_company = None
+    cur_group = "unset"
     # Section rows only when the invoice actually spans two companies;
     # a single-company invoice carries its company on every line but
     # shows no section header.
@@ -3936,6 +4016,7 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
         line_company = line.get("company") or ""
         if combined_pdf and line_company != cur_company:
             cur_company = line_company
+            cur_group = "unset"
             section_i += 1
             if section_i > 0:
                 pdf.set_x(LEFT)
@@ -3963,6 +4044,30 @@ def _invoice_pdf_bytes(co, start, end, number, inv, bank,
                      border=1, fill=True, align="R",
                      new_x="LMARGIN", new_y="NEXT")
             pdf.set_font("helvetica", "", BODY)
+        # Hanseong crew group heading (Group 1..4, then No Group for
+        # anyone unassigned) when the group changes between
+        # employees. Vacant slots have no employee, so no heading
+        # for an empty group. Numbering A1.. runs through in order.
+        _emp_key = (line_company, line["employee"])
+        if _emp_key not in seen_emp:
+            _group = _line_group(line, co.get("name") or "")
+            if _group != cur_group:
+                if _group is not None or cur_group not in ("unset", None):
+                    pdf.set_font("helvetica", "B", BODY)
+                    pdf.set_fill_color(241, 245, 249)
+                    pdf.set_x(LEFT)
+                    pdf.cell(13.8, DATA_ROW, "", border=1, fill=True,
+                             new_x="RIGHT", new_y="TOP")
+                    pdf.cell(60.4, DATA_ROW,
+                             f" Group {_group}" if _group else " No Group",
+                             border=1, fill=True, align="L",
+                             new_x="RIGHT", new_y="TOP")
+                    for _cw in (31.9, 14.8, 16.2, 42.9):
+                        pdf.cell(_cw, DATA_ROW, "", border=1, fill=True,
+                                 new_x="LMARGIN" if _cw == 42.9 else "RIGHT",
+                                 new_y="NEXT" if _cw == 42.9 else "TOP")
+                    pdf.set_font("helvetica", "", BODY)
+                cur_group = _group
         # Type carries the rate segment: "Regular (Night) - Helper"
         # (position suffix after the middle dot). The tag must say
         # RH/OT (+ -N for night) and the description must show the
@@ -4374,7 +4479,9 @@ def _invoice_xlsx_bytes(co, start, end, number, inv, bank,
     section_rows = []       # (row, company) subtotal formulas filled later
     emp_no = 0
     seen_emp = set()
+    cur_group = "unset"
     for section in sections:
+        cur_group = "unset"
         if combined:
             put(f"B{row}", section["company"], font=BOLD, align=LEFT)
             put(f"C{row}", "Subtotal", font=BOLD, align=RIGHT)
@@ -4394,6 +4501,17 @@ def _invoice_xlsx_bytes(co, start, end, number, inv, bank,
             desc = line["employee"] + (f" - {suffix}" if suffix else "")
             key = (line.get("company") or "", line["employee"])
             if key not in seen_emp:
+                _group = _line_group(line, co.get("name") or "")
+                if _group != cur_group:
+                    if _group is not None or cur_group not in (
+                            "unset", None):
+                        put(f"B{row}",
+                            f"Group {_group}" if _group else "No Group",
+                            font=BOLD, align=LEFT)
+                        band(row, 1, 6, PatternFill(
+                            "solid", fgColor="F1F5F9"))
+                        row += 1
+                    cur_group = _group
                 seen_emp.add(key)
                 emp_no += 1
                 no = f"A{emp_no}"
@@ -4643,7 +4761,8 @@ def _hours_pdf_bytes(co, start, end, result):
 
     days = result["days"]
     weekdays = result["weekdays"]
-    rows = result["rows"]
+    rows = sorted(result["rows"],
+                  key=lambda r: payroll_row_sort_key(r, co["name"]))
 
     pdf = FPDF(orientation="L", unit="mm", format="Letter")
     pdf.set_auto_page_break(auto=False)
@@ -5021,7 +5140,9 @@ def _hours_xlsx_bytes(co, start, end, company_results):
     for c, res in company_results:
         for r in res["rows"]:
             rows.append((c["name"], r))
-    rows.sort(key=lambda t: (t[1]["employee"].lower(), t[0]))
+    _co_order = {c["name"]: i for i, (c, _r) in enumerate(company_results)}
+    rows.sort(key=lambda t: (_co_order.get(t[0], len(_co_order)),
+                             payroll_row_sort_key(t[1], t[0])))
     days = company_results[0][1]["days"]
     weekdays = company_results[0][1]["weekdays"]
 
@@ -5380,7 +5501,8 @@ def _timesheets_pdf_bytes(co, start, end, result):
     def mdy(d):
         return f"{d.strftime('%b')} {d.day}, {d.year}"
 
-    rows = result["rows"]
+    rows = sorted(result["rows"],
+                  key=lambda r: payroll_row_sort_key(r, co["name"]))
 
     class _PDF(FPDF):
         pass
@@ -6457,7 +6579,10 @@ def _latest_rate(rows):
 def _annotated_rates(rows):
     """Copies of rate rows with an `active` flag for templates
     (copies so the flag never persists into DB on save)."""
-    return [dict(r, active=_rate_row_active(r)) for r in rows]
+    return [dict(r, active=_rate_row_active(r),
+                 group_value=employee_group(r.get("name"),
+                                            r.get("company"), r))
+            for r in rows]
 
 @bp.route("/rates", methods=["GET", "POST"])
 def rates():
@@ -6477,7 +6602,7 @@ def rates():
                         request.form.get(k + str(r.get("id"))) is not None
                         for k in ("staffing_", "billing_",
                                   "billing_night_", "shift_",
-                                  "position_", "payroll_company_",
+                                  "position_", "payroll_company_", "group_",
                                   "effective_from_", "start_date_")):
                     return _forbidden()
     if request.method == "POST":
@@ -6504,6 +6629,9 @@ def rates():
                     if "payroll_company" in request.form:
                         r["payroll_company"] = _payroll_company_value(
                             request.form.get("payroll_company"))
+                    if "group" in request.form:
+                        r["group"] = parse_group(
+                            request.form.get("group"))
                     if "effective_from" in request.form:
                         r["effective_from"] = _effective_from_value(
                             request.form.get("effective_from"))
@@ -6528,12 +6656,14 @@ def rates():
                 po = request.form.get("position_" + str(r.get("id")))
                 pc = request.form.get(
                     "payroll_company_" + str(r.get("id")))
+                gr = request.form.get("group_" + str(r.get("id")))
                 ef = request.form.get(
                     "effective_from_" + str(r.get("id")))
                 sd = request.form.get(
                     "start_date_" + str(r.get("id")))
                 if (sid is None and bid is None and bnight is None
                         and sh is None and po is None and pc is None
+                        and gr is None
                         and ef is None and sd is None):
                     continue
                 try:
@@ -6556,6 +6686,8 @@ def rates():
                     r["position"] = po.strip() or None
                 if pc is not None:
                     r["payroll_company"] = _payroll_company_value(pc)
+                if gr is not None:
+                    r["group"] = parse_group(gr)
                 if ef is not None:
                     r["effective_from"] = _effective_from_value(ef)
                 if sd is not None:
@@ -6589,6 +6721,7 @@ def rates():
                     "position": (request.form.get("position") or "").strip() or None,
                     "payroll_company": _payroll_company_value(
                         request.form.get("payroll_company")),
+                    "group": parse_group(request.form.get("group")),
                     "effective_from": _effective_from_value(
                         request.form.get("effective_from")),
                     "start_date": _effective_from_value(
@@ -6678,6 +6811,9 @@ def company_rates(company):
                     if "payroll_company" in request.form:
                         r["payroll_company"] = _payroll_company_value(
                             request.form.get("payroll_company"))
+                    if "group" in request.form:
+                        r["group"] = parse_group(
+                            request.form.get("group"))
                     if "effective_from" in request.form:
                         r["effective_from"] = _effective_from_value(
                             request.form.get("effective_from"))
@@ -6704,12 +6840,14 @@ def company_rates(company):
                 po = request.form.get("position_" + str(r.get("id")))
                 pc = request.form.get(
                     "payroll_company_" + str(r.get("id")))
+                gr = request.form.get("group_" + str(r.get("id")))
                 ef = request.form.get(
                     "effective_from_" + str(r.get("id")))
                 sd = request.form.get(
                     "start_date_" + str(r.get("id")))
                 if (sid is None and bid is None and bnight is None
                         and sh is None and po is None and pc is None
+                        and gr is None
                         and ef is None and sd is None):
                     continue
                 try:
@@ -6732,6 +6870,8 @@ def company_rates(company):
                     r["position"] = po.strip() or None
                 if pc is not None:
                     r["payroll_company"] = _payroll_company_value(pc)
+                if gr is not None:
+                    r["group"] = parse_group(gr)
                 if ef is not None:
                     r["effective_from"] = _effective_from_value(ef)
                 if sd is not None:
@@ -6764,6 +6904,7 @@ def company_rates(company):
                     "position": (request.form.get("position") or "").strip() or None,
                     "payroll_company": _payroll_company_value(
                         request.form.get("payroll_company")),
+                    "group": parse_group(request.form.get("group")),
                     "effective_from": _effective_from_value(
                         request.form.get("effective_from")),
                     "start_date": _effective_from_value(
@@ -8437,6 +8578,9 @@ def employees_add():
         "billing": billing, "employee_id": employee_id or None,
         "shift": shift, "position": position,
         "payroll_company": payroll_company,
+        "group": (parse_group(request.form.get("group"))
+                  if "group" in request.form
+                  else employee_group(name, co["name"])),
     })
     save_db()
     flash(f"Added {name} to {co['name']}.")
