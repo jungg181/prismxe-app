@@ -21,7 +21,7 @@
 </div>
 {% else %}
 <h1>Invoice {{ number }}</h1>
-<p class="sub">{{ company.vendor }} · {{ start }} → {{ end }} · {{ company.category }} · Ship to: {{ company.ship_to }} · Due Date: <span id="due-date-display">{{ due_date }}</span>{% if combine_cos %} · Combined with {{ combine_cos | map(attribute='name') | join(', ') }}{% endif %}</p>
+<p class="sub">{{ vendor_name }} · {{ start }} → {{ end }} · {{ company.category }} · Ship to: {{ company.ship_to }} · Due Date: <span id="due-date-display">{{ due_date }}</span>{% if combine_cos %} · Combined with {{ combine_cos | map(attribute='name') | join(', ') }}{% endif %}</p>
 
 <div class="card">
   <form method="get" action="{{ url_for('.invoice', company=company.slug) }}" class="top-form">
