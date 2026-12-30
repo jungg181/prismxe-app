@@ -107,6 +107,11 @@ check("due weeks input + due date formula from issue (today)",
       ws["E5"].value == 3
       and ws["E13"].value
       == f"=DATE({today.year},{today.month},{today.day})+$E$5*7")
+check("no editable-copy note + no freeze panes",
+      not any(isinstance(c.value, str)
+              and "Editable copy" in c.value
+              for row in ws.iter_rows() for c in row)
+      and ws.freeze_panes is None)
 check("items header", [ws.cell(row=14, column=c).value
                        for c in range(1, 7)] ==
       ["NO", "DESCRIPTION", "UNIT PRICE", "UOM", "QTY", "TOTAL"])
