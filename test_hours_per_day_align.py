@@ -71,5 +71,26 @@ check("uniform row height reserved",
 check("cells top aligned same baseline",
       "vertical-align:top" in base)
 
+# Frozen Employee column (2027-01-01): header + name cells stick to
+# the left edge of the horizontal scroller with opaque theme
+# backgrounds above the scrolling day cells.
+check("employee column sticky left",
+      ".hours-table th:first-child,.hours-table td:first-child"
+      "{position:sticky;left:0;" in base)
+check("frozen edge divider and shadow",
+      "box-shadow:inset -1px 0 0 var(--border-color),"
+      "8px 0 10px -8px var(--hours-freeze-shadow)" in base)
+check("frozen header opaque above cells",
+      ".hours-table th:first-child{z-index:3;"
+      "background:var(--bg-surface-secondary)}" in base)
+check("frozen names opaque above scrolling cells",
+      ".hours-table td:first-child{z-index:2;"
+      "background:var(--bg-surface)}" in base)
+check("freeze shadow defined both themes",
+      base.count("--hours-freeze-shadow:") >= 2)
+check("surface vars defined both themes",
+      base.count("--bg-surface:") >= 2
+      and base.count("--bg-surface-secondary:") >= 2)
+
 print("FAILURES:", fails if fails else "none")
 sys.exit(1 if fails else 0)
